@@ -1,0 +1,445 @@
+using System.Windows;
+
+namespace HexaDraw.Chemistry;
+
+/// <summary>
+/// Estilo da ligação simples: cunhas (estereoquímica), ondulada, tracejada (ligação parcial, de hidrogênio ou
+/// de coordenação fraca), negrito e dativa (seta do doador para o aceptor, comum em complexos).
+/// </summary>
+public enum BondStereo { None, Wedge, Hash, Wavy, Dashed, Bold, Dative }
+
+/// <summary>Átomo. As coordenadas são em "comprimentos de ligação" (1,0 = uma ligação), com o y para baixo.</summary>
+public sealed class Atom
+{
+    public string Element { get; set; } = "C";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public int Charge { get; set; }
+    public int Radicals { get; set; }
+
+    /// <summary>Grupo (Ctrl+G): objetos com o mesmo número se selecionam, movem e alinham juntos. 0 = sem grupo.</summary>
+    public int Group { get; set; }
+    /// <summary>Cor do rótulo em #RRGGBB; null = cor da página (ou do elemento, com cores ligadas).</summary>
+    public string? Color { get; set; }
+    /// <summary>Fonte do rótulo; null = a do estilo do documento.</summary>
+    public string? Font { get; set; }
+    /// <summary>Tamanho do rótulo em pontos; null = o do estilo do documento.</summary>
+    public double? FontSize { get; set; }
+
+    public Point Position
+    {
+        get => new(X, Y);
+        set { X = value.X; Y = value.Y; }
+    }
+}
+
+public sealed class Bond
+{
+    public Bond(Atom a, Atom b, int order = 1)
+    {
+        A = a;
+        B = b;
+        Order = order;
+    }
+
+    public Atom A { get; set; }
+    public Atom B { get; set; }
+    /// <summary>Cor em #RRGGBB; null = cor da página.</summary>
+    public string? Color { get; set; }
+    /// <summary>Grossura do traço em relação ao estilo do documento (1 = normal); null = normal.</summary>
+    public double? Width { get; set; }
+    /// <summary>1, 2 ou 3.</summary>
+    public int Order { get; set; }
+    /// <summary>Cunha e tracejado começam em <see cref="A"/> (o estereocentro).</summary>
+    public BondStereo Stereo { get; set; }
+
+    public Atom Other(Atom atom) => atom == A ? B : A;
+    public bool Has(Atom atom) => atom == A || atom == B;
+}
+
+public enum ArrowKind { Reaction, Equilibrium, Retrosynthesis, Resonance }
+
+/// <summary>Seta de reação, em coordenadas de comprimento de ligação.</summary>
+public sealed class Arrow
+{
+    public double X1 { get; set; }
+    public double Y1 { get; set; }
+    public double X2 { get; set; }
+    public double Y2 { get; set; }
+    public ArrowKind Kind { get; set; }
+    public int Group { get; set; }
+    public string? Color { get; set; }
+    public double? Width { get; set; }
+}
+
+/// <summary>Fundo colorido de um anel (por exemplo, benzeno em verde-pastel), com a cor em #RRGGBB.</summary>
+public sealed class RingFill(IEnumerable<Atom> atoms, string color)
+{
+    public List<Atom> Atoms { get; } = atoms.ToList();
+    public string Color { get; set; } = color;
+}
+
+public enum ShapeKind { Rectangle, RoundedRectangle, Ellipse, Line, Triangle, Apparatus, Hose }
+
+/// <summary>Forma geométrica (moldura, destaque, caixa de texto), com ou sem preenchimento e sombra.</summary>
+public sealed class Shape
+{
+    public ShapeKind Kind { get; set; }
+    public double X1 { get; set; }
+    public double Y1 { get; set; }
+    public double X2 { get; set; }
+    public double Y2 { get; set; }
+    public bool Shadow { get; set; }
+    public bool Filled { get; set; }
+    public int Group { get; set; }
+    /// <summary>Cor do contorno; null = cor da página.</summary>
+    public string? Color { get; set; }
+    /// <summary>Cor do preenchimento; null = cor da página (quando Filled).</summary>
+    public string? Fill { get; set; }
+    public double? Width { get; set; }
+
+    // Vidraria e equipamentos (Kind = Apparatus): a caixa X1..X2 é o retângulo da peça já girada.
+    /// <summary>Identificador da peça na biblioteca de vidraria (por exemplo "rbf-1").</summary>
+    public string? Part { get; set; }
+    /// <summary>Rotação em graus, no sentido horário, em torno do centro da caixa.</summary>
+    public double Rotation { get; set; }
+    public bool FlipX { get; set; }
+    public double Scale { get; set; } = 1;
+    /// <summary>Cor do líquido dentro da vidraria; null = vazia.</summary>
+    public string? Liquid { get; set; }
+    /// <summary>Altura do líquido, de 0 a 1.</summary>
+    public double Level { get; set; } = 0.45;
+
+    // Mangueira (Kind = Hose): X1,Y1 e X2,Y2 são as pontas; cada ponta pode estar presa a uma espiga ("id#junta").
+    /// <summary>Identificador estável da peça (as mangueiras apontam para ele).</summary>
+    public string? Id { get; set; }
+    public string? LinkA { get; set; }
+    public string? LinkB { get; set; }
+    /// <summary>Direção de saída de cada ponta (graus), vinda da espiga; null = livre.</summary>
+    public double? DirA { get; set; }
+    public double? DirB { get; set; }
+
+    public Rect Rect => Kind == ShapeKind.Hose ? Drawing.Hoses.Bounds(this) : new(new Point(X1, Y1), new Point(X2, Y2));
+}
+
+/// <summary>
+/// Ligação háptica (multicêntrica): um anel ou cadeia π inteiro ligado a um metal, como o η⁵ do Cp no ferroceno ou
+/// no [Cp*RhCl2]2. É desenhada do centro dos átomos até o metal e não conta na valência de cada carbono.
+/// </summary>
+public sealed class HaptoBond
+{
+    public HaptoBond(IEnumerable<Atom> atoms, Atom metal)
+    {
+        Atoms = atoms.ToList();
+        Metal = metal;
+    }
+
+    public List<Atom> Atoms { get; }
+    public Atom Metal { get; set; }
+    /// <summary>Círculo aromático dentro do anel (Cp, areno), em perspectiva como o anel.</summary>
+    public bool Circle { get; set; }
+    public int Hapticity => Atoms.Count;
+
+    public Point Center => new(Atoms.Average(a => a.X), Atoms.Average(a => a.Y));
+}
+
+/// <summary>
+/// Um desenho: átomos, ligações e setas. Pode ter várias moléculas separadas (fragmentos).
+/// </summary>
+public sealed class Molecule
+{
+    public List<Atom> Atoms { get; } = [];
+    public List<Bond> Bonds { get; } = [];
+    public List<Arrow> Arrows { get; } = [];
+    public List<Shape> Shapes { get; } = [];
+    public List<HaptoBond> Haptos { get; } = [];
+
+    /// <summary>Anéis com o fundo pintado (painel de formatação), desenhados por baixo das ligações.</summary>
+    public List<RingFill> RingFills { get; } = [];
+
+    public bool IsEmpty => Atoms.Count == 0 && Arrows.Count == 0 && Shapes.Count == 0;
+
+    public Atom AddAtom(double x, double y, string element = "C")
+    {
+        var a = new Atom { X = x, Y = y, Element = element };
+        Atoms.Add(a);
+        return a;
+    }
+
+    public Bond? FindBond(Atom a, Atom b) => Bonds.FirstOrDefault(x => x.Has(a) && x.Has(b));
+
+    public Bond AddBond(Atom a, Atom b, int order = 1)
+    {
+        if (FindBond(a, b) is { } existing) return existing;
+        var bond = new Bond(a, b, order);
+        Bonds.Add(bond);
+        return bond;
+    }
+
+    public IEnumerable<Bond> BondsOf(Atom a) => Bonds.Where(b => b.Has(a));
+
+    public IEnumerable<Atom> Neighbors(Atom a) => Bonds.Where(b => b.Has(a)).Select(b => b.Other(a));
+
+    public int Degree(Atom a) => Bonds.Count(b => b.Has(a));
+
+    public void RemoveAtom(Atom a)
+    {
+        Bonds.RemoveAll(b => b.Has(a));
+        Haptos.RemoveAll(h => h.Metal == a || h.Atoms.Contains(a));
+        RingFills.RemoveAll(f => f.Atoms.Contains(a));
+        Atoms.Remove(a);
+    }
+
+    /// <summary>Remove a ligação e os carbonos que ficaram soltos, como no ChemDraw.</summary>
+    public void RemoveBond(Bond bond)
+    {
+        Bonds.Remove(bond);
+        foreach (var end in new[] { bond.A, bond.B })
+            if (end.Element == "C" && end.Charge == 0 && Degree(end) == 0) Atoms.Remove(end);
+    }
+
+    public int BondOrderSum(Atom a) => Bonds.Where(b => b.Has(a)).Sum(b => b.Order);
+
+    /// <summary>
+    /// Ligação de coordenação: com um metal ou desenhada como dativa. A dativa não gasta valência (aqua, amin,
+    /// carbonil). A ligação comum com o metal só ocupa a valência que sobrou no ligante: o Cl terminal ou em ponte (μ-Cl) fica sem H, e o P da PPh3 ou o N da piridina ligados ao metal não
+    /// viram "erro de valência". É como os químicos inorgânicos desenham, e a verificação passa a aceitar.
+    /// </summary>
+    public bool IsCoordination(Bond b) =>
+        b.Stereo == BondStereo.Dative || Elements.IsMetal(b.A.Element) || Elements.IsMetal(b.B.Element);
+
+    private (int Covalent, int Coordination) Usage(Atom a)
+    {
+        int covalent = a.Radicals, coordination = 0;
+        foreach (var b in Bonds)
+        {
+            if (!b.Has(a)) continue;
+            // Dativa: o par de elétrons é do doador, então não gasta valência de ninguém (H2O→M continua H2O).
+            if (b.Stereo == BondStereo.Dative) continue;
+            if (IsCoordination(b)) coordination += b.Order;
+            else covalent += b.Order;
+        }
+        return (covalent, coordination);
+    }
+
+    public bool InHapto(Atom a) => Haptos.Any(h => h.Atoms.Contains(a));
+
+    /// <summary>O átomo "sp3" de um anel háptico ímpar: o primeiro do anel sem dupla com outro átomo do anel.</summary>
+    private bool InCircleRing(Atom a) =>
+        Haptos.Any(h => h.Circle && h.Atoms.Contains(a)) && !Bonds.Any(b => b.Order >= 2 && b.Has(a));
+
+    private bool IsHaptoRadical(Atom a) =>
+        Haptos.Any(h => !h.Circle && h.Atoms.Count % 2 == 1 && h.Atoms.Contains(a)
+            && h.Atoms.FirstOrDefault(x => !Bonds.Any(b => b.Order >= 2 && b.Has(x) && h.Atoms.Contains(b.Other(x)))) == a);
+
+    /// <summary>
+    /// Hidrogênios implícitos pela valência, levando a carga em conta (N⁺ faz 4 ligações, O⁻ faz 1). Metais não
+    /// recebem H automático. Num anel háptico de tamanho ímpar (Cp, Cp*, C7H7, alila) desenhado com duplas
+    /// localizadas, o único carbono sem dupla tem a valência que faltava completada pelo metal: o Cp fica C5H5 e o
+    /// Cp* fica C5Me5. Arenos (η⁶, anel par) são ligantes neutros e não perdem H.
+    /// </summary>
+    public int ImplicitHydrogens(Atom a)
+    {
+        var info = Elements.Get(a.Element);
+        if (info is null || info.Valences.Length == 0) return 0;
+        var (covalent, coordination) = Usage(a);
+        foreach (var baseValence in info.Valences)
+        {
+            var valence = AdjustForCharge(a.Element, baseValence, a.Charge);
+            if (valence < covalent) continue;
+            var free = valence - covalent - Math.Min(coordination, valence - covalent);
+            if (free > 0 && IsHaptoRadical(a)) free--;
+            // Anel com círculo aromático (Cp, areno em perspectiva): cada carbono põe um elétron π no círculo, como
+            // se tivesse "meia dupla" de cada lado. Fica um H por CH (C5H5, C6H5R), sem duplas localizadas.
+            if (free > 0 && InCircleRing(a)) free--;
+            return Math.Max(0, free);
+        }
+        return 0;
+    }
+
+    /// <summary>Átomo com mais ligações do que o elemento permite (mostrado em vermelho na verificação).</summary>
+    public bool HasValenceError(Atom a)
+    {
+        var info = Elements.Get(a.Element);
+        if (info is null || info.Valences.Length == 0) return false;
+        var max = AdjustForCharge(a.Element, info.Valences.Max(), a.Charge);
+        return Usage(a).Covalent > max;
+    }
+
+    private static int AdjustForCharge(string element, int valence, int charge)
+    {
+        if (charge == 0) return valence;
+        return element switch
+        {
+            // Grupos 15 e 16: a carga positiva acrescenta uma ligação (amônio, oxônio); a negativa tira uma.
+            "N" or "P" or "As" or "O" or "S" or "Se" or "Te" => Math.Max(0, valence + charge),
+            // Boro: o ânion faz quatro ligações (borato).
+            "B" or "Al" => Math.Max(0, valence - charge),
+            // Carbono e silício: carbocátion e carbânion fazem três ligações.
+            _ => Math.Max(0, valence - Math.Abs(charge)),
+        };
+    }
+
+    /// <summary>Fragmentos conectados (cada molécula separada do desenho).</summary>
+    public List<List<Atom>> Fragments()
+    {
+        var seen = new HashSet<Atom>();
+        var result = new List<List<Atom>>();
+        foreach (var start in Atoms)
+        {
+            if (!seen.Add(start)) continue;
+            var group = new List<Atom> { start };
+            var queue = new Queue<Atom>([start]);
+            while (queue.Count > 0)
+                foreach (var n in LinkedAtoms(queue.Dequeue()))
+                    if (seen.Add(n)) { group.Add(n); queue.Enqueue(n); }
+            result.Add(group);
+        }
+        return result;
+    }
+
+    /// <summary>Vizinhos por ligação comum ou háptica (o metal e o anel do Cp fazem parte da mesma molécula).</summary>
+    public IEnumerable<Atom> LinkedAtoms(Atom a)
+    {
+        foreach (var n in Neighbors(a)) yield return n;
+        foreach (var h in Haptos)
+        {
+            if (h.Metal == a) foreach (var r in h.Atoms) yield return r;
+            else if (h.Atoms.Contains(a)) yield return h.Metal;
+        }
+    }
+
+    public HashSet<Atom> FragmentOf(Atom atom) =>
+        Fragments().FirstOrDefault(f => f.Contains(atom))?.ToHashSet() ?? [atom];
+
+    /// <summary>
+    /// Menor anel que passa pela ligação (busca em largura sem usar a própria ligação). Usado para pôr a segunda linha
+    /// da ligação dupla do lado de dentro do anel.
+    /// </summary>
+    public List<Atom>? SmallestRing(Bond bond, int maxSize = 8)
+    {
+        var parent = new Dictionary<Atom, Atom?> { [bond.A] = null };
+        var queue = new Queue<Atom>([bond.A]);
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            foreach (var b in BondsOf(current))
+            {
+                if (b == bond) continue;
+                var next = b.Other(current);
+                if (parent.ContainsKey(next)) continue;
+                parent[next] = current;
+                if (next == bond.B)
+                {
+                    var path = new List<Atom>();
+                    for (Atom? p = next; p is not null; p = parent[p]) path.Add(p);
+                    return path.Count <= maxSize ? path : null;
+                }
+                queue.Enqueue(next);
+            }
+        }
+        return null;
+    }
+
+    public Molecule Clone() => Clone(out _);
+
+    public Molecule Clone(out Dictionary<Atom, Atom> map)
+    {
+        var copy = new Molecule();
+        map = new Dictionary<Atom, Atom>();
+        foreach (var a in Atoms)
+        {
+            var c = CopyAtom(a);
+            map[a] = c;
+            copy.Atoms.Add(c);
+        }
+        foreach (var b in Bonds)
+            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width });
+        foreach (var r in Arrows)
+            copy.Arrows.Add(new Arrow { X1 = r.X1, Y1 = r.Y1, X2 = r.X2, Y2 = r.Y2, Kind = r.Kind, Group = r.Group, Color = r.Color, Width = r.Width });
+        foreach (var s in Shapes) copy.Shapes.Add(CopyShape(s));
+        var m = map;
+        foreach (var h in Haptos) copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => m[x]), m[h.Metal]) { Circle = h.Circle });
+        foreach (var f in RingFills) copy.RingFills.Add(new RingFill(f.Atoms.Select(x => m[x]), f.Color));
+        return copy;
+    }
+
+    private static Shape CopyShape(Shape s) =>
+        new()
+        {
+            Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width,
+            Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level,
+            Id = s.Id, LinkA = s.LinkA, LinkB = s.LinkB, DirA = s.DirA, DirB = s.DirB,
+        };
+
+    private static Atom CopyAtom(Atom a) =>
+        new() { Element = a.Element, X = a.X, Y = a.Y, Charge = a.Charge, Radicals = a.Radicals, Group = a.Group, Color = a.Color, Font = a.Font, FontSize = a.FontSize };
+
+    /// <summary>Cópia só dos átomos escolhidos e das ligações entre eles.</summary>
+    public Molecule Subset(IReadOnlySet<Atom> atoms, IEnumerable<Arrow>? arrows = null, IEnumerable<Shape>? shapes = null)
+    {
+        var copy = new Molecule();
+        var map = new Dictionary<Atom, Atom>();
+        foreach (var a in Atoms.Where(atoms.Contains))
+        {
+            var c = CopyAtom(a);
+            map[a] = c;
+            copy.Atoms.Add(c);
+        }
+        foreach (var b in Bonds.Where(b => atoms.Contains(b.A) && atoms.Contains(b.B)))
+            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width });
+        foreach (var r in arrows ?? [])
+            copy.Arrows.Add(new Arrow { X1 = r.X1, Y1 = r.Y1, X2 = r.X2, Y2 = r.Y2, Kind = r.Kind, Group = r.Group, Color = r.Color, Width = r.Width });
+        foreach (var s in shapes ?? []) copy.Shapes.Add(CopyShape(s));
+        foreach (var h in Haptos.Where(h => atoms.Contains(h.Metal) && h.Atoms.All(atoms.Contains)))
+            copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => map[x]), map[h.Metal]) { Circle = h.Circle });
+        foreach (var f in RingFills.Where(f => f.Atoms.All(atoms.Contains)))
+            copy.RingFills.Add(new RingFill(f.Atoms.Select(x => map[x]), f.Color));
+        return copy;
+    }
+
+    /// <summary>Junta outro desenho a este (colar, importar).</summary>
+    public void Merge(Molecule other)
+    {
+        var next = NextGroup();
+        var remap = new Dictionary<int, int>();
+        int Map(int g) => g == 0 ? 0 : remap.TryGetValue(g, out var n) ? n : remap[g] = next++;
+        foreach (var a in other.Atoms) a.Group = Map(a.Group);
+        foreach (var r in other.Arrows) r.Group = Map(r.Group);
+        foreach (var s in other.Shapes) s.Group = Map(s.Group);
+        Atoms.AddRange(other.Atoms);
+        Bonds.AddRange(other.Bonds);
+        Arrows.AddRange(other.Arrows);
+        Shapes.AddRange(other.Shapes);
+        Haptos.AddRange(other.Haptos);
+        RingFills.AddRange(other.RingFills);
+    }
+
+    public int NextGroup() => Atoms.Select(a => a.Group).Concat(Arrows.Select(r => r.Group)).Concat(Shapes.Select(s => s.Group)).DefaultIfEmpty(0).Max() + 1;
+
+    public Rect Bounds()
+    {
+        if (IsEmpty) return Rect.Empty;
+        var xs = Atoms.Select(a => a.X).Concat(Arrows.SelectMany(r => new[] { r.X1, r.X2 })).Concat(Shapes.SelectMany(s => new[] { s.Rect.Left, s.Rect.Right })).ToList();
+        var ys = Atoms.Select(a => a.Y).Concat(Arrows.SelectMany(r => new[] { r.Y1, r.Y2 })).Concat(Shapes.SelectMany(s => new[] { s.Rect.Top, s.Rect.Bottom })).ToList();
+        return new Rect(new Point(xs.Min(), ys.Min()), new Point(xs.Max(), ys.Max()));
+    }
+
+    public void Translate(double dx, double dy)
+    {
+        foreach (var a in Atoms) { a.X += dx; a.Y += dy; }
+        foreach (var r in Arrows) { r.X1 += dx; r.Y1 += dy; r.X2 += dx; r.Y2 += dy; }
+        foreach (var s in Shapes) { s.X1 += dx; s.Y1 += dy; s.X2 += dx; s.Y2 += dy; }
+    }
+
+    /// <summary>Normaliza o comprimento médio das ligações para 1,0 (desenhos vindos de MOL e do PubChem).</summary>
+    public void NormalizeBondLength()
+    {
+        if (Bonds.Count == 0) return;
+        var lengths = Bonds.Select(b => (b.A.Position - b.B.Position).Length).Where(l => l > 1e-6).OrderBy(l => l).ToList();
+        if (lengths.Count == 0) return;
+        var median = lengths[lengths.Count / 2];
+        var factor = 1.0 / median;
+        foreach (var a in Atoms) { a.X *= factor; a.Y *= factor; }
+    }
+}

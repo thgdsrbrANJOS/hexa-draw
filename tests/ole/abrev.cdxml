@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd" >
+<CDXML><fonttable><font id="3" charset="iso-8859-1" name="Arial"/></fonttable><page id="1">
+<fragment id="2">
+ <n id="3" p="100 100"/><n id="6" p="87.53 92.8"><t p="84 96"><s font="3" size="10">O</s></t></n>
+ <n id="4" p="114.4 100" NodeType="Fragment"><fragment id="20"><n id="21" p="200 300"/><n id="22" p="214.4 300"/><n id="23" p="221.6 312.47"/><n id="24" p="214.4 324.94"/><n id="25" p="200 324.94"/><n id="26" p="192.8 312.47"/><n id="27" p="185.6 312.47" NodeType="ExternalConnectionPoint"/><b id="31" B="21" E="22" Order="2"/><b id="32" B="22" E="23"/><b id="33" B="23" E="24" Order="2"/><b id="34" B="24" E="25"/><b id="35" B="25" E="26" Order="2"/><b id="36" B="26" E="21"/><b id="40" B="26" E="27"/></fragment><t p="112 104"><s font="3" size="10">Ph</s></t></n>
+ <b id="5" B="3" E="4"/><b id="7" B="3" E="6" Order="2"/>
+</fragment>
+<t id="50" p="80 140"><s font="3" size="10">Legenda de teste</s></t>
+</page></CDXML>

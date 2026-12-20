@@ -1,0 +1,402 @@
+using HexaDraw.Chemistry;
+using HexaDraw.Drawing;
+using HexaDraw.Infrastructure;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using Shapes = System.Windows.Shapes;
+
+namespace HexaDraw.Views;
+
+/// <summary>Painel flutuante ao lado da caixa de ferramentas, no estilo dos menus do Windows 11.</summary>
+public abstract class ToolFlyout
+{
+    protected ToolFlyout()
+    {
+        Popup = new Popup
+        {
+            StaysOpen = false,
+            AllowsTransparency = true,
+            Placement = PlacementMode.Right,
+            HorizontalOffset = 6,
+            PopupAnimation = PopupAnimation.Fade,
+        };
+    }
+
+    public Popup Popup { get; }
+
+    protected static Border Card(UIElement content) => new Border
+    {
+        Margin = new Thickness(12),
+        Padding = new Thickness(10),
+        CornerRadius = new CornerRadius(8),
+        BorderThickness = new Thickness(1),
+        Child = content,
+        Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Opacity = 0.22, Direction = 270 },
+    }.WithResource(Border.BackgroundProperty, "B.Menu").WithResource(Border.BorderBrushProperty, "B.MenuBorder");
+
+    protected static TextBlock Heading(string pt, string en)
+    {
+        var t = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 6) };
+        t.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en) });
+        t.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        return t;
+    }
+
+    public void Open(UIElement target)
+    {
+        Popup.PlacementTarget = target;
+        Popup.IsOpen = true;
+    }
+
+    /// <summary>Abre uma vez fora da tela para o primeiro clique já encontrar tudo montado (pré-carregamento).</summary>
+    public void Warm()
+    {
+        var (placement, h, v, anim) = (Popup.Placement, Popup.HorizontalOffset, Popup.VerticalOffset, Popup.PopupAnimation);
+        Popup.Placement = PlacementMode.Absolute;
+        Popup.HorizontalOffset = -32000;
+        Popup.VerticalOffset = -32000;
+        Popup.PopupAnimation = PopupAnimation.None;
+        Popup.IsOpen = true;
+        Popup.Child?.UpdateLayout();
+        Popup.IsOpen = false;
+        (Popup.Placement, Popup.HorizontalOffset, Popup.VerticalOffset, Popup.PopupAnimation) = (placement, h, v, anim);
+    }
+}
+
+internal static class ElementExtensions
+{
+    public static T WithResource<T>(this T element, DependencyProperty property, string key) where T : FrameworkElement
+    {
+        element.SetResourceReference(property, key);
+        return element;
+    }
+}
+
+/// <summary>
+/// Biblioteca de modelos (como os Templates do ChemDraw): categorias à esquerda, miniaturas à direita. As miniaturas
+/// são desenhadas num cartão branco, como papel, e o nome em inglês aparece na dica e embaixo.
+/// </summary>
+public sealed class TemplateLibrary : ToolFlyout
+{
+    private readonly WrapPanel _grid = new() { Width = 3 * 112 };
+    private readonly StackPanel _categories = new() { Width = 236 };
+    private readonly Dictionary<TemplateCategory, List<UIElement>> _cells = [];
+
+    public event Action<TemplateItem>? Chosen;
+
+    public TemplateLibrary()
+    {
+        var left = new StackPanel();
+        left.Children.Add(Heading("Modelos", "Templates"));
+        left.Children.Add(_categories);
+        var scroll = new ScrollViewer { Content = _grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 420, Margin = new Thickness(10, 0, 0, 0) };
+        var row = new DockPanel();
+        DockPanel.SetDock(left, Dock.Left);
+        row.Children.Add(left);
+        row.Children.Add(scroll);
+        Popup.Child = Card(row);
+
+        TemplateCategory? first = null;
+        foreach (var category in Templates.All)
+        {
+            first ??= category;
+            var button = new RadioButton { GroupName = "TemplateCategory", Tag = category, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            button.SetResourceReference(FrameworkElement.StyleProperty, "NavButton");
+            var label = new DockPanel();
+            var glyph = new TextBlock { Text = category.Glyph, FontSize = 14, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            glyph.SetResourceReference(FrameworkElement.StyleProperty, "Icon");
+            var count = new TextBlock { Text = category.Items.Count.ToString(), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            count.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+            DockPanel.SetDock(glyph, Dock.Left);
+            DockPanel.SetDock(count, Dock.Right);
+            var name = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            name.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(category.NamePt, category.NameEn) });
+            label.Children.Add(glyph);
+            label.Children.Add(count);
+            label.Children.Add(name);
+            button.Content = label;
+            button.Checked += (_, _) => Show(category);
+            _categories.Children.Add(button);
+        }
+        if (_categories.Children.Count > 0 && _categories.Children[0] is RadioButton r) r.IsChecked = true;
+    }
+
+    /// <summary>Monta as miniaturas de todas as categorias (chamado no pré-carregamento).</summary>
+    public void BuildAll()
+    {
+        foreach (var c in Templates.All) Cells(c);
+    }
+
+    private List<UIElement> Cells(TemplateCategory category)
+    {
+        if (_cells.TryGetValue(category, out var list)) return list;
+        list = [];
+        foreach (var item in category.Items)
+        {
+            var image = new Image { Source = Thumbnail(item.Molecule), Stretch = Stretch.Uniform, Width = 92, Height = 64, Margin = new Thickness(4) };
+            var caption = new TextBlock { Text = item.Name, FontSize = 10.5, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 30, Margin = new Thickness(2, 2, 2, 0) };
+            caption.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+            var paper = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(5), Child = image, BorderThickness = new Thickness(1) };
+            paper.SetResourceReference(Border.BorderBrushProperty, "B.Border");
+            var stack = new StackPanel();
+            stack.Children.Add(paper);
+            stack.Children.Add(caption);
+            var button = new Button { Content = stack, Width = 108, Margin = new Thickness(2), ToolTip = item.Name, Tag = item };
+            button.SetResourceReference(FrameworkElement.StyleProperty, "TileButton");
+            button.Click += (_, _) =>
+            {
+                Popup.IsOpen = false;
+                Chosen?.Invoke(item);
+            };
+            list.Add(button);
+        }
+        _cells[category] = list;
+        return list;
+    }
+
+    /// <summary>Escolhe a categoria pela posição (usado pelo autoteste).</summary>
+    public void ShowCategory(int index)
+    {
+        if (index < _categories.Children.Count && _categories.Children[index] is RadioButton r) r.IsChecked = true;
+    }
+
+    private void Show(TemplateCategory category)
+    {
+        _grid.Children.Clear();
+        foreach (var cell in Cells(category)) _grid.Children.Add(cell);
+    }
+
+    /// <summary>Miniatura vetorial: o próprio desenho do renderizador, sem perda de nitidez em qualquer escala.</summary>
+    /// <summary>O desenho da miniatura (o autoteste confere se ele cobre a molécula inteira).</summary>
+    internal static DrawingGroup ThumbnailDrawing(Molecule mol) => ThumbnailDrawing(mol, 92, 64);
+
+    /// <summary>
+    /// A molécula encaixada numa caixa de <paramref name="w"/> x <paramref name="h"/> com folga, escalada por conta própria.
+    /// Antes o Image esticava o desenho e as moléculas largas (naftaleno, antraceno) saíam cortadas.
+    /// </summary>
+    internal static DrawingGroup ThumbnailDrawing(Molecule mol, double w, double h)
+    {
+        var inner = new DrawingGroup();
+        using (var dc = inner.Open())
+            MoleculeRenderer.Render(dc, mol, DrawingStyle.Acs1996, new DrawOptions { ShowValenceErrors = false, Palette = DrawingPalette.Light });
+        var b = inner.Bounds;
+        var group = new DrawingGroup();
+        using (var dc = group.Open())
+        {
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
+            if (!b.IsEmpty && b.Width > 0 && b.Height > 0)
+            {
+                const double pad = 5;
+                var k = Math.Min(Math.Min((w - 2 * pad) / b.Width, (h - 2 * pad) / b.Height), 1.6);
+                dc.PushTransform(new TranslateTransform(w / 2, h / 2));
+                dc.PushTransform(new ScaleTransform(k, k));
+                dc.PushTransform(new TranslateTransform(-(b.X + b.Width / 2), -(b.Y + b.Height / 2)));
+                dc.DrawDrawing(inner);
+                dc.Pop(); dc.Pop(); dc.Pop();
+            }
+        }
+        group.ClipGeometry = new RectangleGeometry(new Rect(0, 0, w, h));
+        group.Freeze();
+        return group;
+    }
+
+    public static ImageSource Thumbnail(Molecule mol)
+    {
+        var image = new DrawingImage(ThumbnailDrawing(mol));
+        image.Freeze();
+        return image;
+    }
+}
+
+/// <summary>Formas geométricas: tipo, sombra e preenchimento.</summary>
+public sealed class ShapePicker : ToolFlyout
+{
+    private readonly Dictionary<ShapeKind, RadioButton> _kinds = [];
+
+    public event Action? Changed;
+
+    public ShapeKind Kind { get; private set; } = ShapeKind.Rectangle;
+    public bool Shadow { get; private set; }
+    public bool Filled { get; private set; }
+
+    public ShapePicker()
+    {
+        var root = new StackPanel { Width = 236 };
+        root.Children.Add(Heading("Forma", "Shape"));
+        var row = new WrapPanel();
+        void AddKind(ShapeKind kind, string pt, string en, string path)
+        {
+            var shape = new Shapes.Path { Data = Geometry.Parse(path), Width = 22, Height = 22, StrokeThickness = 1.5, Stretch = Stretch.None };
+            shape.SetBinding(Shapes.Shape.StrokeProperty, new Binding(nameof(Control.Foreground)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(RadioButton), 1) });
+            var b = new RadioButton { Content = shape, GroupName = "ShapeKind", Tag = kind, Margin = new Thickness(1) };
+            b.SetResourceReference(FrameworkElement.StyleProperty, "ToolButton");
+            b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en) });
+            b.Checked += (_, _) => { Kind = kind; Changed?.Invoke(); };
+            _kinds[kind] = b;
+            row.Children.Add(b);
+        }
+        AddKind(ShapeKind.Rectangle, "Retângulo (Shift: quadrado)", "Rectangle (Shift: square)", "M3,5 L19,5 L19,17 L3,17 Z");
+        AddKind(ShapeKind.RoundedRectangle, "Retângulo arredondado", "Rounded rectangle", "M6,5 L16,5 A3,3 0 0 1 19,8 L19,14 A3,3 0 0 1 16,17 L6,17 A3,3 0 0 1 3,14 L3,8 A3,3 0 0 1 6,5 Z");
+        AddKind(ShapeKind.Ellipse, "Elipse (Shift: círculo)", "Ellipse (Shift: circle)", "M3,11 A8,6 0 1 1 19,11 A8,6 0 1 1 3,11 Z");
+        AddKind(ShapeKind.Triangle, "Triângulo", "Triangle", "M11,4 L19,18 L3,18 Z");
+        AddKind(ShapeKind.Line, "Linha", "Line", "M3,18 L19,4");
+        root.Children.Add(row);
+
+        root.Children.Add(Switch("Sombra", "Shadow", v => Shadow = v));
+        root.Children.Add(Switch("Preenchimento da cor da página", "Fill with the page color", v => Filled = v));
+        Popup.Child = Card(root);
+        _kinds[ShapeKind.Rectangle].IsChecked = true;
+    }
+
+    private CheckBox Switch(string pt, string en, Action<bool> set)
+    {
+        var box = new CheckBox { Margin = new Thickness(2, 10, 0, 0) };
+        box.SetResourceReference(FrameworkElement.StyleProperty, "Switch");
+        box.SetBinding(ContentControl.ContentProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en) });
+        box.Click += (_, _) => { set(box.IsChecked == true); Changed?.Invoke(); };
+        return box;
+    }
+}
+
+/// <summary>
+/// Biblioteca de vidraria e equipamentos: categorias à esquerda, miniaturas à direita e uma busca por nome (em
+/// português ou inglês). Escolhida a peça, cada clique na página coloca uma, já encaixada na mais próxima.
+/// </summary>
+public sealed class GlasswareLibrary : ToolFlyout
+{
+    private readonly WrapPanel _grid = new() { Width = 4 * 92 };
+    private readonly StackPanel _categories = new() { Width = 250 };
+    private readonly Dictionary<string, Button> _cells = [];
+    private readonly TextBox _search = new() { Margin = new Thickness(0, 0, 0, 8) };
+    private int _category;
+
+    public event Action<GlassPart>? Chosen;
+
+    public GlasswareLibrary()
+    {
+        var left = new StackPanel();
+        left.Children.Add(Heading("Vidraria e equipamentos", "Glassware and equipment"));
+        _search.SetResourceReference(FrameworkElement.StyleProperty, "FluentTextBox");
+        _search.SetBinding(FrameworkElement.TagProperty, new Binding(nameof(LocText.Value)) { Source = new LocText("Buscar: condensador, funil, béquer…", "Search: condenser, funnel, beaker…") });
+        _search.TextChanged += (_, _) => Refresh();
+        left.Children.Add(_search);
+        left.Children.Add(_categories);
+        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(2, 10, 0, 0), Width = 200 };
+        hint.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
+        {
+            Source = new LocText("As bocas esmerilhadas, os cones e os apoios se encaixam sozinhos ao aproximar as peças. Alt segurado solta.",
+                                 "Ground-glass sockets, cones and stands snap together as pieces come close. Hold Alt to place freely."),
+        });
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        left.Children.Add(hint);
+        var scroll = new ScrollViewer { Content = _grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 440, Margin = new Thickness(10, 0, 0, 0) };
+        var row = new DockPanel();
+        DockPanel.SetDock(left, Dock.Left);
+        row.Children.Add(left);
+        row.Children.Add(scroll);
+        Popup.Child = Card(row);
+
+        for (var i = 0; i < Glassware.Categories.Length; i++)
+        {
+            var (pt, en, glyph) = Glassware.Categories[i];
+            var index = i;
+            var button = new RadioButton { GroupName = "GlassCategory", HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            button.SetResourceReference(FrameworkElement.StyleProperty, "NavButton");
+            var label = new DockPanel();
+            var icon = new TextBlock { Text = glyph, FontSize = 14, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            icon.SetResourceReference(FrameworkElement.StyleProperty, "Icon");
+            var count = new TextBlock { Text = Glassware.All.Count(p => p.Category == index).ToString(), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            count.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+            DockPanel.SetDock(icon, Dock.Left);
+            DockPanel.SetDock(count, Dock.Right);
+            var name = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            name.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en) });
+            label.Children.Add(icon);
+            label.Children.Add(count);
+            label.Children.Add(name);
+            button.Content = label;
+            button.Checked += (_, _) => { _category = index; if (_search.Text.Length > 0) _search.Text = ""; else Refresh(); };
+            _categories.Children.Add(button);
+        }
+        if (_categories.Children[0] is RadioButton first) first.IsChecked = true;
+    }
+
+    /// <summary>Monta todas as miniaturas (pré-carregamento).</summary>
+    public void BuildAll()
+    {
+        foreach (var p in Glassware.All) Cell(p);
+    }
+
+    public void ShowCategory(int index)
+    {
+        if (index < _categories.Children.Count && _categories.Children[index] is RadioButton r) r.IsChecked = true;
+    }
+
+    private void Refresh()
+    {
+        _grid.Children.Clear();
+        var q = _search.Text.Trim();
+        var parts = q.Length == 0
+            ? Glassware.All.Where(p => p.Category == _category)
+            : Glassware.All.Where(p => p.Pt.Contains(q, StringComparison.CurrentCultureIgnoreCase) || p.En.Contains(q, StringComparison.OrdinalIgnoreCase));
+        foreach (var p in parts) _grid.Children.Add(Cell(p));
+    }
+
+    private Button Cell(GlassPart part)
+    {
+        if (_cells.TryGetValue(part.Id, out var cell)) return cell;
+        var image = new Image { Source = Thumbnail(part), Stretch = Stretch.Uniform, Width = 70, Height = 70, Margin = new Thickness(5) };
+        var caption = new TextBlock { FontSize = 10, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Height = 28, Margin = new Thickness(2, 2, 2, 0) };
+        caption.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(part.Pt, part.En) });
+        caption.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        var paper = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(5), Child = image, BorderThickness = new Thickness(1) };
+        paper.SetResourceReference(Border.BorderBrushProperty, "B.Border");
+        var stack = new StackPanel();
+        stack.Children.Add(paper);
+        stack.Children.Add(caption);
+        var button = new Button { Content = stack, Width = 88, Margin = new Thickness(2), Tag = part };
+        button.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText($"{part.Pt}\n{part.En}", part.En) });
+        button.SetResourceReference(FrameworkElement.StyleProperty, "TileButton");
+        button.Click += (_, _) =>
+        {
+            Popup.IsOpen = false;
+            Chosen?.Invoke(part);
+        };
+        return _cells[part.Id] = button;
+    }
+
+    /// <summary>Miniatura vetorial da peça, desenhada pelo mesmo código da página.</summary>
+    public static ImageSource Thumbnail(GlassPart part)
+    {
+        var shape = Glassware.Create(part.Id, new Point(0, 0));
+        var inner = new DrawingGroup();
+        using (var dc = inner.Open())
+            Glassware.Draw(dc, shape, 30, Brushes.Black, 1.3, false, null, null);
+        // Encaixa numa caixa quadrada com folga: peças largas (manta, banhos) saíam cortadas nas laterais.
+        var b = inner.Bounds;
+        const double size = 100, pad = 6;
+        var group = new DrawingGroup();
+        using (var dc = group.Open())
+        {
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, size, size));
+            if (!b.IsEmpty && b.Width > 0 && b.Height > 0)
+            {
+                var k = (size - 2 * pad) / Math.Max(b.Width, b.Height);
+                dc.PushTransform(new TranslateTransform(size / 2, size / 2));
+                dc.PushTransform(new ScaleTransform(k, k));
+                dc.PushTransform(new TranslateTransform(-(b.X + b.Width / 2), -(b.Y + b.Height / 2)));
+                dc.DrawDrawing(inner);
+                dc.Pop(); dc.Pop(); dc.Pop();
+            }
+        }
+        group.Freeze();
+        var image = new DrawingImage(group);
+        image.Freeze();
+        return image;
+    }
+}

@@ -1,0 +1,239 @@
+using HexaDraw.Infrastructure;
+using HexaDraw.Preload;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace HexaDraw;
+
+public partial class App : Application
+{
+    /// <summary>Tempos do último pré-carregamento (Ajuda > desempenho, e para investigar aberturas lentas).</summary>
+    public static PreloadPipeline? LastPreload { get; private set; }
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        Services.Ole.Native.OleInitialize(IntPtr.Zero);   // área de transferência do OLE e servidor de objetos (o WPF também chama; repetir é inofensivo)
+        // --ole-inspect <arquivo>: lista o armazenamento composto de um objeto OLE (diagnóstico), grava ao lado e sai.
+        // --cdx-check <arquivo.cdx> e --cdx-write <pasta>: diagnóstico do CDX (ida e volta com o ChemDraw).
+        if (Array.IndexOf(e.Args, "--cdx-check") is var cc and >= 0 && cc + 1 < e.Args.Length) { Services.Ole.OleTools.CheckCdx(e.Args[cc + 1]); Shutdown(0); return; }
+        if (Array.IndexOf(e.Args, "--cdx-write") is var cw and >= 0 && cw + 1 < e.Args.Length) { Services.Ole.OleTools.WriteSamples(e.Args[cw + 1]); Shutdown(0); return; }
+        // --ole-register, --ole-unregister, --ole-chemdraw on|off: registro do objeto para o Word (testes e instalador).
+        if (Array.IndexOf(e.Args, "--ole-clip") is var ocl and >= 0 && ocl + 1 < e.Args.Length) { Services.Ole.OleTools.CheckClipboard(e.Args[ocl + 1]); Shutdown(0); return; }
+        if (Array.IndexOf(e.Args, "--clip-hold") is var ch and >= 0 && ch + 1 < e.Args.Length)
+        {
+            // Teste: copia a aspirina, mantém a cópia viva por N segundos e grava de vez ao sair.
+            Services.ClipboardService.Copy(SelfTest.Aspirin(), Drawing.DrawingStyle.Acs1996);
+            await Task.Delay(TimeSpan.FromSeconds(int.Parse(e.Args[ch + 1])));
+            Services.Ole.ClipboardDataObject.FlushIfOwner();
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Contains("--ole-register")) { Services.Ole.OleRegistration.Register(); Shutdown(0); return; }
+        if (e.Args.Contains("--ole-unregister")) { Services.Ole.OleRegistration.Unregister(); Shutdown(0); return; }
+        if (Array.IndexOf(e.Args, "--ole-chemdraw") is var oc and >= 0 && oc + 1 < e.Args.Length) { Services.Ole.OleRegistration.SetChemDrawCompatibility(e.Args[oc + 1] == "on"); Shutdown(0); return; }
+        if (Array.IndexOf(e.Args, "--ole-inspect") is var oi and >= 0 && oi + 1 < e.Args.Length)
+        {
+            Services.Ole.OleTools.Inspect(e.Args[oi + 1]);
+            Shutdown(0);
+            return;
+        }
+        var total = Stopwatch.StartNew();
+        DispatcherUnhandledException += OnUnhandled;
+        Settings.Load();
+        L.Init(Settings.Current.Language);
+        ThemeManager.Apply(Settings.Current.Theme);
+
+        // --selftest <pasta>: roda tudo escondido, tira prints e mede o maximizar, sem aparecer na tela.
+        var testIndex = Array.IndexOf(e.Args, "--selftest");
+        var selfTest = testIndex >= 0 ? (testIndex + 1 < e.Args.Length ? e.Args[testIndex + 1] : Path.Combine(Settings.Folder, "selftest")) : null;
+        if (selfTest is not null) Settings.Current.Maximized = false;
+        if (selfTest is not null) { RecentDrawings.Folder = Path.Combine(selfTest, "recentes"); try { Directory.Delete(RecentDrawings.Folder, true); } catch { } }
+        // Servidor de objetos para o Word: registrado já, para o Word não esperar a abertura terminar.
+        var embedding = e.Args.Any(a => a.Equals("-Embedding", StringComparison.OrdinalIgnoreCase) || a.Equals("/Embedding", StringComparison.OrdinalIgnoreCase));
+        if (selfTest is null)
+        {
+            try { Services.Ole.OleRegistration.Register(); } catch { }
+            Services.Ole.OleServer.Start(embedding);
+        }
+
+        var splash = CreateSplash(out var setStatus, out var setProgress);
+        if (selfTest is null) splash.Show();
+        await Dispatcher.Yield(DispatcherPriority.Background);
+
+        // A janela principal é criada e mostrada "encoberta" (DWM cloak): existe e é desenhada, o navegador embutido
+        // inicia dentro dela, mas ela não aparece. Só quando tudo está pronto ela é revelada, já montada.
+        setStatus(L.T("Preparando a janela…", "Preparing the window…"));
+        var main = new MainWindow();
+        MainWindow = main;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        main.ShowInTaskbar = false;
+        var cloaked = WindowFit.Cloak(main, true);
+        if (!cloaked)
+        {
+            // Sem DWM (raro): monta fora da tela.
+            main.WindowStartupLocation = WindowStartupLocation.Manual;
+            main.Left = -32000;
+        }
+        main.Show();
+
+        var pipeline = new PreloadPipeline();
+        pipeline.AddRange(main.Preloadables());
+        await pipeline.RunAsync((name, done) =>
+        {
+            if (name.Length > 0) setStatus(L.T($"Preparando: {name}…", $"Preparing: {name}…"));
+            setProgress(done);
+        });
+        LastPreload = pipeline;
+        WritePerf(pipeline, total.Elapsed);
+
+        if (selfTest is not null)
+        {
+            splash.Close();
+            await SelfTest.RunAsync(main, selfTest, pipeline, total.Elapsed);
+            main.Document.IsDirty = false;   // sem a pergunta "Salvar?", que ficaria escondida na janela encoberta
+            Settings.Save();
+            Shutdown();
+            Environment.Exit(0);
+            return;
+        }
+
+        if (embedding)
+        {
+            // Aberto pelo Word: a janela só aparece quando chega um objeto para editar.
+            splash.Close();
+            Services.Ole.OleServer.AttachHost(main);
+            return;
+        }
+
+        if (!cloaked) main.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        main.ShowInTaskbar = true;
+        WindowFit.Cloak(main, false);
+        splash.Close();
+        main.Revealed = true;
+        Services.Ole.OleServer.AttachHost(main);
+        main.Activate();
+        main.Canvas.Focus();
+
+        var file = e.Args.FirstOrDefault(a => File.Exists(a));
+        if (file is not null) main.OpenFile(file);
+    }
+
+    private static void WritePerf(PreloadPipeline pipeline, TimeSpan total)
+    {
+        try
+        {
+            Directory.CreateDirectory(Settings.Folder);
+            File.WriteAllText(Path.Combine(Settings.Folder, "abertura.txt"),
+                $"Abertura: {total.TotalMilliseconds:0} ms{Environment.NewLine}{pipeline.Report()}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        // A cópia fica viva enquanto o programa está aberto; ao sair, vai de vez para a área de transferência.
+        try { Services.Ole.ClipboardDataObject.FlushIfOwner(); } catch { }
+        Services.Ole.OleServer.Stop();
+        base.OnExit(e);
+    }
+
+    private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        LogError(e.Exception);
+        e.Handled = true;
+        try
+        {
+            Views.Dialog.Warn(MainWindow, L.T("Ocorreu um erro inesperado", "An unexpected error occurred"),
+                L.T("O Hexa Draw continua aberto. Os detalhes ficaram em erros.log.\n\n", "Hexa Draw is still open. The details were saved to erros.log.\n\n") + e.Exception.Message);
+        }
+        catch { }
+    }
+
+    private static void LogError(Exception ex)
+    {
+        try
+        {
+            Directory.CreateDirectory(Settings.Folder);
+            File.AppendAllText(Path.Combine(Settings.Folder, "erros.log"), $"[{DateTime.Now:s}] {ex}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Tela de abertura no estilo do Veenna Core: cartão com o logo, o nome, uma barra fina de progresso e a etapa
+    /// atual. A barra mostra quanto do pré-carregamento já foi feito.
+    /// </summary>
+    private Window CreateSplash(out Action<string> setStatus, out Action<double> setProgress)
+    {
+        var accent = (Brush)FindResource("B.Accent");
+        var text = (Brush)FindResource("B.Text");
+        var muted = (Brush)FindResource("B.TextMuted");
+        var version = Assembly.GetExecutingAssembly().GetName().Version;
+
+        var title = new TextBlock { Text = "Hexa Draw", FontSize = 30, FontWeight = FontWeights.SemiBold, Foreground = text, FontFamily = (FontFamily)FindResource("F.Display") };
+        var subtitle = new TextBlock
+        {
+            Text = L.T("Editor de estruturas químicas", "Chemical structure editor"), FontSize = 13, Foreground = accent,
+            Margin = new Thickness(0, 2, 0, 0), FontFamily = (FontFamily)FindResource("F.Text"),
+        };
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(title);
+        words.Children.Add(subtitle);
+
+        var top = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        var logo = new Image { Source = new BitmapImage(new Uri("pack://application:,,,/Assets/logo-256.png")), Width = 76, Height = 76, Margin = new Thickness(0, 0, 18, 0) };
+        RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
+        top.Children.Add(logo);
+        top.Children.Add(words);
+
+        var track = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = (Brush)FindResource("B.Border"), Margin = new Thickness(0, 26, 0, 0) };
+        var fill = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = accent, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+        track.Child = fill;
+
+        var status = new TextBlock { Text = L.T("Iniciando…", "Starting…"), FontSize = 12, Foreground = muted, Margin = new Thickness(0, 10, 0, 0), FontFamily = (FontFamily)FindResource("F.Text") };
+        setStatus = s => status.Text = s;
+        setProgress = done =>
+        {
+            var width = track.ActualWidth > 0 ? track.ActualWidth : 400;
+            fill.BeginAnimation(FrameworkElement.WidthProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(Math.Clamp(done, 0, 1) * width, TimeSpan.FromMilliseconds(180)));
+        };
+        var versionText = new TextBlock
+        {
+            Text = version is null ? "" : $"v{version.Major}.{version.Minor}.{version.Build}", FontSize = 12, Foreground = muted,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+        };
+        var footer = new DockPanel { Margin = new Thickness(0, 0, 0, 0) };
+        DockPanel.SetDock(versionText, Dock.Right);
+        footer.Children.Add(versionText);
+        footer.Children.Add(status);
+
+        var panel = new StackPanel { Margin = new Thickness(30, 28, 30, 22), VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(top);
+        panel.Children.Add(track);
+        panel.Children.Add(footer);
+
+        var window = new Window
+        {
+            Width = 492, Height = 272, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen, ShowInTaskbar = true, Topmost = true,
+            AllowsTransparency = true, Background = Brushes.Transparent, Title = "Hexa Draw",
+            Icon = new BitmapImage(new Uri("pack://application:,,,/Assets/hexadraw.ico")),
+            Content = new Border
+            {
+                CornerRadius = new CornerRadius(14), Background = (Brush)FindResource("B.Window"),
+                BorderThickness = new Thickness(0), Child = panel, Margin = new Thickness(16),
+                // Sem borda: só a sombra suave separa o cartão do que está atrás.
+                Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Direction = 270, Opacity = 0.22 },
+            },
+        };
+        return window;
+    }
+}

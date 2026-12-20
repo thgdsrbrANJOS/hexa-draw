@@ -1,0 +1,172 @@
+using HexaDraw.Drawing;
+using HexaDraw.Infrastructure;
+using HexaDraw.Services.Ole;
+using HexaDraw.Views;
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace HexaDraw;
+
+/// <summary>
+/// Edição de objetos do Word (clique duplo num desenho do Hexa Draw ou, com a compatibilidade ligada, do ChemDraw).
+/// O objeto abre numa janela de documento comum; cada mudança volta ao Word depois de uma pausa curta, e fechar a
+/// janela devolve o desenho final sem perguntar nada (ele já está salvo dentro do documento do Word).
+/// </summary>
+public partial class MainWindow : IEmbeddingHost
+{
+    private readonly DispatcherTimer _olePush = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private readonly HashSet<DrawingDocument> _olePending = [];
+
+    /// <summary>A janela já apareceu (aberta pelo Word, ela fica encoberta até haver um objeto para editar).</summary>
+    public bool Revealed { get; set; }
+
+    private void SetupEmbedding() => _olePush.Tick += (_, _) => FlushEmbedded();
+
+    private void FlushEmbedded()
+    {
+        _olePush.Stop();
+        foreach (var d in _olePending.ToList()) PushEmbedded(d);
+        _olePending.Clear();
+    }
+
+    private void PushEmbedded(DrawingDocument d)
+    {
+        if (d.Embedded is not { } o) return;
+        o.PushChanges();
+        d.IsDirty = false;
+        if (ReferenceEquals(d, _document)) OnDocumentChanged();
+    }
+
+    public void ShowEmbedded(EmbeddedObject obj)
+    {
+        var w = Workspace.Windows.FirstOrDefault(x => x.Document.Embedded == obj);
+        if (w is null)
+        {
+            var drawing = obj.Drawing;
+            if (Workspace.Active is { } active && active.Document.Molecule.IsEmpty && !active.Document.IsDirty && active.Document.FilePath is null && active.Document.Embedded is null)
+            {
+                active.Document.Style = drawing.Style;
+                active.Document.Replace(drawing.Molecule, null);
+                active.Canvas.UpdateSize();
+                w = active;
+            }
+            else w = NewDocument(drawing.Molecule, null, drawing.Style);
+            var doc = w.Document;
+            doc.Embedded = obj;
+            doc.EmbeddedTitle = obj.Title;
+            obj.Document = doc;
+            doc.Changed += () =>
+            {
+                if (doc.Embedded is null) return;
+                _olePending.Add(doc);
+                _olePush.Stop();
+                _olePush.Start();
+            };
+            if (drawing.Cdx is { HiddenCount: > 0 } cdx)
+                StatusText.Text = L.T($"{cdx.HiddenCount} item(ns) do ChemDraw (legendas, colchetes) não aparecem aqui, mas são mantidos ao salvar.",
+                    $"{cdx.HiddenCount} ChemDraw item(s) (captions, brackets) are not shown here, but they are kept when saving.");
+        }
+        EnsureRevealed();
+        Workspace.Activate(w);
+        DrawTab.IsChecked = true;
+        OnActiveWindowChanged(w);
+        var target = w;
+        Dispatcher.BeginInvoke(target.ShowContent, DispatcherPriority.Loaded);
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        RunOleAutotest(w);
+    }
+
+    public void CloseEmbedded(EmbeddedObject obj)
+    {
+        var w = Workspace.Windows.FirstOrDefault(x => x.Document.Embedded == obj);
+        if (w is null) return;
+        _olePending.Remove(w.Document);
+        w.Document.Embedded = null;
+        w.Document.IsDirty = false;
+        Workspace.Remove(w);
+    }
+
+    /// <summary>Fecha a janela de um objeto aberto pelo usuário (botão fechar da janela de documento).</summary>
+    private void CloseEmbeddedWindow(DocumentWindow w)
+    {
+        var o = w.Document.Embedded!;
+        _olePending.Remove(w.Document);
+        o.Closed();   // devolve o desenho final ao Word
+        w.Document.Embedded = null;
+        w.Document.IsDirty = false;
+        Workspace.Remove(w);
+    }
+
+    public void EmbeddingFinished()
+    {
+        if (!OleServer.LaunchedForEmbedding) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (OleServer.Objects.Count > 0) return;
+            // Se o usuário começou outro desenho nesta janela, o programa continua aberto.
+            if (Revealed && Workspace.Windows.Any(x => x.Document.Embedded is null && !x.Document.Molecule.IsEmpty)) return;
+            Close();
+        }, DispatcherPriority.Background);
+    }
+
+    private void EnsureRevealed()
+    {
+        if (Revealed) return;
+        Revealed = true;
+        if (Left < -10000)
+        {
+            var area = SystemParameters.WorkArea;
+            Left = area.Left + Math.Max(0, (area.Width - Width) / 2);
+            Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
+        }
+        ShowInTaskbar = true;
+        WindowFit.Cloak(this, false);
+    }
+
+    /// <summary>Antes de fechar o programa: devolve ao Word os objetos abertos.</summary>
+    private void CloseAllEmbedded()
+    {
+        foreach (var w in Workspace.Windows.Where(x => x.Document.Embedded is not null).ToList()) CloseEmbeddedWindow(w);
+    }
+
+    /// <summary>
+    /// Teste automático da edição pelo Word: se existir ole-autotest.txt na pasta de configurações, o objeto aberto
+    /// ganha um carbono e a janela fecha sozinha, devolvendo o desenho ao Word. Usado só pelos testes.
+    /// </summary>
+    private void RunOleAutotest(DocumentWindow w)
+    {
+        var flag = Path.Combine(Settings.Folder, "ole-autotest.txt");
+        if (!File.Exists(flag)) return;
+        try { File.Delete(flag); } catch { return; }
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            var doc = w.Document;
+            var mol = doc.Molecule;
+            var before = mol.Atoms.Count;
+            doc.Checkpoint();
+            var anchor = mol.Atoms.FirstOrDefault(a => mol.Degree(a) == 1) ?? mol.Atoms.FirstOrDefault();
+            // Em zigue-zague (60° da ligação anterior), para a mudança aparecer na imagem.
+            var from = anchor is null ? null : mol.Neighbors(anchor).FirstOrDefault();
+            var dx = 0.87; var dy = -0.5;
+            if (anchor is not null && from is not null)
+            {
+                var (ux, uy) = (anchor.X - from.X, anchor.Y - from.Y);
+                var len = Math.Sqrt(ux * ux + uy * uy);
+                (ux, uy) = (ux / len, uy / len);
+                (dx, dy) = (ux * 0.5 + uy * 0.866, -ux * 0.866 + uy * 0.5);
+            }
+            var added = mol.AddAtom((anchor?.X ?? 20) + dx, (anchor?.Y ?? 15) + dy);
+            if (anchor is not null) mol.AddBond(anchor, added);
+            doc.RaiseChanged();
+            try { File.AppendAllText(Path.Combine(Settings.Folder, "ole-autotest.log"), $"[{DateTime.Now:s}] {doc.EmbeddedTitle}: {before} -> {mol.Atoms.Count} atomos{Environment.NewLine}"); } catch { }
+            var close = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
+            close.Tick += (_, _) => { close.Stop(); if (w.Document.Embedded is not null) CloseEmbeddedWindow(w); };
+            close.Start();
+        };
+        timer.Start();
+    }
+}

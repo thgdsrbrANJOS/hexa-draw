@@ -1,0 +1,38 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="B.Window" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="B.Surface" Color="#F7F9F8" />
+    <SolidColorBrush x:Key="B.Card" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="B.Border" Color="#E2E7E4" />
+    <SolidColorBrush x:Key="B.BorderStrong" Color="#CBD3CE" />
+    <SolidColorBrush x:Key="B.Text" Color="#17201B" />
+    <SolidColorBrush x:Key="B.TextMuted" Color="#5B6660" />
+    <SolidColorBrush x:Key="B.Hover" Color="#EEF2F0" />
+    <SolidColorBrush x:Key="B.Pressed" Color="#E3E9E6" />
+    <SolidColorBrush x:Key="B.Accent" Color="#1A8F4E" />
+    <SolidColorBrush x:Key="B.AccentHover" Color="#157A42" />
+    <SolidColorBrush x:Key="B.AccentText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="B.AccentSoft" Color="#E5F4EB" />
+    <SolidColorBrush x:Key="B.AccentSoftText" Color="#12703C" />
+    <SolidColorBrush x:Key="B.TitleBand" Color="#137A41" />
+    <SolidColorBrush x:Key="B.TitleBandEnd" Color="#1C9554" />
+    <SolidColorBrush x:Key="B.TitleText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="B.TitleHover" Color="#33FFFFFF" />
+    <SolidColorBrush x:Key="B.TitleSearch" Color="#26FFFFFF" />
+    <SolidColorBrush x:Key="B.CanvasDesk" Color="#EDF1EF" />
+    <SolidColorBrush x:Key="B.Danger" Color="#C42B1C" />
+    <SolidColorBrush x:Key="B.Input" Color="#FFFFFF" />
+    <LinearGradientBrush x:Key="B.TitleGradient" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#127540" Offset="0" />
+        <GradientStop Color="#1A8F4E" Offset="0.55" />
+        <GradientStop Color="#1F9A5A" Offset="1" />
+    </LinearGradientBrush>
+    <!-- Janelas de documento, menus e caixas de mensagem -->
+    <SolidColorBrush x:Key="B.Workspace" Color="#D9DFDC" />
+    <SolidColorBrush x:Key="B.DocTitle" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="B.DocTitleInactive" Color="#F1F4F2" />
+    <SolidColorBrush x:Key="B.Menu" Color="#FBFBFB" />
+    <SolidColorBrush x:Key="B.MenuBorder" Color="#1F000000" />
+    <SolidColorBrush x:Key="B.MenuHover" Color="#0F000000" />
+    <SolidColorBrush x:Key="B.Overlay" Color="#4D000000" />
+</ResourceDictionary>

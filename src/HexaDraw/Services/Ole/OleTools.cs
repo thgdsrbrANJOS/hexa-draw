@@ -1,0 +1,120 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace HexaDraw.Services.Ole;
+
+/// <summary>Ferramentas de diagnóstico de objetos OLE (linha de comando --ole-inspect).</summary>
+public static class OleTools
+{
+    public static void Inspect(string file)
+    {
+        var report = new StringBuilder();
+        var hr = Native.StgOpenStorage(file, IntPtr.Zero, Native.STGM_READ | Native.STGM_SHARE_DENY_WRITE, IntPtr.Zero, 0, out var stg);
+        if (hr != 0) { File.WriteAllText(file + ".txt", $"StgOpenStorage falhou: 0x{hr:X8}"); return; }
+        Native.ReadClassStg(stg, out var clsid);
+        report.AppendLine($"CLSID {clsid:B}");
+        var dump = file + ".streams";
+        Directory.CreateDirectory(dump);
+        foreach (var (path, isStorage, size) in Native.List(stg))
+        {
+            report.AppendLine($"{(isStorage ? "[stg]" : "     ")} {Printable(path)}  {size} bytes");
+            if (isStorage || path.Contains('/')) continue;
+            var s = stg.OpenStream(path, IntPtr.Zero, Native.STGM_READ | Native.STGM_SHARE_EXCLUSIVE, 0);
+            var bytes = Native.ReadAll(s);
+            Marshal.ReleaseComObject(s);
+            File.WriteAllBytes(Path.Combine(dump, Printable(path).Replace('\\', '_')), bytes);
+            report.AppendLine("        " + string.Join(" ", bytes.Take(32).Select(b => b.ToString("X2"))));
+        }
+        Marshal.ReleaseComObject(stg);
+        File.WriteAllText(file + ".txt", report.ToString());
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClipboardFormatName(uint format, StringBuilder name, int max);
+    [DllImport("ole32.dll")] private static extern int OleGetClipboard(out System.Runtime.InteropServices.ComTypes.IDataObject data);
+    [DllImport("ole32.dll")] private static extern int OleQueryCreateFromData(System.Runtime.InteropServices.ComTypes.IDataObject data);
+    [DllImport("ole32.dll")] private static extern int OleCreateFromData(System.Runtime.InteropServices.ComTypes.IDataObject data, ref Guid iid, uint renderopt, IntPtr formatEtc, IntPtr site, IStorage stg, out IntPtr obj);
+
+    /// <summary>Faz com a área de transferência o que o Word faz ao colar um objeto, e conta o resultado.</summary>
+    public static void CheckClipboard(string reportFile)
+    {
+        var sb = new StringBuilder();
+        try
+        {
+            var hr = OleGetClipboard(out var data);
+            sb.AppendLine($"OleGetClipboard 0x{hr:X8}");
+            var en = data.EnumFormatEtc(System.Runtime.InteropServices.ComTypes.DATADIR.DATADIR_GET);
+            var one = new System.Runtime.InteropServices.ComTypes.FORMATETC[1]; var got = new int[1];
+            var nameBuf = new StringBuilder(128);
+            while (en.Next(1, one, got) == 0 && got[0] == 1) { nameBuf.Clear(); GetClipboardFormatName((uint)(ushort)one[0].cfFormat, nameBuf, 128); sb.AppendLine($"  fmt {(ushort)one[0].cfFormat} {nameBuf} tymed {one[0].tymed} aspect {one[0].dwAspect}"); }
+            sb.AppendLine($"OleQueryCreateFromData 0x{OleQueryCreateFromData(data):X8}");
+            var fmt = new System.Runtime.InteropServices.ComTypes.FORMATETC { cfFormat = (short)ClipboardService.RegisterFormat("Embed Source"), dwAspect = System.Runtime.InteropServices.ComTypes.DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = System.Runtime.InteropServices.ComTypes.TYMED.TYMED_ISTORAGE };
+            try
+            {
+                data.GetData(ref fmt, out var med);
+                var stg = (IStorage)Marshal.GetObjectForIUnknown(med.unionmember);
+                Native.ReadClassStg(stg, out var cls);
+                sb.AppendLine($"Embed Source: classe {cls:B}");
+                foreach (var (p, isS, size) in Native.List(stg)) sb.AppendLine($"   {Printable(p)} {size}");
+            }
+            catch (Exception ex) { sb.AppendLine("GetData Embed Source: " + ex.Message); }
+            Native.StgCreateDocfile(null, 0x04001012, 0, out var target);
+            var iid = new Guid("00000112-0000-0000-C000-000000000046");
+            hr = OleCreateFromData(data, ref iid, 1, IntPtr.Zero, IntPtr.Zero, target, out var obj);
+            sb.AppendLine($"OleCreateFromData 0x{hr:X8}");
+            if (obj != IntPtr.Zero) Marshal.Release(obj);
+        }
+        catch (Exception ex) { sb.AppendLine("ERRO " + ex); }
+        File.WriteAllText(reportFile, sb.ToString());
+    }
+
+    public static void CheckCdx(string file)
+    {
+        var sb = new StringBuilder();
+        try
+        {
+            var cdx = Chemistry.CdxFile.ReadDocument(File.ReadAllBytes(file));
+            var mol = cdx.Molecule;
+            File.WriteAllBytes(file + ".volta.cdx", Chemistry.CdxFile.Write(mol, cdx));
+            var hemf = OleImages.Emf(mol, Drawing.DrawingStyle.Acs1996);
+            using (var mf = new System.Drawing.Imaging.Metafile(hemf, true)) { var b = new System.Drawing.Bitmap(800, 600); using (var g = System.Drawing.Graphics.FromImage(b)) { g.Clear(System.Drawing.Color.White); g.DrawImage(mf, 0, 0, mf.Width * 3, mf.Height * 3); } b.Save(file + ".png"); }
+            sb.AppendLine($"setas {mol.Arrows.Count}, formas {mol.Shapes.Count}, guardados sem mostrar {cdx.HiddenCount}, pontos por ligação {cdx.PointsPerBond:0.00}");
+            sb.AppendLine($"átomos {mol.Atoms.Count}, ligações {mol.Bonds.Count}, fórmula {Chemistry.MolecularProperties.Of(mol).Formula}");
+            sb.AppendLine("SMILES " + Chemistry.Smiles.Write(mol));
+            sb.AppendLine("texto " + string.Join(" / ", mol.Shapes.Select(s => s.Kind.ToString())));
+        }
+        catch (Exception ex) { sb.AppendLine("ERRO " + ex); }
+        try { File.WriteAllText(file + ".dump.txt", DumpCdx(File.ReadAllBytes(file))); } catch { }
+        File.WriteAllText(file + ".txt", sb.ToString());
+    }
+
+    /// <summary>Árvore de objetos e propriedades de um CDX (diagnóstico).</summary>
+    public static string DumpCdx(byte[] data)
+    {
+        var sb = new StringBuilder();
+        var pos = 22; var depth = 0;
+        while (pos + 2 <= data.Length)
+        {
+            var tag = BitConverter.ToUInt16(data, pos); pos += 2;
+            if (tag == 0) { depth--; if (depth < 0) break; continue; }
+            if ((tag & 0x8000) != 0) { sb.AppendLine($"{new string(' ', depth * 2)}OBJ {tag:X4} id {BitConverter.ToUInt32(data, pos)}"); pos += 4; depth++; continue; }
+            int len = BitConverter.ToUInt16(data, pos); pos += 2;
+            if (len == 0xFFFF) { len = BitConverter.ToInt32(data, pos); pos += 4; }
+            var bytes = data[pos..Math.Min(data.Length, pos + len)];
+            var ascii = new string(bytes.Select(b => b is >= 32 and < 127 ? (char)b : '.').ToArray());
+            sb.AppendLine($"{new string(' ', depth * 2)}  {tag:X4} [{len}] {string.Join(" ", bytes.Take(24).Select(b => b.ToString("X2")))}{(len > 4 ? "  " + ascii[..Math.Min(40, ascii.Length)] : "")}");
+            pos += len;
+        }
+        return sb.ToString();
+    }
+
+    public static void WriteSamples(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "hexa-aspirina.cdx"), Chemistry.CdxFile.Write(SelfTest.Aspirin()));
+        File.WriteAllBytes(Path.Combine(folder, "hexa-cafeina.cdx"), Chemistry.CdxFile.Write(SelfTest.Caffeine()));
+        File.WriteAllBytes(Path.Combine(folder, "hexa-ferroceno.cdx"), Chemistry.CdxFile.Write(Chemistry.Inorganic.Build("ferrocene")!));
+    }
+
+    private static string Printable(string name) => string.Concat(name.Select(c => c < 32 ? $"\\{(int)c:X2}" : c.ToString()));
+}

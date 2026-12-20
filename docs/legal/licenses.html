@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hexa Draw licenses</title>
+<style>
+  body { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; max-width: 860px; margin: 0 auto; padding: 0 20px 48px; color: #1b1f1d; line-height: 1.55; }
+  header { background: linear-gradient(90deg, #0f6b3a, #1a8f4e); color: #fff; padding: 22px 24px; border-radius: 0 0 12px 12px; margin-bottom: 24px; }
+  header h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  header nav { margin-top: 6px; font-size: 13px; } header a { color: #d9f5d0; }
+  h2 { font-size: 17px; margin-top: 28px; border-bottom: 1px solid #e3e7e5; padding-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef1ef; vertical-align: top; }
+  th { color: #5f6b66; font-weight: 600; }
+  .badge { display: inline-block; background: #e6f4ec; color: #0f6b3a; border-radius: 10px; padding: 1px 9px; font-size: 12px; font-weight: 600; }
+  code { background: #f3f5f4; padding: 1px 5px; border-radius: 4px; }
+  @media (prefers-color-scheme: dark) { body { background: #1f2321; color: #e8ecea; } th { color: #a9b3ae; } td, th { border-color: #2e3431; } h2 { border-color: #2e3431; } code { background: #2a2f2c; } .badge { background: #1f3a2a; color: #9be3b4; } }
+</style>
+</head>
+<body>
+<header><h1>Hexa Draw licenses</h1><nav><a href="licencas.html">Português</a></nav></header>
+<p>Hexa Draw is open source under the MIT License. This page lists every third-party component, what ships with the installer and the license of each one. Full texts are in the program's <code>licenses</code> folder and in <b>Settings › About and licenses</b>.</p>
+
+<h2>Shipped with the installer</h2>
+<table>
+<tr><th>Component</th><th>Version</th><th>License</th><th>Source</th></tr>
+<tr><td>Hexa Draw</td><td>1.5.0</td><td><span class="badge">MIT</span></td><td>LICENSE</td></tr>
+<tr><td>.NET 10 Runtime + WPF</td><td>10.0</td><td><span class="badge">MIT</span></td><td><a href="https://github.com/dotnet/runtime">dotnet/runtime</a>, <a href="https://github.com/dotnet/wpf">dotnet/wpf</a></td></tr>
+<tr><td>Microsoft.Web.WebView2 SDK</td><td>1.0.4314.35</td><td><span class="badge">BSD (Microsoft)</span></td><td><a href="https://www.nuget.org/packages/Microsoft.Web.WebView2">nuget.org</a> · NOTICE.txt</td></tr>
+</table>
+
+<h2>Used but not redistributed</h2>
+<table>
+<tr><td>Microsoft Edge WebView2 Runtime</td><td>Windows 11 (Evergreen)</td><td>Microsoft Software License Terms</td></tr>
+<tr><td>Segoe UI Variable, Segoe Fluent Icons, Arial</td><td>Windows</td><td>Windows fonts</td></tr>
+<tr><td>Windows OLE/COM (ole32.dll)</td><td>Windows</td><td>Part of Windows (Word objects since 1.5.0)</td></tr>
+</table>
+
+<h2>Data and online services</h2>
+<table>
+<tr><td><a href="https://pubchem.ncbi.nlm.nih.gov">PubChem</a> (NCBI/NLM/NIH)</td><td>Public domain (generally); <a href="https://www.ncbi.nlm.nih.gov/home/about/policies/">NCBI policies</a></td><td>Kim S. et al. <i>Nucleic Acids Res.</i> 2025, 53, D1516–D1525.</td></tr>
+</table>
+
+<h2>Optional tools (downloaded only on request, for 3D optimization)</h2>
+<table>
+<tr><td><a href="https://github.com/grimme-lab/xtb">xtb</a> (GFN2-xTB)</td><td><span class="badge">LGPL-3.0</span><br><small>xtb-LGPL-3.0.txt, xtb-GPL-3.0.txt</small></td><td>Bannwarth C., Ehlert S., Grimme S. <i>J. Chem. Theory Comput.</i> 2019, 15, 1652–1671.</td></tr>
+<tr><td><a href="https://github.com/openmopac/mopac">MOPAC</a> (PM7)</td><td><span class="badge">Apache-2.0</span><br><small>mopac-Apache-2.0.txt</small></td><td>Stewart J. J. P. <i>J. Mol. Model.</i> 2013, 19, 1–32.</td></tr>
+</table>
+
+<h2>Methods implemented in Hexa Draw's own code (citations)</h2>
+<table>
+<tr><td>Universal Force Field (UFF)</td><td>Rappé A. K. et al. <i>J. Am. Chem. Soc.</i> 1992, 114, 10024–10035.</td></tr>
+<tr><td>Gasteiger–Marsili charges</td><td>Gasteiger J., Marsili M. <i>Tetrahedron</i> 1980, 36, 3219–3228.</td></tr>
+<tr><td>AutoDock PDBQT</td><td>Morris G. M. et al. <i>J. Comput. Chem.</i> 2009, 30, 2785–2791.</td></tr>
+<tr><td>Covalent radii</td><td>Pyykkö P., Atsumi M. <i>Chem. Eur. J.</i> 2009, 15, 186 and 12770; Pyykkö P. et al. <i>Chem. Eur. J.</i> 2005, 11, 3511; Cordero B. et al. <i>Dalton Trans.</i> 2008, 2832.</td></tr>
+<tr><td>Van der Waals radii</td><td>Bondi A. <i>J. Phys. Chem.</i> 1964, 68, 441–451.</td></tr>
+<tr><td>Torsion gradient</td><td>Blondel A., Karplus M. <i>J. Comput. Chem.</i> 1996, 17, 1132–1141.</td></tr>
+<tr><td>L-BFGS</td><td>Nocedal J. <i>Math. Comput.</i> 1980, 35, 773–782; Liu D. C., Nocedal J. <i>Math. Program.</i> 1989, 45, 503–528.</td></tr>
+<tr><td>3D element colors</td><td>CPK table popularized by <a href="https://jmol.sourceforge.net/jscolors/">Jmol</a> (data).</td></tr>
+<tr><td>Ambient occlusion and edge cueing</td><td>Tarini M., Cignoni P., Montani C. <i>IEEE TVCG</i> 2006, 12, 1237–1244.</td></tr>
+<tr><td>MOL2 format</td><td>Tripos Mol2 File Format specification.</td></tr>
+<tr><td>CDX format (ChemDraw)</td><td>ChemDraw Exchange (CDX) File Format specification, CambridgeSoft (now Revvity). Implemented from the public specification; no third-party code.</td></tr>
+<tr><td>EMF (Windows metafile)</td><td>Written with GDI+ (System.Drawing.Common, part of .NET, MIT).</td></tr>
+</table>
+
+<h2>Trademarks</h2>
+<p>ChemDraw and Clipware are trademarks of Revvity, Inc. Microsoft, Windows, Word and Edge are trademarks of Microsoft Corporation. Hexa Draw is not affiliated with or endorsed by these companies.</p>
+</body>
+</html>

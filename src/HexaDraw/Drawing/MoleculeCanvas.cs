@@ -1,0 +1,1274 @@
+using HexaDraw.Chemistry;
+using HexaDraw.Infrastructure;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace HexaDraw.Drawing;
+
+public enum Tool
+{
+    Select, Single, Double, Triple, Wedge, Hash, Wavy, Chain,
+    Benzene, Cyclohexane, Cyclopentane, Cyclopropane, Cyclobutane, Cycloheptane,
+    Text, ChargePlus, ChargeMinus, Arrow, Eraser,
+    Lasso, Dashed, Bold, Dative, Hapto, Shape, Template, Apparatus, Hose,
+}
+
+/// <summary>
+/// A página de desenho: mostra o documento e transforma cliques e arrastes em átomos, ligações, anéis e setas, com o
+/// comportamento das ferramentas do ChemDraw. Coordenadas do modelo em comprimentos de ligação.
+/// </summary>
+public sealed class MoleculeCanvas : Canvas
+{
+    public const double PageWidth = 48;    // em comprimentos de ligação
+    public const double PageHeight = 30;
+
+    private DrawingDocument _document = new();
+    private Molecule? _lastMolecule;
+    private Tool _tool = Tool.Single;
+    private double _zoom = 1.6;
+    private DrawingPalette _palette = DrawingPalette.Light;
+    private bool _showGrid;
+
+    private readonly HashSet<Atom> _selectedAtoms = [];
+    private readonly HashSet<Arrow> _selectedArrows = [];
+    private readonly HashSet<Shape> _selectedShapes = [];
+    private readonly List<Point> _lasso = [];
+    private Shape? _downShape;
+    private Shape? _hoseEnd;
+    private bool _hoseEndA;
+    private (string Link, Point P, double Dir)? _hoseStart;
+    private List<Atom>? _downRing;
+    private Atom? _hoverAtom;
+    private Bond? _hoverBond;
+
+    private bool _pressed, _dragging, _moving, _movedOnce;
+    private Point _down, _current, _last;
+    private Atom? _downAtom;
+    private Bond? _downBond;
+    private Arrow? _downArrow;
+    private TextBox? _labelEditor;
+    private Atom? _labelAtom;
+    private Point _labelPoint;
+
+    public MoleculeCanvas()
+    {
+        Background = Brushes.White;
+        Focusable = true;
+        FocusVisualStyle = null;
+        ClipToBounds = true;
+        SnapsToDevicePixels = false;
+        UpdateSize();
+    }
+
+    public event Action? SelectionChanged;
+    public event Action<string>? Hint;
+
+    public DrawingDocument Document
+    {
+        get => _document;
+        set
+        {
+            _document.Changed -= OnDocumentChanged;
+            _document = value;
+            _document.Changed += OnDocumentChanged;
+            ClearSelection();
+            _lastMolecule = _document.Molecule;
+            UpdateSize();
+            InvalidateVisual();
+        }
+    }
+
+    public Molecule Molecule => _document.Molecule;
+
+    public Tool Tool
+    {
+        get => _tool;
+        set
+        {
+            _tool = value;
+            CloseLabelEditor(apply: true);
+            Cursor = value switch { Tool.Select or Tool.Lasso => Cursors.Arrow, Tool.Eraser => Cursors.Hand, Tool.Text => Cursors.IBeam, _ => Cursors.Cross };
+            InvalidateVisual();
+        }
+    }
+
+    public double Zoom
+    {
+        get => _zoom;
+        set
+        {
+            _zoom = Math.Clamp(value, 0.25, 6);
+            UpdateSize();
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Cores da página (clara ou grafite) e dos átomos.</summary>
+    public DrawingPalette Palette
+    {
+        get => _palette;
+        set
+        {
+            _palette = value;
+            Background = new SolidColorBrush(value.Page);
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Grade de fundo, como a do ChemDraw: linhas a cada 1 cm (ou 1/4 pol.) e uma cruz no centro da página.</summary>
+    public bool ShowGrid
+    {
+        get => _showGrid;
+        set { _showGrid = value; InvalidateVisual(); }
+    }
+
+    public IReadOnlySet<Atom> SelectedAtoms => _selectedAtoms;
+    public IReadOnlySet<Arrow> SelectedArrows => _selectedArrows;
+    public IReadOnlySet<Shape> SelectedShapes => _selectedShapes;
+    public bool HasSelection => _selectedAtoms.Count > 0 || _selectedArrows.Count > 0 || _selectedShapes.Count > 0;
+
+    /// <summary>Forma desenhada pela ferramenta de formas, e se leva sombra e preenchimento.</summary>
+    public ShapeKind ShapeKind { get; set; } = ShapeKind.Rectangle;
+    public bool ShapeShadow { get; set; }
+    public bool ShapeFilled { get; set; }
+    /// <summary>Peça da biblioteca de vidraria colocada pela ferramenta Vidraria.</summary>
+    public string? ApparatusPart { get; set; }
+
+    /// <summary>Modelo escolhido na biblioteca (DNA, cadeira, metaloceno…), colocado com um clique.</summary>
+    public Molecule? Template { get; set; }
+
+    /// <summary>Metal criado pela ligação háptica quando ela é solta num ponto vazio.</summary>
+    public string HaptoMetal { get; set; } = "Fe";
+
+    private double Unit => _document.Style.BondLength * _zoom;
+
+    public void UpdateSize()
+    {
+        Width = PageWidth * _document.Style.BondLength * _zoom;
+        Height = PageHeight * _document.Style.BondLength * _zoom;
+    }
+
+    private void OnDocumentChanged()
+    {
+        if (_lastMolecule is not null && !ReferenceEquals(_lastMolecule, _document.Molecule)) ClearSelection();
+        _lastMolecule = _document.Molecule;
+        _selectedAtoms.RemoveWhere(a => !Molecule.Atoms.Contains(a));
+        _selectedArrows.RemoveWhere(r => !Molecule.Arrows.Contains(r));
+        _selectedShapes.RemoveWhere(s => !Molecule.Shapes.Contains(s));
+        UpdateSize();
+        InvalidateVisual();
+    }
+
+    private Point ToModel(Point screen) => new(screen.X / Unit, screen.Y / Unit);
+    private Point ToScreen(Point model) => new(model.X * Unit, model.Y * Unit);
+
+    /// <summary>Centro da página em coordenadas do modelo (onde entram as moléculas importadas).</summary>
+    public Point PageCenter => new(PageWidth / 2, PageHeight / 2);
+
+    // ------------------------------------------------------------------ seleção
+
+    public void ClearSelection()
+    {
+        if (!HasSelection) return;
+        _selectedAtoms.Clear();
+        _selectedArrows.Clear();
+        _selectedShapes.Clear();
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    public void SelectAll()
+    {
+        _selectedAtoms.UnionWith(Molecule.Atoms);
+        _selectedArrows.UnionWith(Molecule.Arrows);
+        _selectedShapes.UnionWith(Molecule.Shapes);
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    public void Select(IEnumerable<Atom> atoms)
+    {
+        _selectedAtoms.Clear();
+        _selectedArrows.Clear();
+        _selectedShapes.Clear();
+        _selectedAtoms.UnionWith(atoms);
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    public void DeleteSelection()
+    {
+        if (!HasSelection) return;
+        _document.Checkpoint();
+        foreach (var a in _selectedAtoms) Molecule.RemoveAtom(a);
+        foreach (var r in _selectedArrows) Molecule.Arrows.Remove(r);
+        foreach (var s in _selectedShapes) Molecule.Shapes.Remove(s);
+        ClearSelection();
+        _document.RaiseChanged();
+    }
+
+    public void Nudge(double dx, double dy)
+    {
+        if (!HasSelection) return;
+        _document.Checkpoint();
+        MoveSelection(new Vector(dx, dy));
+        _document.RaiseChanged();
+    }
+
+    private void MoveSelection(Vector d)
+    {
+        foreach (var a in _selectedAtoms) { a.X += d.X; a.Y += d.Y; }
+        foreach (var r in _selectedArrows) { r.X1 += d.X; r.Y1 += d.Y; r.X2 += d.X; r.Y2 += d.Y; }
+        foreach (var s in _selectedShapes) { s.X1 += d.X; s.Y1 += d.Y; s.X2 += d.X; s.Y2 += d.Y; }
+    }
+
+    /// <summary>Insere um desenho (colado ou vindo do PubChem) e deixa ele selecionado.</summary>
+    public void Insert(Molecule incoming, Point? at = null)
+    {
+        _document.Checkpoint();
+        // Sem ponto dado, entra no meio do que está à vista (a janela não rola). Se ali já houver desenho, desliza para o
+        // lado até achar um espaço livre.
+        var target = at ?? VisibleCenter?.Invoke() ?? PageCenter;
+        if (at is null && !Molecule.IsEmpty)
+        {
+            var ib = incoming.Bounds();
+            bool Busy(Point c)
+            {
+                var r = new Rect(c.X - ib.Width / 2 - 0.6, c.Y - ib.Height / 2 - 0.6, ib.Width + 1.2, ib.Height + 1.2);
+                return Molecule.Atoms.Any(a => r.Contains(a.Position)) || Molecule.Shapes.Any(s => r.IntersectsWith(new Rect(new Point(s.X1, s.Y1), new Point(s.X2, s.Y2))));
+            }
+            var start = target;
+            for (var i = 1; i <= 8 && Busy(target); i++)
+                target = start + new Vector((i % 2 == 1 ? 1 : -1) * ((i + 1) / 2) * (ib.Width + 1.5), 0);
+            if (Busy(target)) target = start + new Vector(0.8, 0.8);
+        }
+        Hoses.Renumber(incoming);
+        Editing.CenterAt(incoming, target);
+        Molecule.Merge(incoming);
+        _selectedAtoms.Clear();
+        _selectedArrows.Clear();
+        _selectedAtoms.UnionWith(incoming.Atoms);
+        _selectedArrows.UnionWith(incoming.Arrows);
+        _selectedShapes.Clear();
+        _selectedShapes.UnionWith(incoming.Shapes);
+        _document.RaiseChanged();
+        SelectionChanged?.Invoke();
+        ContentInserted?.Invoke(incoming.Bounds());
+    }
+
+    /// <summary>Um desenho entrou na página (limites em comprimentos de ligação): a janela rola até ele.</summary>
+    public event Action<Rect>? ContentInserted;
+
+    /// <summary>Centro da parte visível da página (quem hospeda o canvas informa); é onde entram colagens e buscas.</summary>
+    public Func<Point?>? VisibleCenter { get; set; }
+
+    // ------------------------------------------------------------------ mouse
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        if (e.OriginalSource is TextBox) return;
+        CloseLabelEditor(apply: true);
+        Focus();
+        CaptureMouse();
+        PressAt(ToModel(e.GetPosition(this)));
+        e.Handled = true;
+    }
+
+    /// <summary>O clique em si, em coordenadas do modelo (o autoteste usa direto, sem mouse).</summary>
+    internal void PressAt(Point p)
+    {
+        _pressed = true;
+        _dragging = false;
+        _movedOnce = false;
+        _down = _current = _last = p;
+        _downAtom = Editing.AtomNear(Molecule, _down, 0.3);
+        _downBond = _downAtom is null ? Editing.BondNear(Molecule, _down) : null;
+        _downArrow = _downAtom is null && _downBond is null ? Editing.ArrowNear(Molecule, _down) : null;
+        _downShape = _downAtom is null && _downBond is null && _downArrow is null ? Editing.ShapeNear(Molecule, _down) : null;
+        _downRing = _tool == Tool.Hapto ? Editing.RingNear(Molecule, _down) : null;
+        _lasso.Clear();
+        if (_tool == Tool.Lasso) _lasso.Add(_down);
+
+        // Mangueira: arrastar uma ponta (com Selecionar ou com a ferramenta Mangueira) solta e leva só aquela ponta.
+        _hoseEnd = null;
+        _hoseStart = null;
+        if (_tool is Tool.Select or Tool.Hose)
+        {
+            foreach (var h in Molecule.Shapes.Where(Hoses.IsHose).Reverse())
+            {
+                if ((new Point(h.X1, h.Y1) - p).Length < 0.32) { _hoseEnd = h; _hoseEndA = true; break; }
+                if ((new Point(h.X2, h.Y2) - p).Length < 0.32) { _hoseEnd = h; _hoseEndA = false; break; }
+            }
+            if (_hoseEnd is not null) { _moving = false; return; }
+        }
+        if (_tool == Tool.Hose)
+        {
+            _hoseStart = Hoses.NearestBarb(Molecule, p);
+            if (_hoseStart is { } st) _down = _current = _last = st.P;
+            return;
+        }
+
+        if (_tool is Tool.Select or Tool.Lasso && (_downAtom is not null || _downBond is not null || _downArrow is not null || _downShape is not null))
+        {
+            var additive = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            var already = (_downAtom is not null && _selectedAtoms.Contains(_downAtom))
+                       || (_downBond is not null && _selectedAtoms.Contains(_downBond.A) && _selectedAtoms.Contains(_downBond.B))
+                       || (_downArrow is not null && _selectedArrows.Contains(_downArrow))
+                       || (_downShape is not null && _selectedShapes.Contains(_downShape));
+            if (!already)
+            {
+                if (!additive) { _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear(); }
+                if (_downArrow is not null) _selectedArrows.Add(_downArrow);
+                else if (_downShape is not null) _selectedShapes.Add(_downShape);
+                else _selectedAtoms.UnionWith(Molecule.FragmentOf(_downAtom ?? _downBond!.A));
+                Arrangement.ExpandGroups(Molecule, _selectedAtoms, _selectedArrows, _selectedShapes);
+                SelectionChanged?.Invoke();
+            }
+            _moving = true;
+            BeginGuidedMove();
+            DetachMovingHoses();
+        }
+        else if (_tool == Tool.Lasso)
+        {
+            _moving = false;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) ClearSelection();
+        }
+        else if (_tool == Tool.Select)
+        {
+            var additive = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            if (_downAtom is not null || _downBond is not null || _downArrow is not null)
+            {
+                var already = (_downAtom is not null && _selectedAtoms.Contains(_downAtom))
+                           || (_downBond is not null && _selectedAtoms.Contains(_downBond.A) && _selectedAtoms.Contains(_downBond.B))
+                           || (_downArrow is not null && _selectedArrows.Contains(_downArrow));
+                if (!already)
+                {
+                    if (!additive) { _selectedAtoms.Clear(); _selectedArrows.Clear(); }
+                    if (_downArrow is not null) _selectedArrows.Add(_downArrow);
+                    else _selectedAtoms.UnionWith(Molecule.FragmentOf(_downAtom ?? _downBond!.A));
+                    SelectionChanged?.Invoke();
+                }
+                _moving = true;
+            }
+            else
+            {
+                _moving = false;
+                if (!additive) ClearSelection();
+            }
+        }
+        InvalidateVisual();
+    }
+
+    /// <summary>Botão direito sobre algo que não está selecionado seleciona esse algo, como no Windows: o menu age no que foi clicado.</summary>
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonDown(e);
+        if (_pressed || e.OriginalSource is TextBox) return;
+        SelectUnder(ToModel(e.GetPosition(this)));
+    }
+
+    internal void SelectUnder(Point p)
+    {
+        var atom = Editing.AtomNear(Molecule, p, 0.3);
+        var bond = atom is null ? Editing.BondNear(Molecule, p) : null;
+        var arrow = atom is null && bond is null ? Editing.ArrowNear(Molecule, p) : null;
+        var shape = atom is null && bond is null && arrow is null ? Editing.ShapeNear(Molecule, p) : null;
+        if (atom is null && bond is null && arrow is null && shape is null) return;
+        var already = (atom is not null && _selectedAtoms.Contains(atom))
+                   || (bond is not null && _selectedAtoms.Contains(bond.A) && _selectedAtoms.Contains(bond.B))
+                   || (arrow is not null && _selectedArrows.Contains(arrow))
+                   || (shape is not null && _selectedShapes.Contains(shape));
+        if (already) return;
+        _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear();
+        if (arrow is not null) _selectedArrows.Add(arrow);
+        else if (shape is not null) _selectedShapes.Add(shape);
+        else _selectedAtoms.UnionWith(Molecule.FragmentOf(atom ?? bond!.A));
+        Arrangement.ExpandGroups(Molecule, _selectedAtoms, _selectedArrows, _selectedShapes);
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        MoveTo(ToModel(e.GetPosition(this)));
+    }
+
+    internal void MoveTo(Point p)
+    {
+        if (!_pressed)
+        {
+            UpdateHover(p);
+            if (_tool == Tool.Apparatus) { _ghostAt = p; InvalidateVisual(); }
+            if (_tool == Tool.Hose) { _snapAt = Hoses.NearestBarb(Molecule, p)?.P; InvalidateVisual(); }
+            return;
+        }
+        _current = p;
+        if (!_dragging && (_current - _down).Length > 0.15) _dragging = true;
+        if (_hoseEnd is { } he)
+        {
+            if (!_dragging) return;
+            if (!_movedOnce) { _document.Checkpoint(); _movedOnce = true; if (_hoseEndA) he.LinkA = null; else he.LinkB = null; }
+            var near = Hoses.NearestBarb(Molecule, p, 0.5);
+            _snapAt = near?.P;
+            var q = near?.P ?? p;
+            if (_hoseEndA) { he.X1 = q.X; he.Y1 = q.Y; } else { he.X2 = q.X; he.Y2 = q.Y; }
+            InvalidateVisual();
+            return;
+        }
+        if (_tool == Tool.Hose) { _snapAt = Hoses.NearestBarb(Molecule, p)?.P; InvalidateVisual(); return; }
+        if (_tool == Tool.Lasso && !_moving && (_lasso.Count == 0 || (_current - _lasso[^1]).Length > 0.08)) _lasso.Add(_current);
+        if (_dragging && _tool is Tool.Select or Tool.Lasso && _moving)
+        {
+            if (!_movedOnce) { _document.Checkpoint(); _movedOnce = true; }
+            GuidedMove();
+        }
+        _last = _current;
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (!_pressed) return;
+        ReleaseMouseCapture();
+        Release();
+    }
+
+    internal void Release()
+    {
+        if (!_pressed) return;
+        _pressed = false;
+        try { Apply(); }
+        finally
+        {
+            _moving = false;
+            _dragging = false;
+            _guides.Clear();
+            _snapAt = null;
+            _startRotation.Clear();
+            UpdateHover(_current);
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_pressed) return;
+        _hoverAtom = null;
+        _hoverBond = null;
+        _ghostAt = null;
+        InvalidateVisual();
+    }
+
+    private void UpdateHover(Point p)
+    {
+        var atom = Editing.AtomNear(Molecule, p, 0.3);
+        var bond = atom is null ? Editing.BondNear(Molecule, p) : null;
+        if (atom == _hoverAtom && bond == _hoverBond) return;
+        _hoverAtom = atom;
+        _hoverBond = bond;
+        InvalidateVisual();
+    }
+
+    private void Apply()
+    {
+        var mol = Molecule;
+        if (_hoseEnd is { } movedEnd)
+        {
+            _hoseEnd = null;
+            if (_movedOnce) { Hoses.AutoConnect(mol, [movedEnd]); _document.RaiseChanged(); }
+            return;
+        }
+        switch (_tool)
+        {
+            case Tool.Lasso:
+                if (_moving)
+                {
+                    if (_movedOnce) { Hoses.AutoConnect(mol, _selectedShapes.Where(Hoses.IsHose)); _document.RaiseChanged(); }
+                    return;
+                }
+                if (_lasso.Count >= 3)
+                {
+                    // Seleção em laço: entra o que estiver dentro do contorno desenhado à mão livre.
+                    var poly = _lasso.ToArray();
+                    _selectedAtoms.UnionWith(mol.Atoms.Where(a => Editing.InPolygon(poly, a.Position)));
+                    _selectedArrows.UnionWith(mol.Arrows.Where(a => Editing.InPolygon(poly, new Point(a.X1, a.Y1)) && Editing.InPolygon(poly, new Point(a.X2, a.Y2))));
+                    _selectedShapes.UnionWith(mol.Shapes.Where(s => Editing.InPolygon(poly, new Point(s.X1, s.Y1)) && Editing.InPolygon(poly, new Point(s.X2, s.Y2))));
+                    Arrangement.ExpandGroups(mol, _selectedAtoms, _selectedArrows, _selectedShapes);
+                    SelectionChanged?.Invoke();
+                }
+                _lasso.Clear();
+                return;
+
+            case Tool.Select:
+                if (_moving)
+                {
+                    if (_movedOnce) { Hoses.AutoConnect(mol, _selectedShapes.Where(Hoses.IsHose)); _document.RaiseChanged(); }
+                    return;
+                }
+                if (_dragging)
+                {
+                    var r = new Rect(_down, _current);
+                    if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) { _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear(); }
+                    _selectedAtoms.UnionWith(mol.Atoms.Where(a => r.Contains(a.Position)));
+                    _selectedArrows.UnionWith(mol.Arrows.Where(a => r.Contains(new Point(a.X1, a.Y1)) && r.Contains(new Point(a.X2, a.Y2))));
+                    _selectedShapes.UnionWith(mol.Shapes.Where(s => r.Contains(s.Rect)));
+                    Arrangement.ExpandGroups(mol, _selectedAtoms, _selectedArrows, _selectedShapes);
+                    SelectionChanged?.Invoke();
+                }
+                return;
+
+            case Tool.Single or Tool.Double or Tool.Triple or Tool.Wedge or Tool.Hash or Tool.Wavy or Tool.Dashed or Tool.Bold or Tool.Dative:
+                ApplyBondTool();
+                return;
+
+            case Tool.Hapto:
+                {
+                    // Arraste do meio de um anel (Cp, areno) até o metal: ligação háptica ηⁿ.
+                    if (_downRing is null) { Hint?.Invoke(L.T("Comece o arraste no meio de um anel (Cp, benzeno…) e solte sobre o metal.", "Start the drag in the middle of a ring (Cp, benzene…) and release over the metal.")); return; }
+                    var metal = Editing.AtomNear(mol, _current, 0.4);
+                    if (metal is not null && _downRing.Contains(metal)) return;
+                    _document.Checkpoint();
+                    if (metal is null)
+                    {
+                        var c = new Point(_downRing.Average(a => a.X), _downRing.Average(a => a.Y));
+                        var dir = _dragging ? _current - c : new Vector(0, 1.4);
+                        if (dir.Length < 0.8) dir = dir.Length < 1e-6 ? new Vector(0, 1.4) : dir / dir.Length * 1.4;
+                        metal = mol.AddAtom(c.X + dir.X, c.Y + dir.Y, HaptoMetal);
+                    }
+                    mol.Haptos.RemoveAll(h => h.Metal == metal && h.Atoms.SequenceEqual(_downRing));
+                    mol.Haptos.Add(new HaptoBond(_downRing, metal));
+                    _document.RaiseChanged();
+                    return;
+                }
+
+            case Tool.Hose:
+                {
+                    if (!_dragging) return;
+                    _document.Checkpoint();
+                    var endBarb = Hoses.NearestBarb(mol, _current);
+                    var end = endBarb?.P ?? _current;
+                    var hose = new Shape { Kind = ShapeKind.Hose, X1 = _down.X, Y1 = _down.Y, X2 = end.X, Y2 = end.Y, LinkA = _hoseStart?.Link, LinkB = endBarb?.Link };
+                    if (hose.LinkA is not null && hose.LinkA == hose.LinkB) hose.LinkB = null;
+                    mol.Shapes.Add(hose);
+                    Hoses.Update(mol);
+                    _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear();
+                    _selectedShapes.Add(hose);
+                    _document.RaiseChanged();
+                    SelectionChanged?.Invoke();
+                    return;
+                }
+
+            case Tool.Shape:
+                {
+                    _document.Checkpoint();
+                    var end = _dragging ? _current : _down + new Vector(4, 2.5);
+                    if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && ShapeKind != ShapeKind.Line)
+                    {
+                        // Shift: quadrado e círculo.
+                        var side = Math.Max(Math.Abs(end.X - _down.X), Math.Abs(end.Y - _down.Y));
+                        end = new Point(_down.X + Math.Sign(end.X - _down.X + 1e-9) * side, _down.Y + Math.Sign(end.Y - _down.Y + 1e-9) * side);
+                    }
+                    mol.Shapes.Add(new Shape { Kind = ShapeKind, X1 = _down.X, Y1 = _down.Y, X2 = end.X, Y2 = end.Y, Shadow = ShapeShadow, Filled = ShapeFilled });
+                    _document.RaiseChanged();
+                    return;
+                }
+
+            case Tool.Apparatus:
+                {
+                    if (ApparatusPart is null || Glassware.Get(ApparatusPart) is null) return;
+                    _document.Checkpoint();
+                    var piece = Ghost(_current) ?? Glassware.Create(ApparatusPart, _current);
+                    mol.Shapes.Add(piece);
+                    _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear();
+                    _selectedShapes.Add(piece);
+                    _document.RaiseChanged();
+                    SelectionChanged?.Invoke();
+                    return;
+                }
+
+            case Tool.Template:
+                if (Template is null) return;
+                Insert(Template.Clone(), _down);
+                return;
+
+            case Tool.Chain:
+                {
+                    _document.Checkpoint();
+                    var first = _downAtom ?? Editing.AtomAt(mol, _down);
+                    var side = 1;
+                    if (_downAtom is not null && mol.Neighbors(_downAtom).FirstOrDefault() is { } nb)
+                    {
+                        var dir = Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - _down)));
+                        side = Vector.CrossProduct(dir, nb.Position - _downAtom.Position) > 0 ? -1 : 1;
+                    }
+                    var points = _dragging ? Editing.ChainPoints(first.Position, _current - first.Position, side)
+                                           : [first.Position, first.Position + Editing.BestDirection(mol, first)];
+                    Editing.AddChain(mol, first, points);
+                    _document.RaiseChanged();
+                    return;
+                }
+
+            case Tool.Benzene or Tool.Cyclohexane or Tool.Cyclopentane or Tool.Cyclopropane or Tool.Cyclobutane or Tool.Cycloheptane:
+                {
+                    var size = _tool switch
+                    {
+                        Tool.Cyclopropane => 3, Tool.Cyclobutane => 4, Tool.Cyclopentane => 5, Tool.Cycloheptane => 7, _ => 6,
+                    };
+                    _document.Checkpoint();
+                    Editing.AddRing(mol, size, _tool == Tool.Benzene, _down, _downAtom, _downBond);
+                    _document.RaiseChanged();
+                    return;
+                }
+
+            case Tool.Text:
+                OpenLabelEditor(_downAtom, _down);
+                return;
+
+            case Tool.ChargePlus or Tool.ChargeMinus:
+                if (_downAtom is null) return;
+                _document.Checkpoint();
+                _downAtom.Charge = Math.Clamp(_downAtom.Charge + (_tool == Tool.ChargePlus ? 1 : -1), -4, 4);
+                _document.RaiseChanged();
+                return;
+
+            case Tool.Arrow:
+                {
+                    _document.Checkpoint();
+                    var end = _dragging ? _down + Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - _down), 15)) * Math.Max(0.8, (_current - _down).Length)
+                                        : _down + new Vector(2.5, 0);
+                    mol.Arrows.Add(new Arrow { X1 = _down.X, Y1 = _down.Y, X2 = end.X, Y2 = end.Y });
+                    _document.RaiseChanged();
+                    return;
+                }
+
+            case Tool.Eraser:
+                var downHapto = _downAtom is null && _downBond is null ? Editing.HaptoNear(mol, _down) : null;
+                if (_downAtom is null && _downBond is null && _downArrow is null && _downShape is null && downHapto is null) return;
+                _document.Checkpoint();
+                if (downHapto is not null) { mol.Haptos.Remove(downHapto); _document.RaiseChanged(); return; }
+                if (_downArrow is null && _downShape is not null && _downAtom is null && _downBond is null) { mol.Shapes.Remove(_downShape); _document.RaiseChanged(); return; }
+                if (_downAtom is not null)
+                {
+                    var neighbors = mol.Neighbors(_downAtom).ToList();
+                    mol.RemoveAtom(_downAtom);
+                    foreach (var n in neighbors.Where(n => n.Element == "C" && n.Charge == 0 && mol.Degree(n) == 0)) mol.Atoms.Remove(n);
+                }
+                else if (_downBond is not null) mol.RemoveBond(_downBond);
+                else mol.Arrows.Remove(_downArrow!);
+                _document.RaiseChanged();
+                return;
+        }
+    }
+
+    private void ApplyBondTool()
+    {
+        var mol = Molecule;
+        int order = _tool switch { Tool.Double => 2, Tool.Triple => 3, _ => 1 };
+        var stereo = _tool switch
+        {
+            Tool.Wedge => BondStereo.Wedge, Tool.Hash => BondStereo.Hash, Tool.Wavy => BondStereo.Wavy,
+            Tool.Dashed => BondStereo.Dashed, Tool.Bold => BondStereo.Bold, Tool.Dative => BondStereo.Dative, _ => BondStereo.None,
+        };
+
+        // Clique numa ligação: muda a ligação, como no ChemDraw.
+        if (!_dragging && _downBond is { } bond)
+        {
+            _document.Checkpoint();
+            if (_tool == Tool.Single && bond.Stereo == BondStereo.None) bond.Order = bond.Order % 3 + 1;   // simples → dupla → tripla
+            else if (stereo != BondStereo.None)
+            {
+                if (bond.Stereo == stereo) (bond.A, bond.B) = (bond.B, bond.A);   // a mesma cunha de novo inverte o sentido
+                bond.Order = 1;
+                bond.Stereo = stereo;
+            }
+            else
+            {
+                bond.Order = order;
+                bond.Stereo = BondStereo.None;
+            }
+            _document.RaiseChanged();
+            return;
+        }
+
+        _document.Checkpoint();
+        var start = _downAtom ?? Editing.AtomAt(mol, _down);
+        Point endPoint;
+        Atom? endAtom = null;
+        if (_dragging)
+        {
+            endAtom = Editing.AtomNear(mol, _current, 0.35, start);
+            endPoint = endAtom?.Position ?? start.Position + Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - start.Position)));
+        }
+        else endPoint = start.Position + Editing.BestDirection(mol, start);
+        endAtom ??= Editing.AtomNear(mol, endPoint, Editing.MergeDistance, start) ?? mol.AddAtom(endPoint.X, endPoint.Y);
+        var existing = mol.FindBond(start, endAtom);
+        var b = existing ?? mol.AddBond(start, endAtom, order);
+        b.Order = order;
+        b.Stereo = stereo;
+        if (stereo != BondStereo.None && b.A != start) (b.A, b.B) = (b.B, b.A);
+        _document.RaiseChanged();
+    }
+
+    // ------------------------------------------------------------------ teclado e rótulos
+
+    /// <summary>
+    /// Atalhos sobre o átomo sob o mouse, como no ChemDraw: c, n, o, s, p, f, i, h trocam o elemento; b = Br; l = Cl;
+    /// + e − mudam a carga; 1, 2, 3 sobre uma ligação mudam a ordem.
+    /// </summary>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || _labelEditor is not null || Keyboard.Modifiers is ModifierKeys.Control or ModifierKeys.Alt) return;
+        if (_hoverBond is { } hb && e.Key is Key.D1 or Key.D2 or Key.D3 or Key.NumPad1 or Key.NumPad2 or Key.NumPad3)
+        {
+            _document.Checkpoint();
+            hb.Order = e.Key is Key.D1 or Key.NumPad1 ? 1 : e.Key is Key.D2 or Key.NumPad2 ? 2 : 3;
+            hb.Stereo = BondStereo.None;
+            _document.RaiseChanged();
+            e.Handled = true;
+            return;
+        }
+        if (_hoverAtom is not { } atom) return;
+        string? element = e.Key switch
+        {
+            Key.C => "C", Key.N => "N", Key.O => "O", Key.S => "S", Key.P => "P", Key.F => "F", Key.I => "I", Key.H => "H",
+            Key.B => "Br", Key.L => "Cl", _ => null,
+        };
+        if (element is not null)
+        {
+            _document.Checkpoint();
+            atom.Element = element;
+            _document.RaiseChanged();
+            e.Handled = true;
+        }
+        else if (e.Key is Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract)
+        {
+            _document.Checkpoint();
+            atom.Charge = Math.Clamp(atom.Charge + (e.Key is Key.OemPlus or Key.Add ? 1 : -1), -4, 4);
+            _document.RaiseChanged();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && !HasSelection)
+        {
+            _document.Checkpoint();
+            Molecule.RemoveAtom(atom);
+            _hoverAtom = null;
+            _document.RaiseChanged();
+            e.Handled = true;
+        }
+    }
+
+    private void OpenLabelEditor(Atom? atom, Point at)
+    {
+        _labelAtom = atom;
+        _labelPoint = atom?.Position ?? at;
+        var editor = new TextBox
+        {
+            Width = 64,
+            FontFamily = new FontFamily(_document.Style.FontFamily),
+            FontSize = Math.Max(12, _document.Style.FontSize * _zoom),
+            Text = atom is null ? "" : atom.Element,
+            BorderThickness = new Thickness(1.5),
+            BorderBrush = (Brush)FindResource("B.Accent"),
+            Background = Brushes.White,
+            Foreground = Brushes.Black,
+            Padding = new Thickness(2, 0, 2, 0),
+        };
+        var s = ToScreen(_labelPoint);
+        SetLeft(editor, s.X - 14);
+        SetTop(editor, s.Y - editor.FontSize * 0.8);
+        editor.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { CloseLabelEditor(apply: true); e.Handled = true; }
+            else if (e.Key == Key.Escape) { CloseLabelEditor(apply: false); e.Handled = true; }
+        };
+        editor.LostKeyboardFocus += (_, _) => CloseLabelEditor(apply: true);
+        Children.Add(editor);
+        _labelEditor = editor;
+        editor.Loaded += (_, _) => { editor.Focus(); editor.SelectAll(); };
+        Hint?.Invoke(L.T("Digite o símbolo (N, O, Cl, Br…) e Enter. Os hidrogênios são calculados sozinhos.",
+                         "Type the symbol (N, O, Cl, Br…) and press Enter. Hydrogens are added automatically."));
+    }
+
+    private void CloseLabelEditor(bool apply)
+    {
+        if (_labelEditor is not { } editor) return;
+        _labelEditor = null;
+        var text = editor.Text;
+        Children.Remove(editor);
+        if (!apply) return;
+        var element = Elements.ParseLabel(text);
+        if (element is null) return;
+        _document.Checkpoint();
+        if (_labelAtom is not null && Molecule.Atoms.Contains(_labelAtom)) _labelAtom.Element = element;
+        else Molecule.AddAtom(_labelPoint.X, _labelPoint.Y, element);
+        _document.RaiseChanged();
+        Focus();
+    }
+
+    // ------------------------------------------------------------------ desenho
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+        var ppd = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        // O destaque segue a página (verde escuro no branco, verde claro no grafite), não o tema da janela.
+        var accentColor = _palette.Accent;
+        if (_showGrid) DrawGrid(dc);
+
+        dc.PushTransform(new ScaleTransform(_zoom, _zoom));
+        MoleculeRenderer.Render(dc, Molecule, _document.Style, new DrawOptions
+        {
+            SelectedAtoms = _selectedAtoms,
+            SelectedArrows = _selectedArrows,
+            SelectedShapes = _selectedShapes,
+            HoverAtom = _pressed ? null : _hoverAtom,
+            HoverBond = _pressed ? null : _hoverBond,
+            Highlight = new SolidColorBrush(Color.FromArgb(0x48, accentColor.R, accentColor.G, accentColor.B)),
+            HoverBrush = new SolidColorBrush(Color.FromArgb(0x33, accentColor.R, accentColor.G, accentColor.B)),
+            PixelsPerDip = ppd,
+            Palette = _palette,
+        });
+        if (_tool == Tool.Apparatus && !_pressed && _ghostAt is { } ghostAt && Ghost(ghostAt) is { } ghost)
+        {
+            // Já dentro da escala do zoom (o PushTransform acima): não aplicar de novo.
+            dc.PushOpacity(0.55);
+            Glassware.Draw(dc, ghost, _document.Style.BondLength, _palette.InkBrush, _document.Style.LineWidth, _palette.IsDark, null, null);
+            dc.Pop();
+        }
+        dc.Pop();
+        if (_pressed && _dragging) DrawPreview(dc, accentColor, ppd);
+        if (_snapAt is { } snapAt && (_pressed || _tool == Tool.Apparatus || _tool == Tool.Hose)) DrawSnapMark(dc, snapAt, accentColor);
+    }
+
+    private void DrawGrid(DrawingContext dc)
+    {
+        var step = Ruler.GridStep * _zoom;
+        if (step < 6) return;
+        var minor = new Pen(new SolidColorBrush(_palette.Grid), 1);
+        var major = new Pen(new SolidColorBrush(_palette.GridMajor), 1);
+        minor.Freeze();
+        major.Freeze();
+        // Em polegadas a grade é de 1/4 pol., e cada polegada inteira ganha uma linha mais marcada.
+        var every = Ruler.Inches ? 4 : 1;
+        var i = 0;
+        for (var x = 0.0; x <= ActualWidth; x += step, i++)
+            dc.DrawLine(every > 1 && i % every == 0 ? major : minor, new Point(Math.Round(x) + 0.5, 0), new Point(Math.Round(x) + 0.5, ActualHeight));
+        i = 0;
+        for (var y = 0.0; y <= ActualHeight; y += step, i++)
+            dc.DrawLine(every > 1 && i % every == 0 ? major : minor, new Point(0, Math.Round(y) + 0.5), new Point(ActualWidth, Math.Round(y) + 0.5));
+        // Cruz no centro da página, como no ChemDraw.
+        var c = new Point(Math.Round(ActualWidth / 2) + 0.5, Math.Round(ActualHeight / 2) + 0.5);
+        var arm = step * 0.6;
+        dc.DrawLine(major, new Point(c.X - arm, c.Y), new Point(c.X + arm, c.Y));
+        dc.DrawLine(major, new Point(c.X, c.Y - arm), new Point(c.X, c.Y + arm));
+    }
+
+    private void DrawPreview(DrawingContext dc, Color accent, double ppd)
+    {
+        var pen = new Pen(new SolidColorBrush(accent), 1.5) { DashStyle = DashStyles.Dash };
+        var k = Unit;
+        Point S(Point m) => new(m.X * k, m.Y * k);
+        // Guias inteligentes: magenta, como no Illustrator e no Photoshop, para não confundir com o verde da seleção.
+        if (_guides.Count > 0)
+        {
+            var guide = new Pen(new SolidColorBrush(Color.FromRgb(0xD6, 0x40, 0x9F)), 1);
+            guide.Freeze();
+            foreach (var (a, b) in _guides) dc.DrawLine(guide, S(a), S(b));
+        }
+        switch (_tool)
+        {
+            case Tool.Select when !_moving:
+                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x18, accent.R, accent.G, accent.B)), pen, new Rect(S(_down), S(_current)));
+                break;
+            case Tool.Single or Tool.Double or Tool.Triple or Tool.Wedge or Tool.Hash or Tool.Wavy or Tool.Dashed or Tool.Bold or Tool.Dative:
+                {
+                    var start = _downAtom?.Position ?? _down;
+                    var end = Editing.AtomNear(Molecule, _current, 0.35, _downAtom)?.Position
+                              ?? start + Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - start)));
+                    dc.DrawLine(pen, S(start), S(end));
+                    break;
+                }
+            case Tool.Chain:
+                {
+                    var start = _downAtom?.Position ?? _down;
+                    var pts = Editing.ChainPoints(start, _current - start);
+                    for (var i = 1; i < pts.Count; i++) dc.DrawLine(pen, S(pts[i - 1]), S(pts[i]));
+                    var label = new FormattedText((pts.Count - 1).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight, new Typeface("Segoe UI Variable Text"), 12, new SolidColorBrush(accent), ppd);
+                    dc.DrawText(label, S(pts[^1]) + new Vector(8, -18));
+                    break;
+                }
+            case Tool.Arrow:
+                dc.DrawLine(pen, S(_down), S(_current));
+                break;
+            case Tool.Lasso when !_moving && _lasso.Count > 1:
+                {
+                    var g = new StreamGeometry();
+                    using (var c = g.Open())
+                    {
+                        c.BeginFigure(S(_lasso[0]), true, true);
+                        foreach (var p in _lasso.Skip(1)) c.LineTo(S(p), true, true);
+                    }
+                    dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(0x18, accent.R, accent.G, accent.B)), pen, g);
+                    break;
+                }
+            case Tool.Hose:
+                {
+                    var end = _snapAt ?? _current;
+                    var temp = new Shape { Kind = ShapeKind.Hose, X1 = _down.X, Y1 = _down.Y, X2 = end.X, Y2 = end.Y, DirA = _hoseStart?.Dir };
+                    dc.PushOpacity(0.7);
+                    Hoses.Draw(dc, temp, Unit, new SolidColorBrush(accent), 1.2, null);
+                    dc.Pop();
+                    break;
+                }
+            case Tool.Shape:
+                if (ShapeKind == ShapeKind.Ellipse) dc.DrawEllipse(null, pen, new Point((S(_down).X + S(_current).X) / 2, (S(_down).Y + S(_current).Y) / 2), Math.Abs(S(_current).X - S(_down).X) / 2, Math.Abs(S(_current).Y - S(_down).Y) / 2);
+                else if (ShapeKind == ShapeKind.Line) dc.DrawLine(pen, S(_down), S(_current));
+                else dc.DrawRectangle(null, pen, new Rect(S(_down), S(_current)));
+                break;
+            case Tool.Hapto when _downRing is not null:
+                dc.DrawLine(pen, S(new Point(_downRing.Average(a => a.X), _downRing.Average(a => a.Y))), S(_current));
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------ vidraria: girar, espelhar, líquido, montagem
+
+    internal void SelectShapeForTest(Shape s) { _selectedShapes.Add(s); }
+
+    /// <summary>Mangueira arrastada sem a peça: a ponta presa àquela peça se solta (e reencaixa onde for solta).</summary>
+    private void DetachMovingHoses()
+    {
+        bool Selected(string? link) => link is not null && _selectedShapes.Any(s => s.Id is { } id && link.StartsWith(id + "#", StringComparison.Ordinal));
+        foreach (var h in _selectedShapes.Where(Hoses.IsHose))
+        {
+            if (!Selected(h.LinkA)) h.LinkA = null;
+            if (!Selected(h.LinkB)) h.LinkB = null;
+        }
+    }
+
+    public bool SelectionHasApparatus => _selectedShapes.Any(Glassware.IsApparatus);
+
+    private Point SelectionCenter()
+    {
+        var items = SelectedItems();
+        var b = items.Count == 0 ? Rect.Empty : items.Select(i => i.Bounds).Aggregate(Rect.Union);
+        return b.IsEmpty ? PageCenter : new Point(b.X + b.Width / 2, b.Y + b.Height / 2);
+    }
+
+    /// <summary>Gira a seleção em volta do centro (graus, sentido horário). A vidraria gira junto, peça por peça.</summary>
+    public bool RotateSelection(double degrees) => Edit(() =>
+    {
+        var c = SelectionCenter();
+        var m = Matrix.Identity;
+        m.RotateAt(degrees, c.X, c.Y);
+        foreach (var a in _selectedAtoms) { var p = m.Transform(a.Position); a.X = p.X; a.Y = p.Y; }
+        foreach (var r in _selectedArrows)
+        {
+            var p1 = m.Transform(new Point(r.X1, r.Y1));
+            var p2 = m.Transform(new Point(r.X2, r.Y2));
+            (r.X1, r.Y1, r.X2, r.Y2) = (p1.X, p1.Y, p2.X, p2.Y);
+        }
+        foreach (var s in _selectedShapes)
+        {
+            var center = m.Transform(Glassware.Center(s));
+            if (Glassware.IsApparatus(s))
+            {
+                s.Rotation = ((s.Rotation + degrees) % 360 + 360) % 360;
+                Glassware.Place(s, center);
+            }
+            else if (s.Kind is ShapeKind.Line or ShapeKind.Hose)
+            {
+                var p1 = m.Transform(new Point(s.X1, s.Y1));
+                var p2 = m.Transform(new Point(s.X2, s.Y2));
+                (s.X1, s.Y1, s.X2, s.Y2) = (p1.X, p1.Y, p2.X, p2.Y);
+            }
+            else
+            {
+                // Retângulos, elipses e triângulos ficam alinhados aos eixos: num giro de 90° trocam largura e altura.
+                var quarter = Math.Abs(Math.Round(degrees / 90) * 90 - degrees) < 1e-9 && ((int)Math.Round(degrees / 90) % 2 != 0);
+                var hw = (quarter ? Math.Abs(s.Y2 - s.Y1) : Math.Abs(s.X2 - s.X1)) / 2;
+                var hh = (quarter ? Math.Abs(s.X2 - s.X1) : Math.Abs(s.Y2 - s.Y1)) / 2;
+                (s.X1, s.Y1, s.X2, s.Y2) = (center.X - hw, center.Y - hh, center.X + hw, center.Y + hh);
+            }
+        }
+        return true;
+    });
+
+    /// <summary>Espelha a seleção na horizontal (em volta de um eixo vertical pelo centro).</summary>
+    public bool FlipSelection() => Edit(() =>
+    {
+        var cx = SelectionCenter().X;
+        foreach (var a in _selectedAtoms) a.X = 2 * cx - a.X;
+        foreach (var r in _selectedArrows) { r.X1 = 2 * cx - r.X1; r.X2 = 2 * cx - r.X2; }
+        foreach (var s in _selectedShapes)
+        {
+            var c = Glassware.Center(s);
+            var mirrored = new Point(2 * cx - c.X, c.Y);
+            if (Glassware.IsApparatus(s))
+            {
+                s.FlipX = !s.FlipX;
+                s.Rotation = (360 - s.Rotation) % 360;
+                Glassware.Place(s, mirrored);
+            }
+            else if (s.Kind is ShapeKind.Line or ShapeKind.Hose) { s.X1 = 2 * cx - s.X1; s.X2 = 2 * cx - s.X2; }
+            else { var d = mirrored.X - c.X; s.X1 += d; s.X2 += d; }
+        }
+        return true;
+    });
+
+    /// <summary>Cor do líquido (null esvazia) e nível de 0 a 1 nas peças selecionadas.</summary>
+    public bool SetLiquid(string? color, double? level = null) => Edit(() =>
+    {
+        var any = false;
+        foreach (var s in _selectedShapes.Where(Glassware.IsApparatus))
+        {
+            s.Liquid = color;
+            if (level is { } l) s.Level = Math.Clamp(l, 0, 1);
+            any = true;
+        }
+        return any;
+    });
+
+    /// <summary>Muda o tamanho das peças selecionadas, cada uma em volta do próprio centro.</summary>
+    public bool ScaleApparatus(double factor) => Edit(() =>
+    {
+        var pieces = _selectedShapes.Where(Glassware.IsApparatus).ToList();
+        if (pieces.Count == 0) return false;
+        // Uma montagem inteira cresce junto: os centros se afastam do centro da seleção na mesma proporção, e as juntas
+        // continuam encaixadas. O limite de tamanho vale para todas, para nenhuma ficar para trás.
+        var f = pieces.Aggregate(factor, (acc, s) => Math.Clamp(s.Scale * acc, 0.3, 4) / s.Scale);
+        if (Math.Abs(f - 1) < 1e-9) return false;
+        var centers = pieces.Select(Glassware.Center).ToList();
+        var c = new Point(centers.Average(p => p.X), centers.Average(p => p.Y));
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            pieces[i].Scale *= f;
+            Glassware.Place(pieces[i], c + (centers[i] - c) * f);
+        }
+        return true;
+    });
+
+    /// <summary>Seleciona todas as peças encaixadas às já selecionadas.</summary>
+    public bool SelectAssembly()
+    {
+        var start = _selectedShapes.Where(Glassware.IsApparatus).ToList();
+        if (start.Count == 0) return false;
+        foreach (var s in start) _selectedShapes.UnionWith(GlasswareAssembly.Of(Molecule, s));
+        InvalidateVisual();
+        SelectionChanged?.Invoke();
+        return true;
+    }
+
+    // ------------------------------------------------------------------ vidraria: encaixe pelos pontos de conexão
+
+    /// <summary>Encaixe da vidraria ao mover e ao colocar (Alt segurado desliga).</summary>
+    public static bool SnapGlassware { get; set; } = true;
+
+    private Point? _ghostAt;
+    private Point? _snapAt;
+    private readonly Dictionary<Shape, double> _startRotation = [];
+
+    private double SnapTolerance => Math.Max(0.6, 16 / Unit);
+
+    /// <summary>A peça escolhida, onde ficaria se o usuário clicasse em <paramref name="at"/> (já encaixada).</summary>
+    private Shape? Ghost(Point at)
+    {
+        if (ApparatusPart is null || Glassware.Get(ApparatusPart) is null) return null;
+        var s = Glassware.Create(ApparatusPart, at);
+        _snapAt = null;
+        if (!SnapGlassware || (Keyboard.Modifiers & ModifierKeys.Alt) != 0) return s;
+        if (Glassware.FindSnap([s], Molecule.Shapes, SnapTolerance * 1.4, true) is { } snap)
+        {
+            if (snap.Rotated is not null) Glassware.SetRotation(s, s.Rotation + snap.Rotate);
+            Glassware.Place(s, Glassware.Center(s) + snap.Move);
+            _snapAt = snap.At;
+        }
+        return s;
+    }
+
+    /// <summary>Encaixa as peças selecionadas que estão sendo arrastadas; devolve o deslocamento extra aplicado.</summary>
+    private Vector SnapSelection()
+    {
+        _snapAt = null;
+        var moving = _selectedShapes.Where(Glassware.IsApparatus).ToList();
+        if (moving.Count == 0 || !SnapGlassware || (Keyboard.Modifiers & ModifierKeys.Alt) != 0) return new Vector();
+        var allowRotate = moving.Count == 1 && _selectedAtoms.Count == 0 && _selectedArrows.Count == 0;
+        if (Glassware.FindSnap(moving, Molecule.Shapes.Where(s => !_selectedShapes.Contains(s)), SnapTolerance, allowRotate) is not { } snap)
+            return new Vector();
+        if (snap.Rotated is not null) Glassware.SetRotation(snap.Rotated, snap.Rotated.Rotation + snap.Rotate);
+        MoveSelection(snap.Move);
+        _snapAt = snap.At;
+        return snap.Move;
+    }
+
+    private void DrawSnapMark(DrawingContext dc, Point at, Color accent)
+    {
+        var c = new Point(at.X * Unit, at.Y * Unit);
+        var brush = new SolidColorBrush(accent);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x40, accent.R, accent.G, accent.B)), new Pen(brush, 1.5), c, 7, 7);
+        dc.DrawEllipse(brush, null, c, 2.5, 2.5);
+    }
+
+    // ------------------------------------------------------------------ organizar (alinhar, distribuir, grupos, ordem)
+
+    /// <summary>Guias inteligentes ao mover (Ctrl+; liga e desliga). Alt segurado desliga na hora.</summary>
+    public static bool SmartGuides { get; set; } = true;
+
+    private Rect _moveStart = Rect.Empty;
+    private Vector _applied;
+    private readonly List<double> _targetsX = [];
+    private readonly List<double> _targetsY = [];
+    private readonly List<(Point A, Point B)> _guides = [];
+
+    private void BeginGuidedMove()
+    {
+        _applied = new Vector();
+        _startRotation.Clear();
+        foreach (var s in _selectedShapes.Where(Glassware.IsApparatus)) _startRotation[s] = s.Rotation;
+        _guides.Clear();
+        _targetsX.Clear();
+        _targetsY.Clear();
+        var items = Arrangement.Items(Molecule, _selectedAtoms, _selectedArrows, _selectedShapes);
+        _moveStart = items.Count == 0 ? Rect.Empty : items.Select(i => i.Bounds).Aggregate(Rect.Union);
+        // Alvos: bordas e centros das outras peças, e o centro da página.
+        var others = Arrangement.Items(Molecule,
+            Molecule.Atoms.Where(a => !_selectedAtoms.Contains(a)).ToHashSet(),
+            Molecule.Arrows.Where(r => !_selectedArrows.Contains(r)).ToHashSet(),
+            Molecule.Shapes.Where(s => !_selectedShapes.Contains(s)).ToHashSet());
+        foreach (var b in others.Select(o => o.Bounds).Where(b => !b.IsEmpty))
+        {
+            _targetsX.AddRange([b.Left, b.X + b.Width / 2, b.Right]);
+            _targetsY.AddRange([b.Top, b.Y + b.Height / 2, b.Bottom]);
+        }
+        _targetsX.Add(PageCenter.X);
+        _targetsY.Add(PageCenter.Y);
+    }
+
+    private void GuidedMove()
+    {
+        var raw = _current - _down;
+        // Shift: só na horizontal ou só na vertical, o que estiver mais perto.
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) raw = Math.Abs(raw.X) >= Math.Abs(raw.Y) ? new Vector(raw.X, 0) : new Vector(0, raw.Y);
+        _guides.Clear();
+        var free = !SmartGuides || (Keyboard.Modifiers & ModifierKeys.Alt) != 0 || _moveStart.IsEmpty;
+        if (!free)
+        {
+            var tolerance = 7 / Unit;   // 7 pixels na tela, em qualquer zoom
+            var b = _moveStart;
+            b.Offset(raw);
+            var (dx, gx) = Nearest([b.Left, b.X + b.Width / 2, b.Right], _targetsX, tolerance);
+            var (dy, gy) = Nearest([b.Top, b.Y + b.Height / 2, b.Bottom], _targetsY, tolerance);
+            raw += new Vector(dx, dy);
+            if (gx is { } x) _guides.Add((new Point(x, 0), new Point(x, PageHeight)));
+            if (gy is { } y) _guides.Add((new Point(0, y), new Point(PageWidth, y)));
+        }
+        // A peça volta ao ângulo do começo do arraste antes de procurar um novo encaixe.
+        foreach (var (s, r) in _startRotation) if (Math.Abs(s.Rotation - r) > 1e-9) Glassware.SetRotation(s, r);
+        MoveSelection(raw - _applied);
+        _applied = raw;
+        var snapped = SnapSelection();
+        if (snapped.LengthSquared > 0) _applied += snapped;
+        if (_snapAt is not null) _guides.Clear();   // encaixada, a guia de alinhamento não vale mais
+    }
+
+    private static (double Shift, double? Line) Nearest(double[] mine, List<double> targets, double tolerance)
+    {
+        var best = tolerance;
+        double shift = 0;
+        double? line = null;
+        foreach (var m in mine)
+            foreach (var t in targets)
+                if (Math.Abs(t - m) < best) { best = Math.Abs(t - m); shift = t - m; line = t; }
+        return (shift, line);
+    }
+
+    private List<ArrangeItem> SelectedItems() => Arrangement.Items(Molecule, _selectedAtoms, _selectedArrows, _selectedShapes);
+
+    private bool Edit(Func<bool> change)
+    {
+        if (!HasSelection) return false;
+        _document.Checkpoint();
+        if (!change()) { _document.DropCheckpoint(); return false; }
+        _document.RaiseChanged();
+        SelectionChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Alinha as peças selecionadas; uma peça só alinha à página.</summary>
+    public bool Align(AlignKind kind) => Edit(() => Arrangement.Align(SelectedItems(), kind, new Rect(0, 0, PageWidth, PageHeight)));
+
+    public bool Distribute(bool horizontal) => Edit(() => Arrangement.Distribute(SelectedItems(), horizontal));
+
+    public bool GroupSelection() => Edit(() => Arrangement.Group(Molecule, _selectedAtoms, _selectedArrows, _selectedShapes));
+
+    public bool UngroupSelection() => Edit(() => Arrangement.Ungroup(_selectedAtoms, _selectedArrows, _selectedShapes));
+
+    public bool BringToFront() => Edit(() => Arrangement.Reorder(Molecule, _selectedArrows, _selectedShapes, true));
+
+    public bool SendToBack() => Edit(() => Arrangement.Reorder(Molecule, _selectedArrows, _selectedShapes, false));
+
+    public bool BringForward() => Edit(() => Arrangement.Step(Molecule, _selectedShapes, true));
+
+    public bool SendBackward() => Edit(() => Arrangement.Step(Molecule, _selectedShapes, false));
+
+    /// <summary>Quantas peças estão selecionadas (para habilitar alinhar e distribuir).</summary>
+    public int SelectedPieceCount => HasSelection ? SelectedItems().Count : 0;
+
+    public bool SelectionHasGroup => _selectedAtoms.Any(a => a.Group != 0) || _selectedArrows.Any(r => r.Group != 0) || _selectedShapes.Any(s => s.Group != 0);
+
+    // ------------------------------------------------------------------ formatação (painel à direita)
+
+    /// <summary>Ligações com os dois átomos selecionados.</summary>
+    public IEnumerable<Bond> SelectedBonds => Molecule.Bonds.Where(b => _selectedAtoms.Contains(b.A) && _selectedAtoms.Contains(b.B));
+
+    /// <summary>Aplica uma formatação a tudo o que está selecionado (um passo de desfazer).</summary>
+    public bool ApplyFormat(Action<Atom>? atom = null, Action<Bond>? bond = null, Action<Arrow>? arrow = null, Action<Shape>? shape = null) =>
+        Edit(() =>
+        {
+            if (atom is not null) foreach (var a in _selectedAtoms) atom(a);
+            if (bond is not null) foreach (var b in SelectedBonds.ToList()) bond(b);
+            if (arrow is not null) foreach (var r in _selectedArrows) arrow(r);
+            if (shape is not null) foreach (var s in _selectedShapes) shape(s);
+            return true;
+        });
+
+    /// <summary>Anéis inteiramente selecionados, cada um com os átomos na ordem do contorno.</summary>
+    public List<List<Atom>> SelectedRings()
+    {
+        var rings = new List<List<Atom>>();
+        var seen = new HashSet<string>();
+        foreach (var b in SelectedBonds)
+        {
+            if (Molecule.SmallestRing(b) is not { Count: >= 3 } ring || !ring.All(_selectedAtoms.Contains)) continue;
+            var key = string.Join(",", ring.Select(a => Molecule.Atoms.IndexOf(a)).Order());
+            if (seen.Add(key)) rings.Add(ring);
+        }
+        return rings;
+    }
+
+    /// <summary>Pinta (ou limpa, com null) o fundo dos anéis selecionados.</summary>
+    public int FillRings(string? color)
+    {
+        var rings = SelectedRings();
+        if (rings.Count == 0) return 0;
+        Edit(() =>
+        {
+            foreach (var ring in rings)
+            {
+                Molecule.RingFills.RemoveAll(f => f.Atoms.Count == ring.Count && f.Atoms.All(ring.Contains));
+                if (color is not null) Molecule.RingFills.Add(new RingFill(ring, color));
+            }
+            return true;
+        });
+        return rings.Count;
+    }
+}

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>HexaDraw</RootNamespace>
+    <AssemblyName>HexaDraw</AssemblyName>
+    <ApplicationIcon>Assets\hexadraw.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>Editor de estruturas químicas de código aberto</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\hexadraw.ico" />
+    <Resource Include="Assets\*.png" />
+    <EmbeddedResource Include="Assets\Web\*.html" LogicalName="Web.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- Licenças: vão para a pasta do programa (e daí para o instalador) e são lidas pela janela Sobre e licenças. -->
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="licenses\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\licenses\*.txt" Link="licenses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
