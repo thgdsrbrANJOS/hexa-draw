@@ -35,6 +35,14 @@ public partial class App : Application
             Shutdown(0);
             return;
         }
+        // --update-check <relatório>: procura, baixa e deixa a versão nova para entrar ao sair (teste do atualizador).
+        if (Array.IndexOf(e.Args, "--update-check") is var uc and >= 0 && uc + 1 < e.Args.Length)
+        {
+            var r = await Services.Updater.CheckAndDownloadAsync();
+            File.WriteAllText(e.Args[uc + 1], $"instalado={Services.Updater.IsInstalled} versao={Services.Updater.Manager.CurrentVersion} fonte={Services.Updater.SourceName} resultado={r} pronta={Services.Updater.ReadyVersion} erro={Services.Updater.LastError}");
+            Shutdown(0);
+            return;
+        }
         if (e.Args.Contains("--ole-register")) { Services.Ole.OleRegistration.Register(); Shutdown(0); return; }
         if (e.Args.Contains("--ole-unregister")) { Services.Ole.OleRegistration.Unregister(); Shutdown(0); return; }
         if (Array.IndexOf(e.Args, "--ole-chemdraw") is var oc and >= 0 && oc + 1 < e.Args.Length) { Services.Ole.OleRegistration.SetChemDrawCompatibility(e.Args[oc + 1] == "on"); Shutdown(0); return; }
@@ -118,6 +126,7 @@ public partial class App : Application
         splash.Close();
         main.Revealed = true;
         Services.Ole.OleServer.AttachHost(main);
+        main.StartAutoUpdate();
         main.Activate();
         main.Canvas.Focus();
 
@@ -141,6 +150,7 @@ public partial class App : Application
         // A cópia fica viva enquanto o programa está aberto; ao sair, vai de vez para a área de transferência.
         try { Services.Ole.ClipboardDataObject.FlushIfOwner(); } catch { }
         Services.Ole.OleServer.Stop();
+        Services.Updater.ApplyOnExit();   // versão nova já baixada entra ao fechar
         base.OnExit(e);
     }
 
@@ -156,7 +166,7 @@ public partial class App : Application
         catch { }
     }
 
-    private static void LogError(Exception ex)
+    internal static void LogError(Exception ex)
     {
         try
         {

@@ -110,6 +110,18 @@
                                         <RadioButton x:Name="LookLight" Style="{StaticResource PillButton}" GroupName="ExportLook" Click="OnViewSettingChanged" Content="{l:T 'Modo claro', 'Light mode'}" />
                                     </StackPanel>
                                 </Border>
+                                <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,14,0,10" />
+                                <TextBlock Text="{l:T 'Atualizações', 'Updates'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
+                                <CheckBox x:Name="AutoUpdateSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnAutoUpdateChanged"
+                                          Content="{l:T 'Atualizar automaticamente', 'Update automatically'}" />
+                                <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,0,8" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="CheckUpdatesButton" Style="{StaticResource SecondaryButton}" Click="OnCheckUpdates">
+                                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE895;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Procurar agora', 'Check now'}" /></StackPanel>
+                                    </Button>
+                                    <Button x:Name="RestartUpdateButton" Style="{StaticResource AccentButton}" Margin="8,0,0,0" Click="OnRestartUpdate" Visibility="Collapsed"
+                                            Content="{l:T 'Reiniciar e atualizar', 'Restart and update'}" />
+                                </StackPanel>
                                 <Button Style="{StaticResource SecondaryButton}" Margin="0,16,0,0" HorizontalAlignment="Left" Click="OnLicenses">
                                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Sobre e licenças', 'About and licenses'}" /></StackPanel>
                                 </Button>

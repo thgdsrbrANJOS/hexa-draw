@@ -20,3 +20,4 @@ tests/ole/*-editado.docx
 tests/ole/*.wmf
 .claude/
 tests/ole/*.docx
+tests/vpk/

@@ -14,7 +14,9 @@ O planejamento completo está em `docs/PLANEJAMENTO.md`.
 3. **Maximizar cabe na área útil.** A janela desenha a própria barra de título. `WindowFit` limita o
    tamanho maximizado com `WM_GETMINMAXINFO`, a mesma solução do Veenna Core. Não remover.
 4. **Rede só quando o usuário pede.** A abertura não acessa a internet. O navegador embutido é
-   aquecido com uma página local, e o PubChem só é consultado quando o usuário busca algo.
+   aquecido com uma página local, e o PubChem só é consultado quando o usuário busca algo. A exceção, pedida pelo
+   usuário, é a atualização automática: consulta o GitHub depois da abertura (nunca no splash) e pode ser desligada em
+   Configurações.
 5. **Paleta:** a maior parte da interface é branca (tema claro) ou escura (tema escuro). O verde,
    inspirado no ChemDraw, aparece na faixa da barra de título, no botão principal, na ferramenta
    ativa, nas abas e nos selos. Nem a interface toda verde, nem só botões verdes.

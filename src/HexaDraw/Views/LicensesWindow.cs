@@ -31,6 +31,8 @@ public static class ThirdParty
             "Vai junto com o instalador (navegador embutido do PubChem).", "Shipped with the installer (embedded PubChem browser).", "Microsoft.Web.WebView2-LICENSE.txt"),
         new("WebView2 SDK: componentes internos", "1.0.4314.35", "Vários",
             "Avisos dos componentes que o SDK do WebView2 contém.", "Notices for the components inside the WebView2 SDK.", "Microsoft.Web.WebView2-NOTICE.txt", "WebView2 SDK: internal components", "Various"),
+        new("Velopack", "1.2.161", "MIT",
+            "Vai junto com o instalador: instala e atualiza o Hexa Draw sozinho.", "Shipped with the installer: installs and updates Hexa Draw automatically.", "Velopack-MIT.txt", "Velopack", "MIT"),
         new("xtb (GFN2-xTB)", "6.8.0", "LGPL-3.0",
             "Opcional, baixado só a pedido para a otimização 3D. Roda como programa separado.", "Optional, downloaded only on request for 3D optimization. Runs as a separate program.", "xtb-LGPL-3.0.txt"),
         new("xtb: GNU GPL 3.0 (base da LGPL)", "6.8.0", "GPL-3.0",

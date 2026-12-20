@@ -11,8 +11,18 @@
     <Description>Editor de estruturas químicas de código aberto</Description>
   </PropertyGroup>
 
+  <!-- Main próprio (Program.cs): o Velopack roda antes do WPF. -->
+  <PropertyGroup>
+    <StartupObject>HexaDraw.Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
   <ItemGroup>

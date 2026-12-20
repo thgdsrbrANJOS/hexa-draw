@@ -33,6 +33,13 @@ Microsoft.Web.WebView2.Wpf.dll, WebView2Loader.dll)
   Notices for components it contains: Microsoft.Web.WebView2-NOTICE.txt
   Source: https://www.nuget.org/packages/Microsoft.Web.WebView2
 
+Velopack 1.2.161 (Velopack.dll, and the installer/updater Setup.exe and Update.exe), since 1.6.0
+  Installer and automatic updates from the GitHub releases.
+  Instalador e atualização automática a partir das versões do GitHub.
+  License: MIT - Copyright (c) 2021 Caelan Sayler, Copyright (c) 2024 Velopack Ltd.
+  Text: Velopack-MIT.txt
+  Source: https://github.com/velopack/velopack
+
 -----------------------------------------------------------------------------
 2. Used but NOT redistributed / Usados, mas NÃO distribuídos
 -----------------------------------------------------------------------------

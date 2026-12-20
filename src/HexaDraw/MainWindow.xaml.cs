@@ -103,6 +103,8 @@ public partial class MainWindow : Window
             _ = CdxFile.Read(CdxFile.Write(demo));
             return Task.CompletedTask;
         });
+        // Atualizador: só monta o gerenciador e lê a versão instalada (sem rede); a consulta vem depois da abertura.
+        yield return new PreloadStep(L.T("atualizador (versão instalada e fonte do GitHub)", "updater (installed version and GitHub source)"), () => { _ = Services.Updater.IsInstalled; return Task.CompletedTask; });
         yield return new PreloadStep(L.T("objeto para o Word (clique duplo abre o desenho)", "Word object (double-click opens the drawing)"), () =>
         {
             // Aquece o armazenamento OLE: o primeiro Ctrl+C e o primeiro clique duplo no Word não esperam.
@@ -310,6 +312,7 @@ public partial class MainWindow : Window
         _autosave.Start();
         if (Settings.Current.ShowStartScreen && !Services.Ole.OleServer.LaunchedForEmbedding) StartTab.IsChecked = true;
         SetupEmbedding();
+        SetupUpdates();
     }
 
     internal void AutosaveNow()

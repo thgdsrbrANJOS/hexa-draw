@@ -351,6 +351,7 @@ public static class SelfTest
         await StartScreenTest(main, folder, report);
         await WordCopyTest(folder, report);
         ObjectTest(report);
+        UpdaterTest(report);
         TemplateGallery(folder, report);
         File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
         File.WriteAllBytes(Path.Combine(folder, "aspirina-word.png"),
@@ -600,6 +601,21 @@ public static class SelfTest
                 + $"formatos faltando: {(missing.Count == 0 ? "nenhum" : string.Join(", ", missing))}; colar de volta {(pasteOk ? "sim" : "não")} {(ok ? "OK" : "FALHA")}");
         }
         catch (Exception ex) { report.AppendLine("Copiar para o Word: FALHA " + ex.Message); }
+    }
+
+    /// <summary>Atualizador: monta sem rede, sabe que não está instalado (pasta de compilação) e a licença do Velopack está na lista.</summary>
+    private static void UpdaterTest(StringBuilder report)
+    {
+        try
+        {
+            var installed = Updater.IsInstalled;
+            _ = Updater.Manager; var source = Updater.SourceName;
+            var license = Views.ThirdParty.All.FirstOrDefault(c => c.Name == "Velopack");
+            var licenseOk = license is not null && File.Exists(Path.Combine(Views.ThirdParty.Folder, license.File));
+            var ok = !installed && source == "GithubSource" && licenseOk && Updater.ReadyVersion is null;
+            report.AppendLine($"Atualizador: instalado {(installed ? "sim" : "não")} (pasta de compilação), fonte {source}, licença do Velopack {(licenseOk ? "sim" : "não")}, automático por padrão {(new Settings().AutoUpdate ? "sim" : "não")} {(ok ? "OK" : "FALHA")}");
+        }
+        catch (Exception ex) { report.AppendLine("Atualizador: FALHA " + ex.Message); }
     }
 
     /// <summary>

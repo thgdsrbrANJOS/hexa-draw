@@ -1,0 +1,33 @@
+# Gera o instalador e a atualização da versão atual (VERSION.txt) e, com -Publicar, sobe para o GitHub.
+#   tools\Publicar-Versao.ps1            -> gera em publish\releases (para conferir)
+#   tools\Publicar-Versao.ps1 -Publicar  -> gera e cria a versão no GitHub
+# Requer: SDK do .NET 10, vpk (dotnet tool install -g vpk --version 1.2.161) e gh autenticado.
+# Só o instalador e os arquivos de atualização vão para o GitHub (sem .zip portátil).
+param([switch]$Publicar)
+$ErrorActionPreference = "Stop"
+$root = Split-Path $PSScriptRoot -Parent
+$v = (Get-Content "$root\VERSION.txt").Trim()
+$repo = "https://github.com/thgdsrbrANJOS/hexa-draw"
+$pub = "$root\publish\app-$v"
+$out = "$root\publish\releases"
+$env:PATH += ";$env:USERPROFILE\.dotnet\tools"
+
+Remove-Item $pub, $out -Recurse -Force -ErrorAction SilentlyContinue
+dotnet publish "$root\src\HexaDraw" -c Release -r win-x64 --self-contained true -o $pub
+if ($LASTEXITCODE) { throw "dotnet publish falhou" }
+
+# A versão anterior publicada, para o vpk gerar o delta (atualização só com o que mudou).
+vpk download github --repoUrl $repo -o $out
+vpk pack -u HexaDraw -v $v -p $pub -e HexaDraw.exe --packTitle "Hexa Draw" --packAuthors "Hexa Draw" `
+    -i "$root\src\HexaDraw\Assets\hexadraw.ico" -o $out
+if ($LASTEXITCODE) { throw "vpk pack falhou" }
+
+$files = @("$out\HexaDraw-win-Setup.exe", "$out\releases.win.json", "$out\RELEASES") +
+    (Get-ChildItem $out -Filter "HexaDraw-$v-*.nupkg").FullName
+"Arquivos da versão ${v}:"; $files | ForEach-Object { "  " + (Split-Path $_ -Leaf) + "  " + [int]((Get-Item $_).Length / 1KB) + " KB" }
+
+if ($Publicar) {
+    gh release create "v$v" @files --repo $repo --title "Hexa Draw $v" --notes-file "$root\release-notes\$v.pt.md"
+    if ($LASTEXITCODE) { throw "gh release create falhou" }
+    "Publicado: $repo/releases/tag/v$v"
+}

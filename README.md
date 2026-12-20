@@ -14,6 +14,7 @@ Editor de estruturas químicas para Windows 11, grátis e de código aberto (lic
 - Visualização em 3D com campo de força embutido; GFN2-xTB e PM7 opcionais.
 - Cópia para o Word em vetor. Clique duplo no Word abre o desenho no Hexa Draw, e os desenhos antigos do ChemDraw também podem abrir nele.
 - Copia e cola com o ChemDraw (CDX); exporta PNG, MOL, SDF, SMILES, MOL2, XYZ e PDBQT.
+- Instalador com atualização automática (Velopack): as versões novas baixam sozinhas, só o que mudou.
 - Interface em português e inglês, temas claro e escuro. Os nomes químicos ficam sempre em inglês (IUPAC/CAS).
 
 ## Compilar
@@ -42,3 +43,5 @@ ChemDraw é marca da Revvity. O Hexa Draw não tem relação com a Revvity nem c
 A free, open-source chemical structure editor for Windows 11 (MIT license): molecules, reactions, lab glassware, 3D view,
 and Word objects you edit with a double-click, with compatibility for ChemDraw drawings.
 Download: https://thgdsrbranjos.github.io/hexa-draw/
+
+Publicar uma versão: `tools\Publicar-Versao.ps1 -Publicar` (gera o instalador e a atualização com o vpk e cria a versão no GitHub).

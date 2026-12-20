@@ -27,6 +27,8 @@ public sealed class Settings
     public string RulerUnit { get; set; } = "cm";
     /// <summary>Mostra a tela inicial (desenhos recentes) ao abrir o programa.</summary>
     public bool ShowStartScreen { get; set; } = true;
+    /// <summary>Procura e baixa versões novas sozinho (na versão instalada), depois da abertura.</summary>
+    public bool AutoUpdate { get; set; } = true;
 
     // Janela 3D
     public string View3DStyle { get; set; } = "BallAndStick";
