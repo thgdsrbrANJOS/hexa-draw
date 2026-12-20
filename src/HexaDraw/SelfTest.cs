@@ -612,7 +612,7 @@ public static class SelfTest
             _ = Updater.Manager; var source = Updater.SourceName;
             var license = Views.ThirdParty.All.FirstOrDefault(c => c.Name == "Velopack");
             var licenseOk = license is not null && File.Exists(Path.Combine(Views.ThirdParty.Folder, license.File));
-            var ok = !installed && source == "GithubSource" && licenseOk && Updater.ReadyVersion is null;
+            var ok = !installed && source == "SimpleWebSource" && licenseOk && Updater.ReadyVersion is null;
             report.AppendLine($"Atualizador: instalado {(installed ? "sim" : "não")} (pasta de compilação), fonte {source}, licença do Velopack {(licenseOk ? "sim" : "não")}, automático por padrão {(new Settings().AutoUpdate ? "sim" : "não")} {(ok ? "OK" : "FALHA")}");
         }
         catch (Exception ex) { report.AppendLine("Atualizador: FALHA " + ex.Message); }

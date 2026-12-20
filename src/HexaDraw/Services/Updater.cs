@@ -28,7 +28,9 @@ public static class Updater
         var local = Environment.GetEnvironmentVariable("HEXADRAW_UPDATE_SOURCE");
         IUpdateSource source = !string.IsNullOrEmpty(local) && Directory.Exists(local)
             ? new SimpleFileSource(new DirectoryInfo(local))
-            : new GithubSource(RepoUrl, null, false);
+            // Arquivos da última versão por link direto (releases/latest/download): sem a API do GitHub, que limita
+            // a 60 consultas por hora quem não tem login, o que pegaria redes com muita gente (universidades).
+            : new SimpleWebSource(RepoUrl + "/releases/latest/download/");
         SourceName = source.GetType().Name;
         return new UpdateManager(source);
     }

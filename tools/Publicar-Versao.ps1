@@ -17,7 +17,7 @@ dotnet publish "$root\src\HexaDraw" -c Release -r win-x64 --self-contained true 
 if ($LASTEXITCODE) { throw "dotnet publish falhou" }
 
 # A versão anterior publicada, para o vpk gerar o delta (atualização só com o que mudou).
-vpk download github --repoUrl $repo -o $out
+vpk download github --repoUrl $repo -o $out --token (gh auth token)
 vpk pack -u HexaDraw -v $v -p $pub -e HexaDraw.exe --packTitle "Hexa Draw" --packAuthors "Hexa Draw" `
     -i "$root\src\HexaDraw\Assets\hexadraw.ico" -o $out
 if ($LASTEXITCODE) { throw "vpk pack falhou" }
