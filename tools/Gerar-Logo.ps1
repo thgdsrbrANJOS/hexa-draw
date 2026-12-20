@@ -1,4 +1,4 @@
-# Gera o logo do Hexa Draw (hexágono verde com "HD" no centro) em PNG e o ícone .ico.
+# Gera o logo do HexaDraw (hexágono verde com "HD" no centro) em PNG e o ícone .ico.
 # Uso: pwsh tools\Gerar-Logo.ps1
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'

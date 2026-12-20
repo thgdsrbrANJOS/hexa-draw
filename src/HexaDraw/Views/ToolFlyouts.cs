@@ -77,7 +77,7 @@ internal static class ElementExtensions
 }
 
 /// <summary>
-/// Biblioteca de modelos (como os Templates do ChemDraw): categorias à esquerda, miniaturas à direita. As miniaturas
+/// Biblioteca de modelos : categorias à esquerda, miniaturas à direita. As miniaturas
 /// são desenhadas num cartão branco, como papel, e o nome em inglês aparece na dica e embaixo.
 /// </summary>
 public sealed class TemplateLibrary : ToolFlyout
@@ -351,7 +351,7 @@ public sealed class GlasswareLibrary : ToolFlyout
     {
         if (_cells.TryGetValue(part.Id, out var cell)) return cell;
         var image = new Image { Source = Thumbnail(part), Stretch = Stretch.Uniform, Width = 70, Height = 70, Margin = new Thickness(5) };
-        var caption = new TextBlock { FontSize = 10, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Height = 28, Margin = new Thickness(2, 2, 2, 0) };
+        var caption = new TextBlock { FontSize = 10, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Height = 40, Margin = new Thickness(2, 2, 2, 0), LineHeight = 13, LineStackingStrategy = LineStackingStrategy.BlockLineHeight };
         caption.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(part.Pt, part.En) });
         caption.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         var paper = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(5), Child = image, BorderThickness = new Thickness(1) };
@@ -398,5 +398,77 @@ public sealed class GlasswareLibrary : ToolFlyout
         var image = new DrawingImage(group);
         image.Freeze();
         return image;
+    }
+}
+
+/// <summary>Um modelo de seta do painel: tipo, ponta e curva.</summary>
+public sealed record ArrowPreset(string Pt, string En, ArrowKind Kind, ArrowHead Head, double Bend);
+
+/// <summary>
+/// Painel da ferramenta Seta: setas retas com pontas diferentes, meia seta, equilíbrio, ressonância, retrossíntese,
+/// "não ocorre" e curvas de 90° a 270°. Com setas selecionadas, a escolha também vale para elas. Depois de desenhada,
+/// qualquer seta simples pode ser entortada pela alça do meio.
+/// </summary>
+public sealed class ArrowPicker : ToolFlyout
+{
+    public static readonly ArrowPreset[] Presets =
+    [
+        new("Seta de reação", "Reaction arrow", ArrowKind.Reaction, ArrowHead.Standard, 0),
+        new("Ponta grande", "Large head", ArrowKind.Reaction, ArrowHead.Large, 0),
+        new("Ponta aberta", "Open head", ArrowKind.Reaction, ArrowHead.Open, 0),
+        new("Ponta vazada", "Hollow head", ArrowKind.Reaction, ArrowHead.Hollow, 0),
+        new("Meia seta (um elétron)", "Half arrow (one electron)", ArrowKind.Half, ArrowHead.Standard, 0),
+        new("Equilíbrio (meias setas)", "Equilibrium (half arrows)", ArrowKind.Equilibrium, ArrowHead.Standard, 0),
+        new("Equilíbrio (setas cheias)", "Equilibrium (full arrows)", ArrowKind.EquilibriumFull, ArrowHead.Standard, 0),
+        new("Ressonância", "Resonance", ArrowKind.Resonance, ArrowHead.Standard, 0),
+        new("Retrossíntese", "Retrosynthesis", ArrowKind.Retrosynthesis, ArrowHead.Standard, 0),
+        new("Não ocorre", "No reaction", ArrowKind.NoReaction, ArrowHead.Standard, 0),
+        new("Curva de 90°", "90° curve", ArrowKind.Reaction, ArrowHead.Standard, 90),
+        new("Curva de 120°", "120° curve", ArrowKind.Reaction, ArrowHead.Standard, 120),
+        new("Curva de 180°", "180° curve", ArrowKind.Reaction, ArrowHead.Standard, 180),
+        new("Curva de 270°", "270° curve", ArrowKind.Reaction, ArrowHead.Standard, 270),
+        new("Meia seta curva (um elétron)", "Curved half arrow (one electron)", ArrowKind.Half, ArrowHead.Standard, 120),
+        new("Curva de 180°, ponta grande", "180° curve, large head", ArrowKind.Reaction, ArrowHead.Large, 180),
+    ];
+
+    private readonly List<RadioButton> _buttons = [];
+
+    public event Action<ArrowPreset>? Chosen;
+
+    public ArrowPreset Current { get; private set; } = Presets[0];
+
+    public ArrowPicker()
+    {
+        var root = new StackPanel { Width = 304 };
+        root.Children.Add(Heading("Seta", "Arrow"));
+        var grid = new WrapPanel();
+        foreach (var preset in Presets)
+        {
+            var mol = new Molecule();
+            var curved = Math.Abs(preset.Bend) > 0;
+            // Curvas fechadas ficam mais curtas, para caberem na miniatura.
+            var len = preset.Bend >= 180 ? 1.2 : curved ? 2.0 : 2.4;
+            mol.Arrows.Add(new Arrow { X1 = 0, Y1 = 0, X2 = len, Y2 = 0, Kind = preset.Kind, Head = preset.Head, Bend = preset.Bend });
+            var image = new Image { Source = TemplateLibrary.Thumbnail(mol), Width = 56, Height = 36, Stretch = Stretch.Uniform };
+            var card = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(4), Padding = new Thickness(4, 2, 4, 2), Child = image };
+            var b = new RadioButton { Content = card, GroupName = "ArrowPreset", Margin = new Thickness(2), Width = 68, Height = 46, Tag = preset };
+            b.SetResourceReference(FrameworkElement.StyleProperty, "ToolButton");
+            b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(preset.Pt, preset.En) });
+            b.Checked += (_, _) => { Current = preset; Chosen?.Invoke(preset); };
+            b.Click += (_, _) => { if (b.IsChecked == true) Chosen?.Invoke(preset); };
+            _buttons.Add(b);
+            grid.Children.Add(b);
+        }
+        root.Children.Add(grid);
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Margin = new Thickness(2, 8, 0, 0) };
+        note.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
+        {
+            Source = new LocText("Com uma seta selecionada, arraste o losango do meio para entortar e as pontas para girar; o ângulo aparece na tela. Alt solta o encaixe de 15°. Com setas selecionadas, escolher aqui também muda elas.",
+                                 "With an arrow selected, drag the middle diamond to bend it and the ends to turn it; the angle shows on screen. Alt releases the 15° snap. With arrows selected, choosing here also changes them."),
+        });
+        note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        root.Children.Add(note);
+        Popup.Child = Card(root);
+        _buttons[0].IsChecked = true;
     }
 }

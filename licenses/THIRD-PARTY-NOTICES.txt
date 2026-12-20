@@ -1,8 +1,8 @@
-Hexa Draw - Third-party notices / Avisos de terceiros
+HexaDraw - Third-party notices / Avisos de terceiros
 =====================================================
 
-Hexa Draw itself is released under the MIT License (see LICENSE).
-O Hexa Draw é distribuído sob a licença MIT (veja LICENSE).
+HexaDraw itself is released under the MIT License (see LICENSE).
+O HexaDraw é distribuído sob a licença MIT (veja LICENSE).
 
 The glassware and bench equipment library (since 1.3.0) is drawn from scratch in
 the source code (src/HexaDraw/Drawing/Glassware.cs); it uses no third-party images,
@@ -10,15 +10,15 @@ clip art or fonts and is covered by the same MIT License.
 A biblioteca de vidraria e equipamentos (desde a 1.3.0) foi desenhada do zero no
 código-fonte, sem imagens, clipart ou fontes de terceiros, e segue a mesma licença MIT.
 
-This file lists every third-party component that Hexa Draw uses, what is
+This file lists every third-party component that HexaDraw uses, what is
 redistributed with the installer, and the license of each one. Full license
 texts are in this same folder.
-Este arquivo lista cada componente de terceiros usado pelo Hexa Draw, o que vai
+Este arquivo lista cada componente de terceiros usado pelo HexaDraw, o que vai
 junto com o instalador e a licença de cada um. Os textos completos estão nesta
 mesma pasta.
 
 -----------------------------------------------------------------------------
-1. Redistributed with Hexa Draw / Distribuídos com o Hexa Draw
+1. Redistributed with HexaDraw / Distribuídos com o HexaDraw
 -----------------------------------------------------------------------------
 
 .NET 10 Runtime and WPF (Windows Presentation Foundation)
@@ -45,9 +45,9 @@ Velopack 1.2.161 (Velopack.dll, and the installer/updater Setup.exe and Update.e
 -----------------------------------------------------------------------------
 
 Microsoft Edge WebView2 Runtime
-  Part of Windows 11 (Evergreen runtime). Hexa Draw does not ship it.
+  Part of Windows 11 (Evergreen runtime). HexaDraw does not ship it.
   License: Microsoft Software License Terms, accepted with Windows.
-  Faz parte do Windows 11; o Hexa Draw não o inclui.
+  Faz parte do Windows 11; o HexaDraw não o inclui.
 
 Windows OLE/COM (ole32.dll), since 1.5.0
   Objects in Word (double-click to edit) use the OLE services of Windows. Not shipped.
@@ -76,7 +76,7 @@ of Medicine, NIH) - https://pubchem.ncbi.nlm.nih.gov
 -----------------------------------------------------------------------------
 
 These are NOT included in the installer. When the user asks for a semi-empirical
-optimization, Hexa Draw offers to download the official build into the user's
+optimization, HexaDraw offers to download the official build into the user's
 folder and shows its license first. They run as separate programs.
 NÃO vão no instalador. Quando o usuário pede uma otimização semiempírica, o Hexa
 Draw oferece baixar a versão oficial para a pasta do usuário e mostra a licença
@@ -95,13 +95,13 @@ MOPAC (PM7) - openmopac
   Cite: Stewart J. J. P. J. Mol. Model. 2013, 19, 1-32 (PM7).
 
 -----------------------------------------------------------------------------
-5. Methods implemented in Hexa Draw's own code (citations, no third-party code)
-   Métodos implementados no código do próprio Hexa Draw (citações)
+5. Methods implemented in HexaDraw's own code (citations, no third-party code)
+   Métodos implementados no código do próprio HexaDraw (citações)
 -----------------------------------------------------------------------------
 
 ACS Document 1996 drawing settings (American Chemical Society style guide).
 Universal Force Field: Rappé A. K. et al. J. Am. Chem. Soc. 1992, 114, 10024-10035.
-  (Hexa Draw uses a simplified UFF-style force field with UFF van der Waals parameters.)
+  (HexaDraw uses a simplified UFF-style force field with UFF van der Waals parameters.)
 Covalent radii: Pyykkö P., Atsumi M. Chem. Eur. J. 2009, 15, 186-197 (single), 12770-12779 (double);
   Pyykkö P. et al. Chem. Eur. J. 2005, 11, 3511-3520 (triple); Cordero B. et al. Dalton Trans. 2008, 2832-2838 (metals).
 Van der Waals radii: Bondi A. J. Phys. Chem. 1964, 68, 441-451.
@@ -113,14 +113,13 @@ Screen-space ambient occlusion and depth-edge outlines: general rendering techni
 Tripos MOL2 format: Tripos Mol2 File Format specification (Certara).
 Gasteiger-Marsili charges: Gasteiger J., Marsili M. Tetrahedron 1980, 36, 3219-3228.
 AutoDock PDBQT format and atom types: Morris G. M. et al. J. Comput. Chem. 2009, 30, 2785-2791.
-ChemDraw CDX format (copy and paste with ChemDraw since 1.4.0; inside Word objects since 1.5.0): ChemDraw Exchange (CDX) File Format
-  specification, CambridgeSoft (now Revvity). Implemented from the public specification; no third-party code.
+CDX file format (copy and paste with other structure editors since 1.4.0; inside Word objects since 1.5.0): public
+  CDX file format specification published by CambridgeSoft. Implemented from the public specification; no third-party code.
 MDL CT clipboard format: the MDL molfile (CTfile Formats, BIOVIA) with each line prefixed by its length.
 EMF vector copy to Word (since 1.4.0): written with GDI+ (System.Drawing.Common, part of .NET, MIT; see dotnet-LICENSE.txt).
 
 -----------------------------------------------------------------------------
 Trademarks / Marcas
 -----------------------------------------------------------------------------
-ChemDraw and Clipware are trademarks of Revvity, Inc. Microsoft, Windows, Word
-and Edge are trademarks of Microsoft Corporation. Hexa Draw is not affiliated
-with or endorsed by these companies.
+Microsoft, Windows, Word and Edge are trademarks of Microsoft Corporation.
+HexaDraw is not affiliated with or endorsed by Microsoft.

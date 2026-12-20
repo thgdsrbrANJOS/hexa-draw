@@ -346,9 +346,14 @@
                                 Background="{DynamicResource B.Accent}" Visibility="Collapsed" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="Text" Value="">
+                        <!-- O exemplo some ao clicar: o cursor não fica encostado no texto de exemplo. -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="Text" Value="" />
+                                <Condition Property="IsKeyboardFocused" Value="False" />
+                            </MultiTrigger.Conditions>
                             <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
-                        </Trigger>
+                        </MultiTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Line" Property="Visibility" Value="Visible" />
                         </Trigger>
@@ -379,9 +384,14 @@
                                    Foreground="{TemplateBinding Foreground}" Opacity="0.8" IsHitTestVisible="False" Visibility="Collapsed" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="Text" Value="">
+                        <!-- O exemplo some ao clicar: o cursor não fica encostado no texto de exemplo. -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="Text" Value="" />
+                                <Condition Property="IsKeyboardFocused" Value="False" />
+                            </MultiTrigger.Conditions>
                             <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
-                        </Trigger>
+                        </MultiTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource B.Input}" />
                             <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
@@ -521,7 +531,7 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <!-- ============================ Janelas de documento (estilo ChemDraw, desenho Fluent) ============================ -->
+    <!-- ============================ Janelas de documento (desenho Fluent) ============================ -->
     <Style x:Key="DocCaptionButton" TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource B.TextMuted}" />
         <Setter Property="Background" Value="Transparent" />

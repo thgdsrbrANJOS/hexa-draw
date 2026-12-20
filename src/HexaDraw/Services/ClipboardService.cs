@@ -10,19 +10,37 @@ using System.Windows.Media.Imaging;
 namespace HexaDraw.Services;
 
 /// <summary>
-/// Copiar e colar. Desde a 1.5 a cópia leva um objeto do Hexa Draw (o Word cola um desenho que abre com clique
-/// duplo), o vetor EMF, o CDX do ChemDraw, MOL e o documento do Hexa Draw para colar de volta editável.
+/// Copiar e colar. Desde a 1.5 a cópia leva um objeto do HexaDraw (o Word cola um desenho que abre com clique
+/// duplo), o vetor EMF, o CDX, MOL e o documento do HexaDraw para colar de volta editável.
 /// </summary>
 public static class ClipboardService
 {
     public const string MolFormat = "chemical/x-mdl-molfile";
     private const double ExportDpi = 600;
 
+    /// <summary>Margem em volta do que foi desenhado, em DIP: só o bastante para o traço não encostar na borda.</summary>
+    private const double TightMargin = 2;
+
+    /// <summary>
+    /// Limites do que realmente aparece (ligações, rótulos, setas, vidraria), com uma margem mínima. É o tamanho do
+    /// objeto no Word e da imagem exportada, para que tenham exatamente o tamanho do desenho em 100%.
+    /// </summary>
+    public static Rect DrawnBounds(Molecule mol, DrawingStyle style)
+    {
+        var probe = new DrawingGroup();
+        using (var dc = probe.Open())
+            MoleculeRenderer.Render(dc, mol, style, new DrawOptions { ShowValenceErrors = false, Palette = DrawingPalette.Light });
+        var b = probe.Bounds;
+        if (b.IsEmpty || b.Width <= 0 || b.Height <= 0) return MoleculeRenderer.Bounds(mol, style);
+        b.Inflate(TightMargin, TightMargin);
+        return b;
+    }
+
     public static BitmapSource RenderBitmap(Molecule mol, DrawingStyle style, double dpi = ExportDpi, bool whiteBackground = false,
         DrawingPalette? palette = null)
     {
         palette ??= DrawingPalette.Light;
-        var bounds = MoleculeRenderer.Bounds(mol, style);
+        var bounds = DrawnBounds(mol, style);
         var scale = dpi / 96.0;
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -50,8 +68,8 @@ public static class ClipboardService
     }
 
     /// <summary>
-    /// Copia como o ChemDraw: metarquivo vetorial (EMF, o que o Word cola), CDX ("ChemDraw Interchange Format",
-    /// estrutura editável no ChemDraw), MOL/MDLCT, PNG e bitmap (para programas simples), o documento do Hexa Draw (colar
+    /// Copia: metarquivo vetorial (EMF, o que o Word cola), CDX (
+    /// estrutura editável em outros editores), MOL/MDLCT, PNG e bitmap (para programas simples), o documento do HexaDraw (colar
     /// de volta com tudo) e o SMILES como texto. Escrito direto na área de transferência do Windows, porque o WPF não
     /// sabe pôr EMF de verdade.
     /// </summary>
@@ -59,11 +77,11 @@ public static class ClipboardService
     {
         if (mol.IsEmpty) return;
         var data = new Ole.ClipboardDataObject();
-        // Primeiro o objeto: o Word cola um "Desenho do Hexa Draw" que abre com clique duplo (o ChemDraw faz igual).
+        // Primeiro o objeto: o Word cola um "Desenho do HexaDraw" que abre com clique duplo (como fazem os outros editores).
         var embedded = new Ole.EmbeddedDrawing { Molecule = mol, Style = style };
         data.AddEmbedSource(stg => { Ole.EmbeddedStorage.Save(stg, embedded); return true; });
         data.AddGlobal((short)RegisterFormat("Object Descriptor"), () => Ole.OleImages.ObjectDescriptor(Ole.OleRegistration.ClassId,
-            Ole.OleImages.Extent(mol, style), Ole.OleRegistration.UserType, "Hexa Draw"));
+            Ole.OleImages.Extent(mol, style), Ole.OleRegistration.UserType, "HexaDraw"));
         var (drawing, size) = BuildDrawing(mol, style);
         data.AddHandle(Ole.OleImages.CfEnhMetafile, System.Runtime.InteropServices.ComTypes.TYMED.TYMED_ENHMF, () => EmfWriter.Create(drawing, size));
         data.AddHandle(Ole.OleImages.CfMetafilePict, System.Runtime.InteropServices.ComTypes.TYMED.TYMED_MFPICT, () => Ole.OleImages.MetafilePict(mol, style));
@@ -71,10 +89,10 @@ public static class ClipboardService
         var molText = MolFile.Write(mol);
         data.AddGlobal((short)RegisterFormat("MDLCT"), () => MdlCt(molText));
         data.AddGlobal((short)RegisterFormat(MolFormat), () => [.. Encoding.ASCII.GetBytes(molText), 0]);
-        // Sem "PNG": com ele o Word cola a foto em vez do vetor (o ChemDraw também não manda PNG).
+        // Sem "PNG": com ele o Word cola a foto em vez do vetor (os outros editores também não mandam PNG).
         // O bitmap comum vai com fundo branco: alguns programas não entendem transparência e pintariam de preto.
         data.AddGlobal((short)CfDib, () => Dib(RenderBitmap(mol, style, 300, whiteBackground: true)));
-        data.AddGlobal((short)RegisterFormat(DocumentFile.ClipboardFormat), () => [.. Encoding.UTF8.GetBytes(DocumentFile.Serialize(mol, style.Id)), 0]);
+        data.AddGlobal((short)RegisterFormat(DocumentFile.ClipboardFormat), () => [.. Encoding.UTF8.GetBytes(DocumentFile.Serialize(mol, style)), 0]);
         // Sem texto: com SMILES na cópia, o Word cola o texto em vez do desenho. "Copiar como SMILES" faz isso à parte.
         data.PutOnClipboard();
     }
@@ -82,7 +100,7 @@ public static class ClipboardService
     /// <summary>O desenho em vetor (para o EMF) e o tamanho em DIPs, com a mesma margem da imagem.</summary>
     internal static (System.Windows.Media.Drawing Drawing, Size Size) BuildDrawing(Molecule mol, DrawingStyle style)
     {
-        var bounds = MoleculeRenderer.Bounds(mol, style);
+        var bounds = DrawnBounds(mol, style);
         var group = new DrawingGroup();
         using (var dc = group.Open())
         {
@@ -101,7 +119,7 @@ public static class ClipboardService
 
     public static uint RegisterFormat(string name) => RegisterClipboardFormat(name);
 
-    /// <summary>MDL CT (formato que o ChemDraw também põe): cada linha do MOL precedida de um byte com o tamanho.</summary>
+    /// <summary>MDL CT (formato que outros editores também põem): cada linha do MOL precedida de um byte com o tamanho.</summary>
     private static byte[] MdlCt(string molText)
     {
         var ms = new MemoryStream();
@@ -143,7 +161,7 @@ public static class ClipboardService
     };
 
     /// <summary>
-    /// O que há na área de transferência: um desenho pronto (do Hexa Draw ou MOL) ou um texto para buscar no PubChem
+    /// O que há na área de transferência: um desenho pronto (do HexaDraw ou MOL) ou um texto para buscar no PubChem
     /// (nome em inglês, CAS, SMILES, InChI).
     /// </summary>
     public static (Molecule? Molecule, string? Text) Read()
@@ -151,8 +169,8 @@ public static class ClipboardService
         try
         {
             if (Clipboard.ContainsData(DocumentFile.ClipboardFormat) && TextOf(Clipboard.GetData(DocumentFile.ClipboardFormat), Encoding.UTF8) is { } json)
-                return (DocumentFile.Deserialize(json, out _), null);
-            // Vindo do ChemDraw: a estrutura em CDX.
+                return (DocumentFile.Deserialize(json, out string _), null);
+            // Vindo de outro editor: a estrutura em CDX.
             if (Clipboard.ContainsData(CdxFile.ClipboardFormat) && Clipboard.GetData(CdxFile.ClipboardFormat) is MemoryStream cdx)
             {
                 try { if (CdxFile.Read(cdx.ToArray()) is { IsEmpty: false } m) return (m, null); } catch (FormatException) { }

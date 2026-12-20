@@ -21,3 +21,5 @@ tests/ole/*.wmf
 .claude/
 tests/ole/*.docx
 tests/vpk/
+tests/ole/
+tests/

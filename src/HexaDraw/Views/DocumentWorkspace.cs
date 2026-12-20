@@ -5,7 +5,7 @@ using System.Windows.Controls;
 namespace HexaDraw.Views;
 
 /// <summary>
-/// Área de trabalho cinza onde ficam as janelas de documento, como no ChemDraw. Cuida de empilhar (a ativa fica por
+/// Área de trabalho cinza onde ficam as janelas de documento. Cuida de empilhar (a ativa fica por
 /// cima), maximizar (ocupa a área toda), minimizar (vira uma barrinha embaixo, à esquerda) e posicionar as novas em
 /// cascata.
 /// </summary>
@@ -30,6 +30,9 @@ public sealed class DocumentWorkspace : Canvas
     /// <summary>Muda a janela ativa (a que recebe as ferramentas, o zoom e o painel de propriedades).</summary>
     public event Action<DocumentWindow?>? ActiveChanged;
 
+    /// <summary>Uma janela entrou ou saiu (as abas de documento se refazem).</summary>
+    public event Action? WindowsChanged;
+
     /// <summary>A janela pediu para fechar; quem decide (e pergunta se quer salvar) é a janela principal.</summary>
     public event Action<DocumentWindow>? CloseRequested;
 
@@ -47,7 +50,7 @@ public sealed class DocumentWorkspace : Canvas
         _windows.Add(w);
         Children.Add(w);
 
-        // Nova janela: maximizada se a ativa estiver (como no ChemDraw), senão em cascata a partir do canto.
+        // Nova janela: maximizada se a ativa estiver, senão em cascata a partir do canto.
         var free = _windows.Count(x => !x.IsMinimized) - 1;
         var width = Math.Max(420, ActualWidth - 2 * Cascade - free * Cascade);
         var height = Math.Max(300, ActualHeight - 2 * Cascade - free * Cascade);
@@ -56,6 +59,7 @@ public sealed class DocumentWorkspace : Canvas
         Place(w, w.RestoreBounds);
         if (Active is { IsMaximized: true } || _windows.Count == 1) Maximize(w);
         Activate(w);
+        WindowsChanged?.Invoke();
         return w;
     }
 
@@ -72,6 +76,7 @@ public sealed class DocumentWorkspace : Canvas
             else ActiveChanged?.Invoke(null);
         }
         Relayout();
+        WindowsChanged?.Invoke();
     }
 
     public void Activate(DocumentWindow w)
@@ -104,7 +109,7 @@ public sealed class DocumentWorkspace : Canvas
         if (next is not null) Activate(next);
     }
 
-    /// <summary>Organiza as janelas abertas em cascata (menu Janela do ChemDraw).</summary>
+    /// <summary>Organiza as janelas abertas em cascata.</summary>
     public void CascadeAll()
     {
         var i = 0;

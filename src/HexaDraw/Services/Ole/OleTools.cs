@@ -116,5 +116,35 @@ public static class OleTools
         File.WriteAllBytes(Path.Combine(folder, "hexa-ferroceno.cdx"), Chemistry.CdxFile.Write(Chemistry.Inorganic.Build("ferrocene")!));
     }
 
+    [DllImport("gdi32.dll")] private static extern uint GetEnhMetaFileBits(IntPtr hemf, uint size, byte[]? data);
+
+    /// <summary>Cabeçalho do EMF de um benzeno: moldura (0,01 mm) contra o que foi desenhado (pixels do dispositivo).</summary>
+    public static void CheckEmf(string reportFile)
+    {
+        var sb = new StringBuilder();
+        var mol = SelfTest.Aspirin();
+        var style = Drawing.DrawingStyle.Acs1996;
+        var hemf = OleImages.Emf(mol, style);
+        var size = GetEnhMetaFileBits(hemf, 0, null);
+        var b = new byte[size];
+        GetEnhMetaFileBits(hemf, size, b);
+        int I(int o) => BitConverter.ToInt32(b, o);
+        var ext = OleImages.Extent(mol, style);
+        var bounds = Drawing.MoleculeRenderer.Bounds(mol, style);
+        sb.AppendLine($"extent HIMETRIC {ext.cx} x {ext.cy}");
+        sb.AppendLine($"limites DIP {bounds.Width:0.0} x {bounds.Height:0.0}");
+        sb.AppendLine($"desenhado (px) {I(8)},{I(12)} - {I(16)},{I(20)}");
+        sb.AppendLine($"moldura (0,01 mm) {I(24)},{I(28)} - {I(32)},{I(36)}");
+        sb.AppendLine($"dispositivo px {I(72)} x {I(76)}, mm {I(80)} x {I(84)}");
+        File.WriteAllBytes(reportFile + ".emf", b);
+        using (var mf = new System.Drawing.Imaging.Metafile(OleImages.Emf(mol, style), true))
+        {
+            var bmp = new System.Drawing.Bitmap(400, 400);
+            using (var g = System.Drawing.Graphics.FromImage(bmp)) { g.Clear(System.Drawing.Color.LightGray); g.FillRectangle(System.Drawing.Brushes.White, 50, 50, ext.cx * 3 / 100f, ext.cy * 3 / 100f); g.DrawImage(mf, 50, 50, ext.cx * 3 / 100f, ext.cy * 3 / 100f); }
+            bmp.Save(reportFile + ".png");
+        }
+        File.WriteAllText(reportFile, sb.ToString());
+    }
+
     private static string Printable(string name) => string.Concat(name.Select(c => c < 32 ? $"\\{(int)c:X2}" : c.ToString()));
 }

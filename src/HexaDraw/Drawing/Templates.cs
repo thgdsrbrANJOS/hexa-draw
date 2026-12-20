@@ -14,7 +14,7 @@ public sealed record TemplateCategory(string NamePt, string NameEn, string Glyph
 }
 
 /// <summary>
-/// Biblioteca de modelos, no espírito dos "Templates" do ChemDraw: cicloalcanos, conformações (cadeira e bote),
+/// Biblioteca de modelos: cicloalcanos, conformações (cadeira e bote),
 /// aromáticos, bicíclicos, hexoses (Haworth e Fischer), DNA e RNA (nucleotídeos), aminoácidos, grupos funcionais,
 /// metalocenos e geometrias de coordenação. Tudo é montado por código (nada vem da internet) e fica pronto na
 /// tela de abertura.

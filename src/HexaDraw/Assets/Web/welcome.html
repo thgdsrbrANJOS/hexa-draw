@@ -11,10 +11,17 @@
   .hex { width: 72px; height: 72px; margin: 0 auto 18px; }
   h1 { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 24px; margin: 0 0 8px; font-weight: 600; }
   p { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 6px 0; }
-  .tips { margin-top: 22px; display: grid; gap: 8px; text-align: left; }
+  form { display: flex; gap: 8px; margin: 20px auto 4px; max-width: 470px; }
+  input { flex: 1; height: 36px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--text);
+    padding: 0 12px; font: 14px "Segoe UI Variable Text", "Segoe UI", sans-serif; outline: none; }
+  input:focus { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+  button { height: 36px; padding: 0 18px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer;
+    font: 600 14px "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+  .tips { margin-top: 18px; display: grid; gap: 8px; text-align: left; }
   .tip { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
   .tip b { color: var(--accent); font-weight: 600; }
-  code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+  code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; cursor: pointer; border-bottom: 1px dotted var(--muted); }
+  code:hover { color: var(--accent); border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -23,12 +30,20 @@
     <text x="50" y="62" text-anchor="middle" font-size="34" font-weight="700" fill="#fff" font-family="Segoe UI">HD</text></svg>
   <h1>{{title}}</h1>
   <p>{{intro}}</p>
+  <form id="f" autocomplete="off"><input id="q" maxlength="500" placeholder="{{placeholder}}" autofocus><button type="submit">{{search}}</button></form>
   <div class="tips">
     <div class="tip"><b>{{t1}}</b> <code>aspirin</code>, <code>caffeine</code>, <code>2-acetyloxybenzoic acid</code></div>
     <div class="tip"><b>{{t2}}</b> <code>50-78-2</code>, <code>58-08-2</code></div>
     <div class="tip"><b>{{t3}}</b> <code>CC(=O)Oc1ccccc1C(=O)O</code></div>
   </div>
-  <p style="margin-top:18px; font-size:12px">{{privacy}}</p>
+  <p style="margin-top:10px; font-size:12px">{{click}}</p>
+  <p style="margin-top:14px; font-size:12px">{{privacy}}</p>
 </div>
+<script>
+  const q = document.getElementById("q");
+  const send = t => { t = (t || "").trim(); if (t && window.chrome && chrome.webview) chrome.webview.postMessage(t); };
+  document.getElementById("f").addEventListener("submit", e => { e.preventDefault(); send(q.value); });
+  document.querySelectorAll("code").forEach(c => c.addEventListener("click", () => { q.value = c.textContent; send(c.textContent); }));
+</script>
 </body>
 </html>

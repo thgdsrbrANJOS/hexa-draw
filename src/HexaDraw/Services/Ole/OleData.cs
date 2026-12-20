@@ -129,8 +129,8 @@ public sealed class FormatEnumerator(IReadOnlyList<FORMATETC> formats) : IEnumFO
 
 /// <summary>
 /// Dados para a área de transferência do OLE (OleSetClipboard). Além dos formatos comuns, leva "Embed Source" (o
-/// objeto inteiro, num armazenamento) e "Object Descriptor": é isso que faz o Word colar um objeto do Hexa Draw que
-/// abre com clique duplo, como faz com o ChemDraw.
+/// objeto inteiro, num armazenamento) e "Object Descriptor": é isso que faz o Word colar um objeto do HexaDraw que
+/// abre com clique duplo, como faz com os objetos CDX.
 /// </summary>
 [ComVisible(true)]
 public sealed class ClipboardDataObject : ComIDataObject
@@ -225,7 +225,7 @@ public sealed class ClipboardDataObject : ComIDataObject
         }
         if (hr != 0) throw new InvalidOperationException(Infrastructure.L.T("A área de transferência está ocupada por outro programa.", "The clipboard is busy in another program."));
         // Sem gravar de vez (OleFlushClipboard): gravado, o "Embed Source" perde o tipo de armazenamento e o Word cola
-        // uma imagem estática. Os dados ficam vivos enquanto o Hexa Draw está aberto e são gravados ao fechar (FlushIfOwner).
+        // uma imagem estática. Os dados ficam vivos enquanto o HexaDraw está aberto e são gravados ao fechar (FlushIfOwner).
         Current = this;
     }
 

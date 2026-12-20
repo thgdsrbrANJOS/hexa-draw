@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace HexaDraw.Chemistry;
 
-/// <summary>Formato próprio do Hexa Draw (.hxd): JSON legível, fácil de versionar no git.</summary>
+/// <summary>Formato próprio do HexaDraw (.hxd): JSON legível, fácil de versionar no git.</summary>
 public static class DocumentFile
 {
     public const string Extension = ".hxd";
@@ -11,14 +11,14 @@ public static class DocumentFile
 
     private sealed record AtomDto(string E, double X, double Y, int C = 0, int R = 0, int G = 0, string? Col = null, string? F = null, double? Fs = null);
     private sealed record BondDto(int A, int B, int O = 1, BondStereo S = BondStereo.None, string? Col = null, double? W = null);
-    private sealed record ArrowDto(double X1, double Y1, double X2, double Y2, ArrowKind K = ArrowKind.Reaction, int G = 0, string? Col = null, double? W = null);
+    private sealed record ArrowDto(double X1, double Y1, double X2, double Y2, ArrowKind K = ArrowKind.Reaction, int G = 0, string? Col = null, double? W = null, ArrowHead H = ArrowHead.Standard, double B = 0);
     private sealed record ShapeDto(ShapeKind K, double X1, double Y1, double X2, double Y2, bool Shadow = false, bool Filled = false, int G = 0, string? Col = null, string? Fill = null, double? W = null,
         string? Part = null, double Rot = 0, bool Flip = false, double Sc = 1, string? Lq = null, double Lv = 0.45,
         string? Id = null, string? La = null, string? Lb = null);
     private sealed record HaptoDto(List<int> Atoms, int Metal, bool Circle = false);
     private sealed record RingFillDto(List<int> Atoms, string Color);
     private sealed record Dto(string Format, int Version, string Style, List<AtomDto> Atoms, List<BondDto> Bonds, List<ArrowDto> Arrows,
-        List<ShapeDto>? Shapes = null, List<HaptoDto>? Haptos = null, List<RingFillDto>? RingFills = null);
+        List<ShapeDto>? Shapes = null, List<HaptoDto>? Haptos = null, List<RingFillDto>? RingFills = null, Drawing.StyleData? S = null);
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -28,30 +28,45 @@ public static class DocumentFile
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string Serialize(Molecule mol, string style = "ACS1996")
+    /// <summary>Grava o desenho com uma cópia completa do estilo (as mudanças feitas em Propriedades do documento vão junto).</summary>
+    public static string Serialize(Molecule mol, Drawing.DrawingStyle style) => Serialize(mol, style.Id, Drawing.StyleData.From(style));
+
+    public static string Serialize(Molecule mol, string style = "ACS1996", Drawing.StyleData? data = null)
     {
         var index = mol.Atoms.Select((a, i) => (a, i)).ToDictionary(t => t.a, t => t.i);
         var dto = new Dto("hexadraw", 3, style,
             mol.Atoms.Select(a => new AtomDto(a.Element, Math.Round(a.X, 4), Math.Round(a.Y, 4), a.Charge, a.Radicals, a.Group, a.Color, a.Font, a.FontSize)).ToList(),
             mol.Bonds.Select(b => new BondDto(index[b.A], index[b.B], b.Order, b.Stereo, b.Color, b.Width)).ToList(),
-            mol.Arrows.Select(r => new ArrowDto(r.X1, r.Y1, r.X2, r.Y2, r.Kind, r.Group, r.Color, r.Width)).ToList(),
+            mol.Arrows.Select(r => new ArrowDto(r.X1, r.Y1, r.X2, r.Y2, r.Kind, r.Group, r.Color, r.Width, r.Head, r.Bend)).ToList(),
             mol.Shapes.Count == 0 ? null : mol.Shapes.Select(s => new ShapeDto(s.Kind, s.X1, s.Y1, s.X2, s.Y2, s.Shadow, s.Filled, s.Group, s.Color, s.Fill, s.Width, s.Part, s.Rotation, s.FlipX, s.Scale, s.Liquid, s.Level, s.Id, s.LinkA, s.LinkB)).ToList(),
             mol.Haptos.Count == 0 ? null : mol.Haptos.Select(h => new HaptoDto(h.Atoms.Select(a => index[a]).ToList(), index[h.Metal], h.Circle)).ToList(),
-            mol.RingFills.Count == 0 ? null : mol.RingFills.Select(f => new RingFillDto(f.Atoms.Select(a => index[a]).ToList(), f.Color)).ToList());
+            mol.RingFills.Count == 0 ? null : mol.RingFills.Select(f => new RingFillDto(f.Atoms.Select(a => index[a]).ToList(), f.Color)).ToList(),
+            data);
         return JsonSerializer.Serialize(dto, Options);
     }
 
-    public static Molecule Deserialize(string json, out string style)
+    /// <summary>Lê o desenho e o estilo: a cópia guardada no arquivo ou, nos arquivos antigos, o estilo pronto de mesmo nome.</summary>
+    public static Molecule Deserialize(string json, out Drawing.DrawingStyle style)
+    {
+        var mol = Deserialize(json, out string id, out var data);
+        style = data?.ToStyle() ?? Drawing.DrawingStyle.ById(id);
+        return mol;
+    }
+
+    public static Molecule Deserialize(string json, out string style) => Deserialize(json, out style, out _);
+
+    private static Molecule Deserialize(string json, out string style, out Drawing.StyleData? data)
     {
         var dto = JsonSerializer.Deserialize<Dto>(json, Options) ?? throw new FormatException(Infrastructure.L.T("Documento vazio.", "Empty document."));
-        if (dto.Format != "hexadraw") throw new FormatException(Infrastructure.L.T("Não é um documento do Hexa Draw.", "Not a Hexa Draw document."));
+        if (dto.Format != "hexadraw") throw new FormatException(Infrastructure.L.T("Não é um documento do HexaDraw.", "Not a HexaDraw document."));
         style = dto.Style ?? "ACS1996";
+        data = dto.S;
         var mol = new Molecule();
         foreach (var a in dto.Atoms ?? []) mol.Atoms.Add(new Atom { Element = a.E, X = a.X, Y = a.Y, Charge = a.C, Radicals = a.R, Group = a.G, Color = a.Col, Font = a.F, FontSize = a.Fs });
         foreach (var b in dto.Bonds ?? [])
             if (b.A >= 0 && b.B >= 0 && b.A < mol.Atoms.Count && b.B < mol.Atoms.Count)
                 mol.Bonds.Add(new Bond(mol.Atoms[b.A], mol.Atoms[b.B], b.O) { Stereo = b.S, Color = b.Col, Width = b.W });
-        foreach (var r in dto.Arrows ?? []) mol.Arrows.Add(new Arrow { X1 = r.X1, Y1 = r.Y1, X2 = r.X2, Y2 = r.Y2, Kind = r.K, Group = r.G, Color = r.Col, Width = r.W });
+        foreach (var r in dto.Arrows ?? []) mol.Arrows.Add(new Arrow { X1 = r.X1, Y1 = r.Y1, X2 = r.X2, Y2 = r.Y2, Kind = r.K, Group = r.G, Color = r.Col, Width = r.W, Head = r.H, Bend = r.B });
         foreach (var s in dto.Shapes ?? [])
             mol.Shapes.Add(new Shape { Kind = s.K, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, Filled = s.Filled, Group = s.G, Color = s.Col, Fill = s.Fill, Width = s.W,
                 Part = s.Part, Rotation = s.Rot, FlipX = s.Flip, Scale = s.Sc <= 0 ? 1 : s.Sc, Liquid = s.Lq, Level = s.Lv, Id = s.Id, LinkA = s.La, LinkB = s.Lb });
@@ -62,6 +77,8 @@ public static class DocumentFile
         foreach (var h in dto.Haptos ?? [])
             if (Valid(h.Metal) && h.Atoms is { Count: > 1 } list && list.All(Valid))
                 mol.Haptos.Add(new HaptoBond(list.Select(i => mol.Atoms[i]), mol.Atoms[h.Metal]) { Circle = h.Circle });
+        // Suportes de versões antigas traziam garras e anéis presos; agora são peças soltas na haste.
+        Drawing.Glassware.SplitStands(mol);
         return mol;
     }
 }

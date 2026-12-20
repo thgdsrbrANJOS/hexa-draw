@@ -17,7 +17,6 @@ public sealed class StartScreen : Border, IPreloadable
 {
     private readonly WrapPanel _tiles = new();
     private readonly TextBlock _empty = new() { FontSize = 13, Margin = new Thickness(2, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
-    private readonly CheckBox _showAtStart = new() { Margin = new Thickness(0, 18, 0, 0) };
     private bool _dirty = true;
 
     public event Action? NewRequested;
@@ -30,7 +29,7 @@ public sealed class StartScreen : Border, IPreloadable
     {
         SetResourceReference(BackgroundProperty, "B.Workspace");
 
-        var title = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Text = "Hexa Draw" };
+        var title = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Text = "HexaDraw" };
         title.SetResourceReference(TextBlock.FontFamilyProperty, "F.Display");
         var subtitle = Muted("Comece um desenho novo ou continue de onde parou.", "Start a new drawing or pick up where you left off.", 13.5);
         subtitle.Margin = new Thickness(0, 4, 0, 18);
@@ -55,22 +54,6 @@ public sealed class StartScreen : Border, IPreloadable
         _empty.SetBinding(TextBlock.TextProperty, Loc("Nenhum desenho ainda. O que você desenhar aparece aqui.", "No drawings yet. What you draw shows up here."));
         _empty.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
 
-        _showAtStart.SetBinding(ContentControl.ContentProperty, Loc("Mostrar esta tela ao abrir o Hexa Draw", "Show this screen when Hexa Draw opens"));
-        _showAtStart.IsChecked = Settings.Current.ShowStartScreen;
-        _showAtStart.Click += (_, _) => { Settings.Current.ShowStartScreen = _showAtStart.IsChecked == true; Settings.Save(); };
-
-        // Compatibilidade com o Word: objetos antigos do ChemDraw abrem aqui (só para este usuário; desligar desfaz).
-        var chemDraw = new CheckBox { Margin = new Thickness(0, 8, 0, 0) };
-        chemDraw.SetBinding(ContentControl.ContentProperty, Loc("Abrir no Hexa Draw os desenhos do ChemDraw que estão no Word (clique duplo)",
-            "Open ChemDraw drawings in Word with Hexa Draw (double-click)"));
-        chemDraw.SetBinding(ToolTipProperty, Loc("Eles continuam sendo objetos do ChemDraw: quem tem o ChemDraw segue editando normalmente. Desmarque para o clique duplo voltar a abrir o ChemDraw.",
-            "They stay ChemDraw objects: people with ChemDraw keep editing them normally. Uncheck to make double-click open ChemDraw again."));
-        chemDraw.IsChecked = Services.Ole.OleRegistration.ChemDrawCompatibility;
-        chemDraw.Click += (_, _) =>
-        {
-            try { Services.Ole.OleRegistration.SetChemDrawCompatibility(chemDraw.IsChecked == true); Services.Ole.OleServer.UpdateChemDrawRegistration(); }
-            catch (Exception ex) { chemDraw.IsChecked = Services.Ole.OleRegistration.ChemDrawCompatibility; Dialog.Warn(Window.GetWindow(this), L.T("Não foi possível mudar", "Could not change"), ex.Message); }
-        };
 
         var stack = new StackPanel { Margin = new Thickness(36, 30, 36, 30) };
         stack.Children.Add(title);
@@ -80,8 +63,6 @@ public sealed class StartScreen : Border, IPreloadable
         stack.Children.Add(recentNote);
         stack.Children.Add(_tiles);
         stack.Children.Add(_empty);
-        stack.Children.Add(_showAtStart);
-        stack.Children.Add(chemDraw);
 
         var card = new Border
         {

@@ -17,7 +17,7 @@ public sealed class DrawingDocument
     /// <summary>Qualquer mudança no desenho (para redesenhar e atualizar as propriedades).</summary>
     public event Action? Changed;
 
-    /// <summary>Número do documento sem nome ("Sem título-2"), como as janelas do ChemDraw.</summary>
+    /// <summary>Número do documento sem nome ("Sem título-2").</summary>
     public int Number { get; set; } = 1;
 
     /// <summary>Chave do desenho na lista de recentes (tela inicial); nasce no primeiro salvamento automático.</summary>

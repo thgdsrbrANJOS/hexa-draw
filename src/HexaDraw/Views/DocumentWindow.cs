@@ -11,7 +11,7 @@ using System.Windows.Media.Imaging;
 namespace HexaDraw.Views;
 
 /// <summary>
-/// Janela de documento dentro da área de trabalho, como as do ChemDraw ("Untitled ACS Document 1996-1"): barra de título
+/// Janela de documento dentro da área de trabalho: barra de título
 /// com minimizar, maximizar e fechar, régua em cima e à esquerda, grade e a página com o desenho. Pode ser arrastada pela
 /// barra, redimensionada pela borda e maximizada para ocupar a área de trabalho. O desenho é Fluent: cantos de 8 px,
 /// sombra suave e o verde só na janela ativa.
@@ -75,11 +75,11 @@ public sealed class DocumentWindow : Border
         };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         _title.SetResourceReference(TextBlock.ForegroundProperty, "B.Text");
-        var minimize = CaptionButton("", L.T("Minimizar", "Minimize"), "DocCaptionButton");
+        var minimize = CaptionButton("", "Minimizar", "Minimize", "DocCaptionButton");
         minimize.Click += (_, _) => MinimizeRequested?.Invoke(this);
-        _maximizeButton = CaptionButton("", L.T("Maximizar", "Maximize"), "DocCaptionButton");
+        _maximizeButton = CaptionButton("", "Maximizar", "Maximize", "DocCaptionButton");
         _maximizeButton.Click += (_, _) => MaximizeRequested?.Invoke(this);
-        var close = CaptionButton("", L.T("Fechar", "Close"), "DocCloseButton");
+        var close = CaptionButton("", "Fechar", "Close", "DocCloseButton");
         close.Click += (_, _) => CloseRequested?.Invoke(this);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 3, 0), VerticalAlignment = VerticalAlignment.Center };
         buttons.Children.Add(minimize);
@@ -213,7 +213,7 @@ public sealed class DocumentWindow : Border
     public void ShowContent()
     {
         var mol = Document.Molecule;
-        ShowModelRect(mol.IsEmpty ? new Rect(MoleculeCanvas.PageWidth / 2, MoleculeCanvas.PageHeight / 2, 0, 0) : mol.Bounds());
+        ShowModelRect(mol.IsEmpty ? new Rect(Canvas.PageWidth / 2, Canvas.PageHeight / 2, 0, 0) : mol.Bounds());
     }
 
     /// <summary>Centro da parte da página que está à vista, em comprimentos de ligação (null se a janela ainda não abriu).</summary>
@@ -225,7 +225,7 @@ public sealed class DocumentWindow : Border
         try
         {
             var p = Scroller.TranslatePoint(new Point(Scroller.ViewportWidth / 2, Scroller.ViewportHeight / 2), Canvas);
-            return new Point(Math.Clamp(p.X / k, 1, MoleculeCanvas.PageWidth - 1), Math.Clamp(p.Y / k, 1, MoleculeCanvas.PageHeight - 1));
+            return new Point(Math.Clamp(p.X / k, 1, Canvas.PageWidth - 1), Math.Clamp(p.Y / k, 1, Canvas.PageHeight - 1));
         }
         catch (InvalidOperationException) { return null; }
     }
@@ -266,12 +266,13 @@ public sealed class DocumentWindow : Border
     {
         var restore = IsMaximized || IsMinimized;
         _maximizeButton.Content = restore ? "" : "";
-        _maximizeButton.ToolTip = restore ? L.T("Restaurar", "Restore") : L.T("Maximizar", "Maximize");
+        if (restore) LocBinding.Bind(_maximizeButton, ToolTipProperty, "Restaurar", "Restore"); else LocBinding.Bind(_maximizeButton, ToolTipProperty, "Maximizar", "Maximize");
     }
 
-    private static Button CaptionButton(string glyph, string tip, string style)
+    private static Button CaptionButton(string glyph, string pt, string en, string style)
     {
-        var b = new Button { Content = glyph, ToolTip = tip };
+        var b = new Button { Content = glyph };
+        LocBinding.Bind(b, ToolTipProperty, pt, en);
         b.SetResourceReference(StyleProperty, style);
         return b;
     }

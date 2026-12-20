@@ -74,3 +74,10 @@ public sealed class TExtension : MarkupExtension
     public override object ProvideValue(IServiceProvider serviceProvider) =>
         new Binding(nameof(LocText.Value)) { Source = new LocText(Pt, En), Mode = BindingMode.OneWay }.ProvideValue(serviceProvider);
 }
+
+public static class LocBinding
+{
+    /// <summary>Liga uma propriedade (texto, dica) a um texto bilíngue que muda junto com o idioma.</summary>
+    public static void Bind(System.Windows.DependencyObject element, System.Windows.DependencyProperty property, string pt, string en) =>
+        System.Windows.Data.BindingOperations.SetBinding(element, property, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en), Mode = BindingMode.OneWay });
+}

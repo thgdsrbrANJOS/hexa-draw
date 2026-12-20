@@ -19,8 +19,8 @@ public sealed class ArrangeItem
     {
         get
         {
-            var xs = Atoms.Select(a => a.X).Concat(Arrows.SelectMany(r => new[] { r.X1, r.X2 })).Concat(Shapes.SelectMany(s => new[] { s.X1, s.X2 })).ToList();
-            var ys = Atoms.Select(a => a.Y).Concat(Arrows.SelectMany(r => new[] { r.Y1, r.Y2 })).Concat(Shapes.SelectMany(s => new[] { s.Y1, s.Y2 })).ToList();
+            var xs = Atoms.Select(a => a.X).Concat(Arrows.SelectMany(r => ArrowPath.Points(r).Select(p => p.X))).Concat(Shapes.SelectMany(s => new[] { s.X1, s.X2 })).ToList();
+            var ys = Atoms.Select(a => a.Y).Concat(Arrows.SelectMany(r => ArrowPath.Points(r).Select(p => p.Y))).Concat(Shapes.SelectMany(s => new[] { s.Y1, s.Y2 })).ToList();
             return xs.Count == 0 ? Rect.Empty : new Rect(new Point(xs.Min(), ys.Min()), new Point(xs.Max(), ys.Max()));
         }
     }

@@ -17,6 +17,9 @@ public partial class MainWindow
     {
         AutoUpdateSwitch.IsChecked = Settings.Current.AutoUpdate;
         SettingsPopup.Opened += (_, _) => RefreshUpdateStatus();
+        _licenses.AttachUpdates(UpdateStatus, CheckUpdatesButton, () => Settings.Current.AutoUpdate,
+            on => { AutoUpdateSwitch.IsChecked = on; OnAutoUpdateChanged(this, new RoutedEventArgs()); },
+            () => _ = CheckUpdates(manual: true));
         RefreshUpdateStatus();
     }
 
@@ -50,13 +53,13 @@ public partial class MainWindow
         var v = Updater.ReadyVersion;
         if (!CanRestartForUpdate())
         {
-            StatusText.Text = L.T($"Hexa Draw {v} baixado. Ele será instalado quando você fechar o programa.",
-                $"Hexa Draw {v} downloaded. It will be installed when you close the program.");
+            StatusText.Text = L.T($"HexaDraw {v} baixado. Ele será instalado quando você fechar o programa.",
+                $"HexaDraw {v} downloaded. It will be installed when you close the program.");
             return;
         }
         var choice = Dialog.Show(this, L.T("Versão nova pronta", "New version ready"),
-            L.T($"O Hexa Draw {v} já foi baixado.\n\nReiniciar agora instala e abre de novo em poucos segundos. Se preferir, ele entra sozinho quando você fechar o programa.",
-                $"Hexa Draw {v} has been downloaded.\n\nRestarting now installs it and reopens in a few seconds. Otherwise it is installed when you close the program."),
+            L.T($"O HexaDraw {v} já foi baixado.\n\nReiniciar agora instala e abre de novo em poucos segundos. Se preferir, ele entra sozinho quando você fechar o programa.",
+                $"HexaDraw {v} has been downloaded.\n\nRestarting now installs it and reopens in a few seconds. Otherwise it is installed when you close the program."),
             DialogKind.Info, [L.T("Reiniciar agora", "Restart now"), L.T("Ao fechar", "When I close")], 0, 1);
         if (choice == 0) RestartForUpdate();
     }
@@ -93,7 +96,7 @@ public partial class MainWindow
         }
         CheckUpdatesButton.IsEnabled = true;
         UpdateStatus.Text = ready is not null
-            ? L.T($"Versão {current}. O Hexa Draw {ready} está pronto: entra ao reiniciar ou ao fechar.", $"Version {current}. Hexa Draw {ready} is ready: it is installed on restart or when you close.")
+            ? L.T($"Versão {current}. O HexaDraw {ready} está pronto: entra ao reiniciar ou ao fechar.", $"Version {current}. HexaDraw {ready} is ready: it is installed on restart or when you close.")
             : Updater.LastCheck is { } t
                 ? L.T($"Versão {current}, a mais recente (conferido às {t:HH:mm}).", $"Version {current}, the latest (checked at {t:HH:mm}).")
                 : L.T($"Versão {current}.", $"Version {current}.");

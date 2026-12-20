@@ -9,7 +9,7 @@ using System.Windows.Threading;
 namespace HexaDraw;
 
 /// <summary>
-/// Edição de objetos do Word (clique duplo num desenho do Hexa Draw ou, com a compatibilidade ligada, do ChemDraw).
+/// Edição de objetos do Word (clique duplo num desenho do HexaDraw ou, com a compatibilidade ligada, num objeto CDX).
 /// O objeto abre numa janela de documento comum; cada mudança volta ao Word depois de uma pausa curta, e fechar a
 /// janela devolve o desenho final sem perguntar nada (ele já está salvo dentro do documento do Word).
 /// </summary>
@@ -64,8 +64,8 @@ public partial class MainWindow : IEmbeddingHost
                 _olePush.Start();
             };
             if (drawing.Cdx is { HiddenCount: > 0 } cdx)
-                StatusText.Text = L.T($"{cdx.HiddenCount} item(ns) do ChemDraw (legendas, colchetes) não aparecem aqui, mas são mantidos ao salvar.",
-                    $"{cdx.HiddenCount} ChemDraw item(s) (captions, brackets) are not shown here, but they are kept when saving.");
+                StatusText.Text = L.T($"{cdx.HiddenCount} item(ns) do CDX (legendas, colchetes) não aparecem aqui, mas são mantidos ao salvar.",
+                    $"{cdx.HiddenCount} CDX item(s) (captions, brackets) are not shown here, but they are kept when saving.");
         }
         EnsureRevealed();
         Workspace.Activate(w);
@@ -74,7 +74,8 @@ public partial class MainWindow : IEmbeddingHost
         var target = w;
         Dispatcher.BeginInvoke(target.ShowContent, DispatcherPriority.Loaded);
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        // O pedido vem do Word ou do PowerPoint: sem isto a janela abria atrás deles, só piscando na barra de tarefas.
+        WindowFit.BringToFront(this);
         RunOleAutotest(w);
     }
 

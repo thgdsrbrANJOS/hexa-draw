@@ -138,6 +138,43 @@ public static partial class WindowFit
     }
 
     /// <summary>
+    /// Pré-carrega uma janela própria: mostra encoberta (DWM cloak) no meio da área útil, monta o layout e esconde.
+    /// Montar fora da tela (-32000) deixava a janela com o DPI do lugar errado: ela abria fora da tela ou com o rodapé
+    /// sem receber cliques em telas com escala acima de 100%.
+    /// </summary>
+    public static void WarmHidden(Window window)
+    {
+        var area = SystemParameters.WorkArea;
+        var (showActivated, inTaskbar) = (window.ShowActivated, window.ShowInTaskbar);
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = area.Left + Math.Max(0, (area.Width - window.Width) / 2);
+        window.Top = area.Top + Math.Max(0, (area.Height - window.Height) / 2);
+        window.ShowActivated = false;
+        window.ShowInTaskbar = false;
+        var cloaked = Cloak(window, true);
+        if (!cloaked) window.Opacity = 0;
+        window.Show();
+        window.UpdateLayout();
+        window.Hide();
+        if (cloaked) Cloak(window, false); else window.Opacity = 1;
+        window.ShowActivated = showActivated;
+        window.ShowInTaskbar = inTaskbar;
+    }
+
+    /// <summary>Centraliza sobre a janela dona (ou na área útil, se ela estiver maximizada, minimizada ou fora da tela).</summary>
+    public static void CenterOn(Window window, Window owner)
+    {
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        var area = SystemParameters.WorkArea;
+        var ownerOk = owner.WindowState == WindowState.Normal && owner.Left > -10000 && owner.ActualWidth > 0;
+        var (cx, cy) = ownerOk
+            ? (owner.Left + owner.ActualWidth / 2, owner.Top + owner.ActualHeight / 2)
+            : (area.Left + area.Width / 2, area.Top + area.Height / 2);
+        window.Left = Math.Clamp(cx - window.Width / 2, area.Left, Math.Max(area.Left, area.Right - window.Width));
+        window.Top = Math.Clamp(cy - window.Height / 2, area.Top, Math.Max(area.Top, area.Bottom - window.Height));
+    }
+
+    /// <summary>
     /// Esconde a janela sem tirá-la da tela: ela existe, é desenhada e o navegador embutido inicia dentro dela, mas não
     /// aparece. É o que permite montar tudo durante a tela de abertura e mostrar a janela já pronta.
     /// </summary>
@@ -151,6 +188,86 @@ public static partial class WindowFit
 
     private static int ColorRef(byte r, byte g, byte b) => r | (g << 8) | (b << 16);
 
+
+    /// <summary>
+    /// Regra do programa: abrir uma janela nossa nunca pode esconder a janela principal. Ao aparecer ou ser ativada, a
+    /// janela põe a dona logo atrás de si (sem roubar o foco), e ao esconder ou fechar devolve o foco à dona. Isso cobre o
+    /// caso em que um menu suspenso fecha no mesmo instante em que a janela modal bloqueia a principal e o Windows passa
+    /// o foco para outro programa, que ficaria por cima da principal.
+    /// </summary>
+    public static void KeepOwnerVisible(Window window)
+    {
+        void Raise()
+        {
+            if (window.Owner is not { } owner || !owner.IsVisible) return;
+            var me = new WindowInteropHelper(window).Handle;
+            var dona = new WindowInteropHelper(owner).Handle;
+            if (me == IntPtr.Zero || dona == IntPtr.Zero) return;
+            if (owner.WindowState == WindowState.Minimized) owner.WindowState = WindowState.Normal;
+            // Dona logo abaixo da janela, sem ativar nem mover.
+            SetWindowPos(dona, me, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+        }
+        window.Activated += (_, _) => Raise();
+        window.ContentRendered += (_, _) => Raise();
+        window.IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true) window.Dispatcher.BeginInvoke(Raise, System.Windows.Threading.DispatcherPriority.Loaded);
+            else if (window.Owner is { IsVisible: true } owner) owner.Activate();
+        };
+        window.Closed += (_, _) => { if (window.Owner is { IsVisible: true } owner) owner.Activate(); };
+    }
+
+    /// <summary>
+    /// Traz a janela para a frente mesmo quando quem pediu foi outro programa (o Word ou o PowerPoint, no clique duplo
+    /// num desenho). O Windows recusa a troca de primeiro plano vinda de um processo que não recebeu o clique; ligando
+    /// por um instante a fila de entrada desta janela à da janela da frente, a troca é aceita.
+    /// </summary>
+    public static void BringToFront(Window window)
+    {
+        var me = new WindowInteropHelper(window).Handle;
+        if (me == IntPtr.Zero) { window.Activate(); return; }
+        var front = GetForegroundWindow();
+        var frontThread = front == IntPtr.Zero ? 0u : GetWindowThreadProcessId(front, IntPtr.Zero);
+        var myThread = GetCurrentThreadId();
+        var attached = frontThread != 0 && frontThread != myThread && AttachThreadInput(myThread, frontThread, true);
+        try
+        {
+            BringWindowToTop(me);
+            SetForegroundWindow(me);
+            window.Activate();
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(myThread, frontThread, false);
+        }
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr processId);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool on);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool BringWindowToTop(IntPtr hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(IntPtr hwnd);
+
+    private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     private static void Set(IntPtr hwnd, int attribute, int value)
     {
         try { DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int)); }

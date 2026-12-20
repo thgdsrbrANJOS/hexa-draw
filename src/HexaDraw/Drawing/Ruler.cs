@@ -5,7 +5,7 @@ using System.Windows.Media;
 namespace HexaDraw.Drawing;
 
 /// <summary>
-/// Régua em centímetros, como a do ChemDraw: números a cada centímetro e marcas a cada meio e a cada milímetro
+/// Régua em centímetros: números a cada centímetro e marcas a cada meio e a cada milímetro
 /// (quando o zoom permite). Acompanha a rolagem da página.
 /// </summary>
 public sealed class Ruler : FrameworkElement

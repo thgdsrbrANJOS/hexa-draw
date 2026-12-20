@@ -12,7 +12,7 @@ namespace HexaDraw.Views;
 public enum DialogKind { Info, Question, Warning, Error }
 
 /// <summary>
-/// Caixa de mensagem do Hexa Draw, no lugar da MessageBox do Windows antigo: cantos arredondados e moldura do Windows 11,
+/// Caixa de mensagem do HexaDraw, no lugar da MessageBox do Windows antigo: cantos arredondados e moldura do Windows 11,
 /// tema claro ou escuro, ícone Fluent e o botão principal em verde. Todas as perguntas e avisos do programa passam por aqui.
 /// </summary>
 public sealed class Dialog : Window
@@ -122,6 +122,7 @@ public sealed class Dialog : Window
             if (e.Key == Key.Escape) { _result = cancel; Close(); }
         };
         SourceInitialized += (_, _) => WindowFit.PaintFrame(this);
+        WindowFit.KeepOwnerVisible(this);
     }
 
     /// <summary>Mostra a mensagem e devolve o índice do botão escolhido (Esc ou fechar = <paramref name="cancel"/>).</summary>
@@ -196,7 +197,7 @@ public sealed class Dialog : Window
     /// </summary>
     public static void Warm()
     {
-        var d = new Dialog("Hexa Draw", "…", DialogKind.Question, ["OK", "Cancel"], 0, 1)
+        var d = new Dialog("HexaDraw", "…", DialogKind.Question, ["OK", "Cancel"], 0, 1)
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, ShowActivated = false,
         };

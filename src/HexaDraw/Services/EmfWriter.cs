@@ -7,7 +7,7 @@ using GdiImaging = System.Drawing.Imaging;
 namespace HexaDraw.Services;
 
 /// <summary>
-/// Converte um desenho do WPF em metarquivo do Windows (EMF), vetorial, como o ChemDraw manda para o Word: a
+/// Converte um desenho do WPF em metarquivo do Windows (EMF), vetorial, para o Word: a
 /// estrutura fica nítida em qualquer zoom e na impressão, em vez de virar uma foto. Percorre a árvore do desenho
 /// (geometrias com pincel e caneta, textos como contornos, grupos com transformação, recorte e opacidade) e
 /// redesenha tudo com o GDI+ dentro do metarquivo.
@@ -20,16 +20,23 @@ public static class EmfWriter
         using var screen = Gdi.Graphics.FromHwnd(IntPtr.Zero);
         var hdc = screen.GetHdc();
         GdiImaging.Metafile metafile;
+        double pxPerDipX, pxPerDipY;
         try
         {
-            var frame = new Gdi.RectangleF(0, 0, (float)(size.Width / 96.0), (float)(size.Height / 96.0));
-            metafile = new GdiImaging.Metafile(hdc, frame, GdiImaging.MetafileFrameUnit.Inch, GdiImaging.EmfType.EmfPlusDual, "Hexa Draw");
+            // A moldura vai em 0,01 mm, e o Word a converte para o dispositivo de referência pelo tamanho físico dele
+            // (HORZRES/HORZSIZE), não pelo DPI lógico que o GDI+ usa para "pontos". Desenhando em pixels do dispositivo
+            // com essa mesma conta, o desenho ocupa a moldura exatamente, em qualquer escala de tela.
+            pxPerDipX = GetDeviceCaps(hdc, HorzRes) / (double)GetDeviceCaps(hdc, HorzSize) * 25.4 / 96.0;
+            pxPerDipY = GetDeviceCaps(hdc, VertRes) / (double)GetDeviceCaps(hdc, VertSize) * 25.4 / 96.0;
+            var frame = new Gdi.RectangleF(0, 0, (float)(size.Width * 2540 / 96.0), (float)(size.Height * 2540 / 96.0));
+            metafile = new GdiImaging.Metafile(hdc, frame, GdiImaging.MetafileFrameUnit.GdiCompatible, GdiImaging.EmfType.EmfPlusDual, "HexaDraw");
         }
         finally { screen.ReleaseHdc(hdc); }
         using (var g = Gdi.Graphics.FromImage(metafile))
         {
-            g.PageUnit = Gdi.GraphicsUnit.Point;
-            g.ScaleTransform(0.75f, 0.75f);   // 1 DIP = 0,75 pt
+            g.PageUnit = Gdi.GraphicsUnit.Pixel;
+            g.ResetTransform();
+            g.ScaleTransform((float)pxPerDipX, (float)pxPerDipY);
             g.SmoothingMode = Gdi2D.SmoothingMode.AntiAlias;
             Walk(g, drawing, Matrix.Identity, 1.0);
         }
@@ -37,6 +44,9 @@ public static class EmfWriter
         metafile.Dispose();
         return handle;
     }
+
+    private const int HorzSize = 4, VertSize = 6, HorzRes = 8, VertRes = 10;
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern int GetDeviceCaps(IntPtr hdc, int index);
 
     private static void Walk(Gdi.Graphics g, System.Windows.Media.Drawing d, Matrix m, double opacity)
     {
@@ -61,14 +71,16 @@ public static class EmfWriter
                 }
             case GeometryDrawing gd when gd.Geometry is not null:
                 {
-                    using var path = ToPath(gd.Geometry, m);
                     if (ToColor(gd.Brush, opacity) is { } fill)
                     {
+                        using var path = ToPath(gd.Geometry, m, strokeOnly: false);
                         using var b = new Gdi.SolidBrush(fill);
                         g.FillPath(b, path);
                     }
                     if (gd.Pen is { } pen && ToColor(pen.Brush, opacity) is { } stroke && pen.Thickness > 0)
                     {
+                        // O traço usa também as figuras sem preenchimento (mangueiras, hastes de setas, curvas abertas).
+                        using var path = ToPath(gd.Geometry, m, strokeOnly: true);
                         using var p = ToPen(pen, stroke, m);
                         g.DrawPath(p, path);
                     }
@@ -89,10 +101,17 @@ public static class EmfWriter
         }
     }
 
-    private static Gdi2D.GraphicsPath ToPath(Geometry geometry, Matrix m)
+    /// <summary>
+    /// Contorno da geometria em pixels do metarquivo. O achatamento do WPF descarta as figuras sem preenchimento; para
+    /// o traço (<paramref name="strokeOnly"/>) elas são marcadas como preenchidas antes, para não sumirem. Para o
+    /// preenchimento ficam de fora, como no WPF.
+    /// </summary>
+    private static Gdi2D.GraphicsPath ToPath(Geometry geometry, Matrix m, bool strokeOnly = false)
     {
-        var copy = geometry.Clone();
-        copy.Transform = new MatrixTransform(geometry.Transform is { } t && !t.Value.IsIdentity ? t.Value * m : m);
+        var copy = PathGeometry.CreateFromGeometry(geometry);
+        if (strokeOnly) foreach (var f in copy.Figures) f.IsFilled = true;
+        else foreach (var f in copy.Figures.Where(f => !f.IsFilled).ToList()) copy.Figures.Remove(f);
+        copy.Transform = new MatrixTransform(copy.Transform is { } t && !t.Value.IsIdentity ? t.Value * m : m);
         var flat = copy.GetFlattenedPathGeometry(0.02, ToleranceType.Absolute);
         var path = new Gdi2D.GraphicsPath(flat.FillRule == FillRule.EvenOdd ? Gdi2D.FillMode.Alternate : Gdi2D.FillMode.Winding);
         foreach (var figure in flat.Figures)

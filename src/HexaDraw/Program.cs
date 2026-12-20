@@ -12,13 +12,13 @@ public static class Program
     public static void Main(string[] args)
     {
         VelopackApp.Build()
-            // Instalado ou atualizado: o Word passa a achar o Hexa Draw (clique duplo nos desenhos).
+            // Instalado ou atualizado: o Word passa a achar o HexaDraw (clique duplo nos desenhos).
             .OnAfterInstallFastCallback(_ => { try { Services.Ole.OleRegistration.Register(); } catch { } })
             .OnAfterUpdateFastCallback(_ => { try { Services.Ole.OleRegistration.Register(); } catch { } })
-            // Desinstalado: tira o registro e devolve ao ChemDraw os desenhos dele.
+            // Desinstalado: tira o registro e devolve os objetos CDX ao programa de origem.
             .OnBeforeUninstallFastCallback(_ =>
             {
-                try { if (Services.Ole.OleRegistration.ChemDrawCompatibility) Services.Ole.OleRegistration.SetChemDrawCompatibility(false); } catch { }
+                try { if (Services.Ole.OleRegistration.CdxCompatibility) Services.Ole.OleRegistration.SetCdxCompatibility(false); } catch { }
                 try { Services.Ole.OleRegistration.Unregister(); } catch { }
             })
             .Run();

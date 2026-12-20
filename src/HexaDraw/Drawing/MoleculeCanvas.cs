@@ -18,12 +18,17 @@ public enum Tool
 
 /// <summary>
 /// A página de desenho: mostra o documento e transforma cliques e arrastes em átomos, ligações, anéis e setas, com o
-/// comportamento das ferramentas do ChemDraw. Coordenadas do modelo em comprimentos de ligação.
+/// comportamento de costume das ferramentas de desenho químico. Coordenadas do modelo em comprimentos de ligação.
 /// </summary>
-public sealed class MoleculeCanvas : Canvas
+public sealed partial class MoleculeCanvas : Canvas
 {
-    public const double PageWidth = 48;    // em comprimentos de ligação
-    public const double PageHeight = 30;
+    /// <summary>Página padrão, em comprimentos de ligação (objetos do Word e documentos sem tamanho de página).</summary>
+    public const double DefaultPageWidth = 48;
+    public const double DefaultPageHeight = 30;
+
+    /// <summary>Página deste documento, em comprimentos de ligação (Propriedades do documento › Página).</summary>
+    public double PageWidth => _document.Style.PageWidthBonds;
+    public double PageHeight => _document.Style.PageHeightBonds;
 
     private DrawingDocument _document = new();
     private Molecule? _lastMolecule;
@@ -90,7 +95,7 @@ public sealed class MoleculeCanvas : Canvas
         {
             _tool = value;
             CloseLabelEditor(apply: true);
-            Cursor = value switch { Tool.Select or Tool.Lasso => Cursors.Arrow, Tool.Eraser => Cursors.Hand, Tool.Text => Cursors.IBeam, _ => Cursors.Cross };
+            Cursor = ToolCursor;
             InvalidateVisual();
         }
     }
@@ -118,7 +123,7 @@ public sealed class MoleculeCanvas : Canvas
         }
     }
 
-    /// <summary>Grade de fundo, como a do ChemDraw: linhas a cada 1 cm (ou 1/4 pol.) e uma cruz no centro da página.</summary>
+    /// <summary>Grade de fundo: linhas a cada 1 cm (ou 1/4 pol.) e uma cruz no centro da página.</summary>
     public bool ShowGrid
     {
         get => _showGrid;
@@ -223,6 +228,8 @@ public sealed class MoleculeCanvas : Canvas
         foreach (var a in _selectedAtoms) { a.X += d.X; a.Y += d.Y; }
         foreach (var r in _selectedArrows) { r.X1 += d.X; r.Y1 += d.Y; r.X2 += d.X; r.Y2 += d.Y; }
         foreach (var s in _selectedShapes) { s.X1 += d.X; s.Y1 += d.Y; s.X2 += d.X; s.Y2 += d.Y; }
+        // Garras, argolas e o que elas seguram vão junto com o suporte (ou com a garra ou argola arrastada).
+        foreach (var s in _carry) { s.X1 += d.X; s.Y1 += d.Y; s.X2 += d.X; s.Y2 += d.Y; }
     }
 
     /// <summary>Insere um desenho (colado ou vindo do PubChem) e deixa ele selecionado.</summary>
@@ -275,7 +282,14 @@ public sealed class MoleculeCanvas : Canvas
         Focus();
         CaptureMouse();
         PressAt(ToModel(e.GetPosition(this)));
+        if (_adjusting is not null) LockCursorVertical(e.GetPosition(this));
         e.Handled = true;
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        UnlockCursor();
     }
 
     /// <summary>O clique em si, em coordenadas do modelo (o autoteste usa direto, sem mouse).</summary>
@@ -292,6 +306,10 @@ public sealed class MoleculeCanvas : Canvas
         _downRing = _tool == Tool.Hapto ? Editing.RingNear(Molecule, _down) : null;
         _lasso.Clear();
         if (_tool == Tool.Lasso) _lasso.Add(_down);
+
+        // Alças da seta selecionada: entortar (meio) ou girar e esticar (pontas).
+        if (_tool == Tool.Select && BeginArrowHandle(p)) { _moving = false; return; }
+        if (_tool == Tool.Select && BeginAdjustHandle(p)) { _moving = false; return; }
 
         // Mangueira: arrastar uma ponta (com Selecionar ou com a ferramenta Mangueira) solta e leva só aquela ponta.
         _hoseEnd = null;
@@ -403,12 +421,15 @@ public sealed class MoleculeCanvas : Canvas
         if (!_pressed)
         {
             UpdateHover(p);
+            UpdateAdjustCursor(p);
             if (_tool == Tool.Apparatus) { _ghostAt = p; InvalidateVisual(); }
             if (_tool == Tool.Hose) { _snapAt = Hoses.NearestBarb(Molecule, p)?.P; InvalidateVisual(); }
             return;
         }
         _current = p;
         if (!_dragging && (_current - _down).Length > 0.15) _dragging = true;
+        if (_handleArrow is not null) { DragArrowHandle(p); InvalidateVisual(); return; }
+        if (_adjusting is not null) { DragAdjustHandle(p); InvalidateVisual(); return; }
         if (_hoseEnd is { } he)
         {
             if (!_dragging) return;
@@ -443,7 +464,8 @@ public sealed class MoleculeCanvas : Canvas
     {
         if (!_pressed) return;
         _pressed = false;
-        try { Apply(); }
+        UnlockCursor();
+        try { if (!EndArrowHandle() && !EndAdjustHandle()) Apply(); WarnBlockedHoses(); }
         finally
         {
             _moving = false;
@@ -451,6 +473,7 @@ public sealed class MoleculeCanvas : Canvas
             _guides.Clear();
             _snapAt = null;
             _startRotation.Clear();
+            _carry = [];
             UpdateHover(_current);
             InvalidateVisual();
         }
@@ -568,14 +591,7 @@ public sealed class MoleculeCanvas : Canvas
             case Tool.Shape:
                 {
                     _document.Checkpoint();
-                    var end = _dragging ? _current : _down + new Vector(4, 2.5);
-                    if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && ShapeKind != ShapeKind.Line)
-                    {
-                        // Shift: quadrado e círculo.
-                        var side = Math.Max(Math.Abs(end.X - _down.X), Math.Abs(end.Y - _down.Y));
-                        end = new Point(_down.X + Math.Sign(end.X - _down.X + 1e-9) * side, _down.Y + Math.Sign(end.Y - _down.Y + 1e-9) * side);
-                    }
-                    mol.Shapes.Add(new Shape { Kind = ShapeKind, X1 = _down.X, Y1 = _down.Y, X2 = end.X, Y2 = end.Y, Shadow = ShapeShadow, Filled = ShapeFilled });
+                    mol.Shapes.Add(NewShape(_dragging ? _current : _down + new Vector(4, 2.5)));
                     _document.RaiseChanged();
                     return;
                 }
@@ -608,7 +624,7 @@ public sealed class MoleculeCanvas : Canvas
                         var dir = Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - _down)));
                         side = Vector.CrossProduct(dir, nb.Position - _downAtom.Position) > 0 ? -1 : 1;
                     }
-                    var points = _dragging ? Editing.ChainPoints(first.Position, _current - first.Position, side)
+                    var points = _dragging ? Editing.ChainPoints(first.Position, _current - first.Position, side, _document.Style.ChainAngle)
                                            : [first.Position, first.Position + Editing.BestDirection(mol, first)];
                     Editing.AddChain(mol, first, points);
                     _document.RaiseChanged();
@@ -643,7 +659,7 @@ public sealed class MoleculeCanvas : Canvas
                     _document.Checkpoint();
                     var end = _dragging ? _down + Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - _down), 15)) * Math.Max(0.8, (_current - _down).Length)
                                         : _down + new Vector(2.5, 0);
-                    mol.Arrows.Add(new Arrow { X1 = _down.X, Y1 = _down.Y, X2 = end.X, Y2 = end.Y });
+                    mol.Arrows.Add(NewArrow(_down, end));
                     _document.RaiseChanged();
                     return;
                 }
@@ -677,7 +693,7 @@ public sealed class MoleculeCanvas : Canvas
             Tool.Dashed => BondStereo.Dashed, Tool.Bold => BondStereo.Bold, Tool.Dative => BondStereo.Dative, _ => BondStereo.None,
         };
 
-        // Clique numa ligação: muda a ligação, como no ChemDraw.
+        // Clique numa ligação: muda a ligação.
         if (!_dragging && _downBond is { } bond)
         {
             _document.Checkpoint();
@@ -704,7 +720,7 @@ public sealed class MoleculeCanvas : Canvas
         if (_dragging)
         {
             endAtom = Editing.AtomNear(mol, _current, 0.35, start);
-            endPoint = endAtom?.Position ?? start.Position + Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - start.Position)));
+            endPoint = endAtom?.Position ?? start.Position + Editing.BondDirection(mol, _downAtom is null ? null : start, _current - start.Position);
         }
         else endPoint = start.Position + Editing.BestDirection(mol, start);
         endAtom ??= Editing.AtomNear(mol, endPoint, Editing.MergeDistance, start) ?? mol.AddAtom(endPoint.X, endPoint.Y);
@@ -719,7 +735,7 @@ public sealed class MoleculeCanvas : Canvas
     // ------------------------------------------------------------------ teclado e rótulos
 
     /// <summary>
-    /// Atalhos sobre o átomo sob o mouse, como no ChemDraw: c, n, o, s, p, f, i, h trocam o elemento; b = Br; l = Cl;
+    /// Atalhos sobre o átomo sob o mouse: c, n, o, s, p, f, i, h trocam o elemento; b = Br; l = Cl;
     /// + e − mudam a carga; 1, 2, 3 sobre uma ligação mudam a ordem.
     /// </summary>
     protected override void OnKeyDown(KeyEventArgs e)
@@ -844,6 +860,8 @@ public sealed class MoleculeCanvas : Canvas
             dc.Pop();
         }
         dc.Pop();
+        DrawArrowHandles(dc, accentColor, ppd);
+        DrawAdjustHandle(dc, accentColor, ppd);
         if (_pressed && _dragging) DrawPreview(dc, accentColor, ppd);
         if (_snapAt is { } snapAt && (_pressed || _tool == Tool.Apparatus || _tool == Tool.Hose)) DrawSnapMark(dc, snapAt, accentColor);
     }
@@ -864,7 +882,7 @@ public sealed class MoleculeCanvas : Canvas
         i = 0;
         for (var y = 0.0; y <= ActualHeight; y += step, i++)
             dc.DrawLine(every > 1 && i % every == 0 ? major : minor, new Point(0, Math.Round(y) + 0.5), new Point(ActualWidth, Math.Round(y) + 0.5));
-        // Cruz no centro da página, como no ChemDraw.
+        // Cruz no centro da página.
         var c = new Point(Math.Round(ActualWidth / 2) + 0.5, Math.Round(ActualHeight / 2) + 0.5);
         var arm = step * 0.6;
         dc.DrawLine(major, new Point(c.X - arm, c.Y), new Point(c.X + arm, c.Y));
@@ -885,21 +903,21 @@ public sealed class MoleculeCanvas : Canvas
         }
         switch (_tool)
         {
-            case Tool.Select when !_moving:
+            case Tool.Select when !_moving && _adjusting is null && _handleArrow is null && _hoseEnd is null:
                 dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x18, accent.R, accent.G, accent.B)), pen, new Rect(S(_down), S(_current)));
                 break;
             case Tool.Single or Tool.Double or Tool.Triple or Tool.Wedge or Tool.Hash or Tool.Wavy or Tool.Dashed or Tool.Bold or Tool.Dative:
                 {
                     var start = _downAtom?.Position ?? _down;
                     var end = Editing.AtomNear(Molecule, _current, 0.35, _downAtom)?.Position
-                              ?? start + Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - start)));
+                              ?? start + Editing.BondDirection(Molecule, _downAtom, _current - start);
                     dc.DrawLine(pen, S(start), S(end));
                     break;
                 }
             case Tool.Chain:
                 {
                     var start = _downAtom?.Position ?? _down;
-                    var pts = Editing.ChainPoints(start, _current - start);
+                    var pts = Editing.ChainPoints(start, _current - start, 1, _document.Style.ChainAngle);
                     for (var i = 1; i < pts.Count; i++) dc.DrawLine(pen, S(pts[i - 1]), S(pts[i]));
                     var label = new FormattedText((pts.Count - 1).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
                         FlowDirection.LeftToRight, new Typeface("Segoe UI Variable Text"), 12, new SolidColorBrush(accent), ppd);
@@ -907,8 +925,19 @@ public sealed class MoleculeCanvas : Canvas
                     break;
                 }
             case Tool.Arrow:
-                dc.DrawLine(pen, S(_down), S(_current));
-                break;
+                {
+                    // Prévia com o tipo escolhido e o ângulo (0° para a direita, positivo para cima).
+                    var end = _down + Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - _down), 15)) * Math.Max(0.8, (_current - _down).Length);
+                    var ghost = NewArrow(_down, end);
+                    var pts = ArrowPath.Points(ghost).Select(S).ToList();
+                    var g = new StreamGeometry();
+                    using (var ctx = g.Open()) { ctx.BeginFigure(pts[0], false, false); ctx.PolyLineTo(pts.Skip(1).ToList(), true, true); }
+                    dc.DrawGeometry(null, pen, g);
+                    var shown = -ArrowPath.Direction(ghost);
+                    if (shown <= -180) shown += 360;
+                    DrawAngleLabel(dc, $"{shown.ToString("0", System.Globalization.CultureInfo.CurrentCulture)}°", S(_current), accent, ppd);
+                    break;
+                }
             case Tool.Lasso when !_moving && _lasso.Count > 1:
                 {
                     var g = new StreamGeometry();
@@ -930,19 +959,48 @@ public sealed class MoleculeCanvas : Canvas
                     break;
                 }
             case Tool.Shape:
-                if (ShapeKind == ShapeKind.Ellipse) dc.DrawEllipse(null, pen, new Point((S(_down).X + S(_current).X) / 2, (S(_down).Y + S(_current).Y) / 2), Math.Abs(S(_current).X - S(_down).X) / 2, Math.Abs(S(_current).Y - S(_down).Y) / 2);
-                else if (ShapeKind == ShapeKind.Line) dc.DrawLine(pen, S(_down), S(_current));
-                else dc.DrawRectangle(null, pen, new Rect(S(_down), S(_current)));
-                break;
+                {
+                    // A forma de verdade (tipo, sombra, preenchimento, Shift), meio transparente, e a medida em cm.
+                    var ghost = new Molecule();
+                    var shape = NewShape(_current);
+                    ghost.Shapes.Add(shape);
+                    dc.PushTransform(new ScaleTransform(_zoom, _zoom));
+                    dc.PushOpacity(0.75);
+                    MoleculeRenderer.Render(dc, ghost, _document.Style, new DrawOptions { ShowValenceErrors = false, PixelsPerDip = ppd, Palette = _palette });
+                    dc.Pop();
+                    dc.Pop();
+                    dc.DrawRectangle(null, new Pen(new SolidColorBrush(accent), 1) { DashStyle = DashStyles.Dash },
+                        new Rect(S(new Point(shape.X1, shape.Y1)), S(new Point(shape.X2, shape.Y2))));
+                    var cm = _document.Style.BondLength * DrawingStyle.CmPerDip;
+                    var w = Math.Abs(shape.X2 - shape.X1) * cm;
+                    var h = Math.Abs(shape.Y2 - shape.Y1) * cm;
+                    var size = ShapeKind == ShapeKind.Line
+                        ? string.Format(CultureInfo.CurrentCulture, "{0:0.0} cm", Math.Sqrt(w * w + h * h))
+                        : string.Format(CultureInfo.CurrentCulture, "{0:0.0} × {1:0.0} cm", w, h);
+                    DrawAngleLabel(dc, size, S(_current), accent, ppd);
+                    break;
+                }
             case Tool.Hapto when _downRing is not null:
                 dc.DrawLine(pen, S(new Point(_downRing.Average(a => a.X), _downRing.Average(a => a.Y))), S(_current));
                 break;
         }
     }
 
+    /// <summary>Forma nova do clique até <paramref name="end"/>; com Shift, quadrado ou círculo.</summary>
+    private Shape NewShape(Point end)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && ShapeKind != ShapeKind.Line)
+        {
+            var side = Math.Max(Math.Abs(end.X - _down.X), Math.Abs(end.Y - _down.Y));
+            end = new Point(_down.X + Math.Sign(end.X - _down.X + 1e-9) * side, _down.Y + Math.Sign(end.Y - _down.Y + 1e-9) * side);
+        }
+        return new Shape { Kind = ShapeKind, X1 = _down.X, Y1 = _down.Y, X2 = end.X, Y2 = end.Y, Shadow = ShapeShadow, Filled = ShapeFilled };
+    }
+
     // ------------------------------------------------------------------ vidraria: girar, espelhar, líquido, montagem
 
     internal void SelectShapeForTest(Shape s) { _selectedShapes.Add(s); }
+    internal void SelectShapesForTest(IEnumerable<Shape> shapes) { ClearSelection(); foreach (var s in shapes) _selectedShapes.Add(s); }
 
     /// <summary>Mangueira arrastada sem a peça: a ponta presa àquela peça se solta (e reencaixa onde for solta).</summary>
     private void DetachMovingHoses()
@@ -1008,7 +1066,7 @@ public sealed class MoleculeCanvas : Canvas
     {
         var cx = SelectionCenter().X;
         foreach (var a in _selectedAtoms) a.X = 2 * cx - a.X;
-        foreach (var r in _selectedArrows) { r.X1 = 2 * cx - r.X1; r.X2 = 2 * cx - r.X2; }
+        foreach (var r in _selectedArrows) { r.X1 = 2 * cx - r.X1; r.X2 = 2 * cx - r.X2; r.Bend = -r.Bend; }
         foreach (var s in _selectedShapes)
         {
             var c = Glassware.Center(s);
@@ -1076,6 +1134,7 @@ public sealed class MoleculeCanvas : Canvas
     private Point? _ghostAt;
     private Point? _snapAt;
     private readonly Dictionary<Shape, double> _startRotation = [];
+    private HashSet<Shape> _carry = [];
 
     private double SnapTolerance => Math.Max(0.6, 16 / Unit);
 
@@ -1102,7 +1161,7 @@ public sealed class MoleculeCanvas : Canvas
         var moving = _selectedShapes.Where(Glassware.IsApparatus).ToList();
         if (moving.Count == 0 || !SnapGlassware || (Keyboard.Modifiers & ModifierKeys.Alt) != 0) return new Vector();
         var allowRotate = moving.Count == 1 && _selectedAtoms.Count == 0 && _selectedArrows.Count == 0;
-        if (Glassware.FindSnap(moving, Molecule.Shapes.Where(s => !_selectedShapes.Contains(s)), SnapTolerance, allowRotate) is not { } snap)
+        if (Glassware.FindSnap(moving, Molecule.Shapes.Where(s => !_selectedShapes.Contains(s) && !_carry.Contains(s)), SnapTolerance, allowRotate) is not { } snap)
             return new Vector();
         if (snap.Rotated is not null) Glassware.SetRotation(snap.Rotated, snap.Rotated.Rotation + snap.Rotate);
         MoveSelection(snap.Move);
@@ -1132,6 +1191,7 @@ public sealed class MoleculeCanvas : Canvas
     private void BeginGuidedMove()
     {
         _applied = new Vector();
+        _carry = GlasswareAssembly.Carried(Molecule, _selectedShapes);
         _startRotation.Clear();
         foreach (var s in _selectedShapes.Where(Glassware.IsApparatus)) _startRotation[s] = s.Rotation;
         _guides.Clear();
@@ -1256,6 +1316,49 @@ public sealed class MoleculeCanvas : Canvas
     }
 
     /// <summary>Pinta (ou limpa, com null) o fundo dos anéis selecionados.</summary>
+
+    /// <summary>
+    /// Transparência do fundo dos anéis selecionados e do preenchimento das formas selecionadas: a cor passa a ter canal
+    /// alfa (#AARRGGBB). 0 = opaco, 0,9 = quase invisível. Formas sem cor própria recebem o branco da página.
+    /// </summary>
+    public int SetFillTransparency(double transparency)
+    {
+        var rings = SelectedRings();
+        var n = 0;
+        Edit(() =>
+        {
+            foreach (var f in Molecule.RingFills)
+                if (rings.Any(r => r.Count == f.Atoms.Count && f.Atoms.All(r.Contains))) { f.Color = WithAlpha(f.Color, transparency); n++; }
+            foreach (var s in _selectedShapes)
+            {
+                if (s.Kind is ShapeKind.Line or ShapeKind.Hose or ShapeKind.Apparatus) continue;
+                if (s.Fill is null && !s.Filled) continue;
+                s.Fill = WithAlpha(s.Fill ?? "#FFFFFF", transparency);
+                n++;
+            }
+            return n > 0;
+        });
+        return n;
+    }
+
+    /// <summary>Mesma cor com a transparência pedida (0 a 1).</summary>
+    public static string WithAlpha(string hex, double transparency)
+    {
+        try
+        {
+            var c = (Color)ColorConverter.ConvertFromString(hex);
+            var a = (byte)Math.Round(255 * (1 - Math.Clamp(transparency, 0, 0.95)));
+            return a == 255 ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : $"#{a:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+        }
+        catch { return hex; }
+    }
+
+    /// <summary>Transparência atual (0 a 1) de uma cor guardada.</summary>
+    public static double TransparencyOf(string? hex)
+    {
+        if (hex is null) return 0;
+        try { return 1 - ((Color)ColorConverter.ConvertFromString(hex)).A / 255.0; } catch { return 0; }
+    }
     public int FillRings(string? color)
     {
         var rings = SelectedRings();

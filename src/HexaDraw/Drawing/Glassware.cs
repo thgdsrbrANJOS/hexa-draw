@@ -12,8 +12,12 @@ public enum Tone { Glass, Frost, Body, Dark, Metal, Red, Heat, Water, Ice, White
 /// <summary>
 /// Tipo do ponto de conexão. Macho (cone esmerilhado) entra na fêmea (boca esmerilhada); o fundo de um frasco
 /// (<see cref="Base"/>) assenta no apoio (<see cref="Seat"/>) de uma placa, manta, banho, macaco ou tripé.
+/// Peças do suporte universal: a mufa (<see cref="Boss"/>) da garra e da argola corre pela haste; a argola
+/// (<see cref="Ring"/>) segura o cone de um funil (<see cref="Cone"/>); a garra (<see cref="Grip"/>) prende o pescoço
+/// (<see cref="Neck"/>) logo abaixo de uma boca esmerilhada virada para cima. O pescoço não é guardado na peça: é
+/// calculado a partir das bocas.
 /// </summary>
-public enum JointKind { Male, Female, Base, Seat, Barb }
+public enum JointKind { Male, Female, Base, Seat, Barb, Boss, Ring, Cone, Grip, Neck }
 
 /// <summary>Ponto de conexão no sistema da peça: posição e direção para fora (graus; 0 = direita, 90 = para baixo).</summary>
 public sealed record GlassJoint(Point P, double Dir, JointKind Kind);
@@ -39,7 +43,7 @@ public sealed class GlassPart
 }
 
 /// <summary>
-/// Biblioteca de vidraria e equipamentos de bancada que se encaixam, no espírito do "clipware", mas com pontos de
+/// Biblioteca de vidraria e equipamentos de bancada que se encaixam, com pontos de
 /// conexão: o cone esmerilhado de uma peça entra na boca da outra, o balão assenta na placa, na manta ou no banho, e
 /// o condensador gira sozinho para seguir o braço da cabeça de destilação. Todas as peças são desenhadas aqui (formas
 /// simples unidas), sem imagens de terceiros.
@@ -65,7 +69,21 @@ public static class Glassware
     {
         if (id is null) return null;
         _ = All;
-        return _parts!.GetValueOrDefault(id);
+        if (_parts!.TryGetValue(id, out var part)) return part;
+        // Peça ajustável com medidas no identificador ("lab-jack@2.4", "stand@8;2;1"): montada e guardada na primeira vez.
+        var at = id.IndexOf('@');
+        if (at <= 0) return null;
+        var args = id[(at + 1)..].Split(';').Select(t => double.TryParse(t, NumberStyles.Float, Inv, out var v) ? v : double.NaN).ToArray();
+        var built = id[..at] switch
+        {
+            "lab-jack" when args.Length >= 1 => Jack(id, args[0]),
+            "stand" when args.Length >= 3 => Stand(id, args[0], (int)args[1], (int)args[2]),
+            _ => null,
+        };
+        if (built is null) return null;
+        var done = built.Done();
+        _parts[id] = done;
+        return done;
     }
 
     // ------------------------------------------------------------------ primitivas
@@ -136,6 +154,11 @@ public static class Glassware
         public B Inner(Geometry g) { _inner = g; return this; }
         public B Joint(double x, double y, double dir, JointKind k) { _joints.Add(new GlassJoint(new Point(x, y), dir, k)); return this; }
 
+        private double? _seatX;
+
+        /// <summary>Funil que assenta na argola: o encaixe (cone) fica na altura em que o vidro tem a largura da argola.</summary>
+        public B Seatable(double cx) { _seatX = cx; return this; }
+
         /// <summary>Boca esmerilhada (fêmea) num tubo de (x1,y1) até a abertura em (x2,y2).</summary>
         public B Female(double x1, double y1, double x2, double y2, double w = J)
         {
@@ -191,6 +214,7 @@ public static class Glassware
         {
             Geometry? glass = _glass.Count > 0 ? Union(_glass) : null;
             glass?.Freeze();
+            if (_seatX is { } sx && glass is not null && SeatHeight(glass, sx) is { } sy) _joints.Add(new GlassJoint(new Point(sx, sy), 90, JointKind.Cone));
             var everything = new List<Geometry>();
             if (glass is not null) everything.Add(glass);
             everything.AddRange(_frost);
@@ -211,6 +235,24 @@ public static class Glassware
         }
     }
 
+
+    /// <summary>Largura de apoio da argola do suporte (entre o aro de dentro, 1,40, e o de fora, 1,56).</summary>
+    public const double RingSeat = 1.48;
+
+    /// <summary>A altura mais baixa em que o vidro, medido na vertical <paramref name="cx"/>, tem a largura da argola.</summary>
+    private static double? SeatHeight(Geometry glass, double cx)
+    {
+        var b = glass.Bounds;
+        double Half(double y, int side)
+        {
+            var d = 0.0;
+            while (d < 3 && glass.FillContains(new Point(cx + side * (d + 0.005), y))) d += 0.005;
+            return d;
+        }
+        for (var y = b.Bottom - 0.02; y > b.Top; y -= 0.01)
+            if (glass.FillContains(new Point(cx, y)) && Half(y, -1) + Half(y, 1) >= RingSeat) return Math.Round(y, 3);
+        return null;
+    }
     // ------------------------------------------------------------------ biblioteca
 
     private static List<GlassPart> Build()
@@ -397,23 +439,48 @@ public static class Glassware
 
         // ---------- 2: funis e filtração
         {
-            var b = new B("addition-funnel", "Funil de adição (equalizador)", "Pressure-equalizing addition funnel", 2);
-            var body = RR(0.45, 0.6, 1.1, 2.5, 0.4);
-            b.G(body, Tube(1.0, 2.9, 1.0, 3.95, 0.2)).Female(1.0, 0.7, 1.0, 0).Stopcock(1.0, 3.45).Male(1.0, 3.95, 1.0, 4.55)
-             .Line("M1.0,0.45 L1.8,0.45 L1.8,3.85 L1.2,3.85").Graduations(0.6, 1.2, 2.6, 0.28, 0.26, 0.14).Inner(body);
+            // Funil de adição com equalizador de pressão: reservatório cilíndrico graduado, fundo cônico, torneira de PTFE
+            // e o tubo lateral de vidro que liga o alto do funil ao bico (abaixo da torneira), para o líquido gotejar
+            // sem formar vácuo dentro do funil.
+            var b = new B("addition-funnel", "Funil de adição (equalizador de pressão)", "Pressure-equalizing addition funnel", 2);
+            var body = Union([RR(0.42, 0.78, 1.16, 2.3, 0.18), Po(0.42, 2.95, 1.58, 2.95, 1.1, 3.42, 0.9, 3.42)]);
+            b.G(body, Tube(1.0, 0.55, 1.0, 0.9, J), Tube(1.0, 3.35, 1.0, 4.3, 0.2),
+                    Tube(1.0, 0.62, 1.95, 0.62, 0.16), Tube(1.95, 0.55, 1.95, 4.18, 0.16), Tube(1.0, 4.1, 2.02, 4.1, 0.16))
+             .Female(1.0, 0.6, 1.0, 0)
+             .Body(RR(0.78, 3.6, 0.44, 0.34, 0.05), Tone.White).Body(RR(1.22, 3.71, 0.46, 0.12, 0.04), Tone.Red)
+             .Male(1.0, 4.3, 1.0, 4.9).Graduations(0.55, 1.15, 2.75, 0.2, 0.26, 0.14).Inner(body);
+            b.Liquid = null;
+            Add(b);
+        }
+        {
+            // Funil de adição de sólidos de rosca: o sólido fica no reservatório; girar o manípulo de PTFE faz a rosca
+            // em espiral (dentro do tubo horizontal) empurrar o sólido aos poucos até o tubo de descida, que cai na boca
+            // esmerilhada do balão. O tubo fino à esquerda equaliza a pressão entre o balão e o reservatório.
+            var b = new B("solid-funnel", "Funil de adição de sólidos (rosca de PTFE)", "Solid addition funnel (PTFE screw)", 2);
+            var reservoir = Union([RR(1.35, 0.62, 1.3, 2.05, 0.22), Po(1.35, 2.5, 2.65, 2.5, 2.25, 3.0, 1.75, 3.0)]);
+            b.G(reservoir, Tube(2.0, 0.4, 2.0, 0.8, J), Tube(0.55, 3.22, 3.02, 3.22, 0.46), Tube(1.95, 2.95, 1.95, 3.1, 0.5),
+                    Tube(0.68, 3.0, 0.68, 4.15, 0.46), Tube(0.68, 3.0, 0.68, 0.5, 0.16), Tube(0.68, 0.58, 2.0, 0.58, 0.16))
+             .Female(2.0, 0.6, 2.0, 0)
+             // Rosca de PTFE em espiral dentro do tubo, o eixo e o manípulo branco com ranhuras.
+             .Body(Rc(0.92, 3.05, 2.05, 0.34), Tone.White)
+             .Body(Rc(2.97, 3.12, 0.34, 0.2), Tone.White).Body(RR(3.28, 2.9, 0.44, 0.64, 0.1), Tone.White)
+             .Line("M1.0,3.05 L1.16,3.39 M1.24,3.05 L1.4,3.39 M1.48,3.05 L1.64,3.39 M1.72,3.05 L1.88,3.39 M1.96,3.05 L2.12,3.39 M2.2,3.05 L2.36,3.39 M2.44,3.05 L2.6,3.39 M2.68,3.05 L2.84,3.39")
+             .Line("M3.39,2.96 L3.39,3.48 M3.5,2.96 L3.5,3.48 M3.61,2.96 L3.61,3.48")
+             .Male(0.68, 4.15, 0.68, 4.75).Inner(reservoir);
+            b.Liquid = "#E9E2CF"; b.Level = 0.6;
             Add(b);
         }
         {
             var b = new B("sep-funnel", "Funil de separação", "Separatory funnel", 2);
             var body = P("M0.72,0.7 L1.28,0.7 C2.0,1.2 1.9,2.3 1.1,3.4 L0.9,3.4 C0.1,2.3 0.0,1.2 0.72,0.7 Z");
-            b.G(body, Tube(1.0, 3.35, 1.0, 4.7, 0.18)).Female(1.0, 0.8, 1.0, 0).Stopcock(1.0, 3.8).Inner(body);
+            b.G(body, Tube(1.0, 3.35, 1.0, 4.7, 0.18)).Female(1.0, 0.8, 1.0, 0).Stopcock(1.0, 3.8).Inner(body).Seatable(1.0);
             b.Level = 0.6;
             Add(b);
         }
         {
             var b = new B("funnel", "Funil simples", "Glass funnel", 2);
             b.G(Po(0, 0, 2.0, 0, 1.12, 1.45, 0.88, 1.45), Taper(1.0, 1.4, 1.0, 3.1, 0.22, 0.16)).Line("M0.25,0.1 L1.0,1.25 L1.75,0.1")
-             .Joint(1.0, 2.1, 90, JointKind.Male);
+             .Joint(1.0, 2.1, 90, JointKind.Male).Seatable(1.0);
             Add(b);
         }
         {
@@ -646,18 +713,29 @@ public static class Glassware
             b.Liquid = "#BFE3F5"; b.Level = 0.72;
             Add(b);
         }
+        Add(Jack("lab-jack", JackDefault));
+        // Suporte universal só com a base e a haste: garras e argolas são peças soltas que correm pela haste.
+        Add(Stand(StandId(StandDefault, 0, 0), StandDefault, 0, 0));
         {
-            var b = new B("lab-jack", "Macaco (elevador de laboratório)", "Lab jack", 5);
-            b.Body(Rc(0, 0, 2.6, 0.16), Tone.Metal).Body(Rc(0, 1.6, 2.6, 0.16), Tone.Metal).Line("M0.35,0.16 L2.25,1.6 M2.25,0.16 L0.35,1.6")
-             .Body(Rc(0.25, 0.84, 2.25, 0.08), Tone.Metal).Body(Ci(2.6, 0.88, 0.14), Tone.Dark)
-             .Joint(1.3, 0, 270, JointKind.Seat).Joint(1.3, 1.76, 90, JointKind.Base);
+            // Garra: mufa na haste (com o parafuso de aperto), braço e duas mandíbulas com cortiça que prendem o pescoço
+            // da vidraria (o vão é o de uma junta padrão).
+            var b = new B("clamp", "Garra (prende na haste do suporte)", "Clamp (fits the stand rod)", 5);
+            b.Body(RR(0, 0, 0.42, 0.5, 0.06), Tone.Dark).Body(Rc(-0.2, 0.19, 0.2, 0.12), Tone.Metal).Body(RR(-0.36, 0.14, 0.16, 0.22, 0.04), Tone.Dark)
+             .Body(Rc(0.42, 0.19, 1.28, 0.12), Tone.Metal)
+             .Line("M1.66,0.62 Q2.06,0.92 2.46,0.62")
+             .Body(RR(1.63, -0.12, 0.14, 0.74, 0.05), Tone.Rubber).Body(RR(2.35, -0.12, 0.14, 0.74, 0.05), Tone.Rubber)
+             .Body(Rc(2.49, 0.2, 0.18, 0.1), Tone.Metal).Body(RR(2.67, 0.12, 0.12, 0.26, 0.03), Tone.Dark)
+             .Joint(0.21, 0.25, 180, JointKind.Boss).Joint(2.06, 0.25, 0, JointKind.Grip);
             Add(b);
         }
         {
-            var b = new B("stand", "Suporte universal com garra", "Ring stand with clamp", 5);
-            b.Body(RR(0, 5.6, 2.8, 0.3, 0.06), Tone.Dark).Body(Rc(0.4, 0, 0.14, 5.6), Tone.Metal).Body(RR(0.3, 1.6, 0.36, 0.32, 0.04), Tone.Dark)
-             .Body(Rc(0.66, 1.69, 1.4, 0.14), Tone.Metal).Body(RR(1.95, 1.5, 0.22, 0.52, 0.06), Tone.Rubber).Body(RR(2.4, 1.5, 0.22, 0.52, 0.06), Tone.Rubber)
-             .Line("M2.17,1.76 L2.4,1.76");
+            // Argola (anel de ferro): mufa na haste, braço e o aro visto um pouco de cima. O aro tem a largura em que os
+            // funis assentam (RingSeat); o funil encaixa pelo cone.
+            var b = new B("iron-ring", "Argola (anel de ferro para funil)", "Iron ring (funnel support)", 5);
+            var band = Geometry.Combine(El(2.06, 0.25, 0.78, 0.17), El(2.06, 0.25, 0.70, 0.12), GeometryCombineMode.Exclude, null);
+            b.Body(RR(0, 0, 0.42, 0.5, 0.06), Tone.Dark).Body(Rc(-0.2, 0.19, 0.2, 0.12), Tone.Metal).Body(RR(-0.36, 0.14, 0.16, 0.22, 0.04), Tone.Dark)
+             .Body(Rc(0.42, 0.2, 0.88, 0.1), Tone.Metal).Body(band, Tone.Metal)
+             .Joint(0.21, 0.25, 180, JointKind.Boss).Joint(2.06, 0.25, 270, JointKind.Ring);
             Add(b);
         }
         {
@@ -859,17 +937,285 @@ public static class Glassware
              .Body(Po(0.25, 6.0, 1.15, 6.0, 0.95, 6.35, 0.45, 6.35), Tone.White).Male(0.7, 3.0, 0.7, 3.6);
             Add(b);
         }
-        {
-            var b = new B("iron-ring", "Anel de ferro (suporte de funil)", "Iron ring (funnel support)", 5);
-            b.Body(Rc(0, 0.25, 1.4, 0.12), Tone.Metal).Body(RR(-0.1, 0.12, 0.3, 0.38, 0.05), Tone.Dark).Line(El(2.05, 0.31, 0.65, 0.14))
-             .Line(El(2.05, 0.31, 0.55, 0.1));
-            Add(b);
-        }
 
-        _parts = parts.ToDictionary(p => p.Id, StringComparer.Ordinal);
+
+        // Peças de versões antigas: abrem nos desenhos já salvos, mas não aparecem mais na biblioteca.
+        var legacy = new List<GlassPart> { Stand("stand", StandDefault, 1, 0).Done() };
+        {
+            var b = new B("solid-tube", "Tubo de adição de sólidos (curvo)", "Solid addition tube (bent)", 2);
+            var bulb = Ci(1.35, 0.95, 0.75);
+            b.G(bulb, Tube(0.95, 1.55, 0.6, 2.35, 0.42), Tube(0.6, 2.2, 0.6, 2.75, 0.42)).Male(0.6, 2.75, 0.6, 3.35).Inner(bulb);
+            b.Liquid = "#E9E2CF"; b.Level = 0.5;
+            legacy.Add(b.Done());
+        }
+        _parts = parts.Concat(legacy).ToDictionary(p => p.Id, StringComparer.Ordinal);
         return parts;
     }
 
+
+    // ------------------------------------------------------------------ peças ajustáveis
+
+    public const double JackDefault = 1.76, JackMin = 0.95, JackMax = 3.4;
+    public const double StandDefault = 5.6, StandMin = 3.5, StandMax = 12;
+    public const int StandMaxItems = 6;
+    private const double JackArm = 2.0;     // comprimento de cada braço da tesoura (não muda: o macaco só sobe e desce)
+    private const double StandStep = 1.45;  // distância entre garras e anéis na haste
+
+    /// <summary>
+    /// Macaco de laboratório com altura <paramref name="h"/>: duas tesouras empilhadas de braços fixos. Ao subir, os
+    /// braços ficam mais em pé e as pontas se aproximam, como no aparelho de verdade; as placas e o fuso não mudam de
+    /// largura.
+    /// </summary>
+    private static B Jack(string id, double h)
+    {
+        if (!double.IsFinite(h)) h = JackDefault;
+        h = Math.Clamp(h, JackMin, JackMax);
+        var b = new B(id, "Macaco de laboratório", "Lab jack", 5);
+        const double plate = 0.16, width = 2.6, cx = 1.3;
+        var level = (h - 2 * plate) / 2;
+        var span = Math.Sqrt(Math.Max(0.05, JackArm * JackArm - level * level));
+        b.Body(Rc(0, 0, width, plate), Tone.Metal).Body(Rc(0, h - plate, width, plate), Tone.Metal);
+        var lines = new System.Text.StringBuilder();
+        for (var i = 0; i < 2; i++)
+        {
+            var top = plate + i * level;
+            var bottom = top + level;
+            lines.Append(string.Format(Inv, "M{0:0.###},{1:0.###} L{2:0.###},{3:0.###} M{2:0.###},{1:0.###} L{0:0.###},{3:0.###} ", cx - span / 2, top, cx + span / 2, bottom));
+        }
+        b.Line(lines.ToString());
+        // Pinos das articulações: nas pontas e no cruzamento de cada tesoura.
+        for (var i = 0; i < 3; i++)
+        {
+            var y = plate + i * level;
+            b.Body(Ci(cx - span / 2, y, 0.06), Tone.Dark).Body(Ci(cx + span / 2, y, 0.06), Tone.Dark);
+        }
+        for (var i = 0; i < 2; i++) b.Body(Ci(cx, plate + (i + 0.5) * level, 0.05), Tone.Dark);
+        // Fuso no meio da altura, do pino esquerdo até a manivela na borda direita (fixa).
+        var mid = plate + level;
+        b.Body(Rc(cx - span / 2, mid - 0.04, width - (cx - span / 2), 0.08), Tone.Metal).Body(Ci(width, mid, 0.14), Tone.Dark);
+        b.Joint(cx, 0, 270, JointKind.Seat).Joint(cx, h, 90, JointKind.Base);
+        return b;
+    }
+
+    /// <summary>
+    /// Suporte universal com haste de altura <paramref name="rod"/>, <paramref name="clamps"/> garras e
+    /// <paramref name="rings"/> anéis de ferro, espaçados na haste de cima para baixo.
+    /// </summary>
+    private static B Stand(string id, double rod, int clamps, int rings)
+    {
+        if (!double.IsFinite(rod)) rod = StandDefault;
+        rod = Math.Clamp(rod, StandMin, StandMax);
+        var room = StandRoom(rod);
+        clamps = Math.Clamp(clamps, 0, room);
+        rings = Math.Clamp(rings, 0, room - clamps);
+        var name = clamps + rings == 0 ? ("Suporte universal", "Ring stand") : rings == 0 ? ("Suporte universal com garra", "Ring stand with clamp")
+            : clamps == 0 ? ("Suporte universal com anel", "Ring stand with ring") : ("Suporte universal com garra e anel", "Ring stand with clamp and ring");
+        var b = new B(id, name.Item1, name.Item2, 5);
+        b.Body(RR(0, rod, 2.8, 0.3, 0.06), Tone.Dark).Body(Rc(0.4, 0, 0.14, rod), Tone.Metal);
+        for (var i = 0; i < clamps + rings; i++)
+        {
+            var y = 1.6 + i * StandStep;
+            if (i < clamps)
+            {
+                // Garra: mufa na haste, braço e as duas mandíbulas com borracha.
+                b.Body(RR(0.3, y, 0.36, 0.32, 0.04), Tone.Dark).Body(Rc(0.66, y + 0.09, 1.4, 0.14), Tone.Metal)
+                 .Body(RR(1.95, y - 0.1, 0.22, 0.52, 0.06), Tone.Rubber).Body(RR(2.4, y - 0.1, 0.22, 0.52, 0.06), Tone.Rubber)
+                 .Line(string.Format(Inv, "M2.17,{0:0.###} L2.4,{0:0.###}", y + 0.16));
+            }
+            else
+            {
+                // Anel de ferro: mufa, braço e o aro visto um pouco de cima.
+                b.Body(RR(0.3, y, 0.36, 0.32, 0.04), Tone.Dark).Body(Rc(0.66, y + 0.1, 0.9, 0.12), Tone.Metal)
+                 .Line(El(2.2, y + 0.16, 0.65, 0.14)).Line(El(2.2, y + 0.16, 0.55, 0.1));
+            }
+        }
+        return b;
+    }
+
+    /// <summary>Quantas garras e anéis cabem numa haste dessa altura.</summary>
+    public static int StandRoom(double rod) => Math.Clamp((int)Math.Floor((rod - 2.4) / StandStep) + 1, 1, StandMaxItems);
+
+    public static string BaseId(string? id) => id is null ? "" : id.IndexOf('@') is var at and > 0 ? id[..at] : id;
+
+    /// <summary>Peça que tem altura (e, no suporte, garras e anéis) ajustável.</summary>
+    public static bool IsAdjustable(Shape s) => s.Kind == ShapeKind.Apparatus && BaseId(s.Part) is "lab-jack" or "stand";
+
+    private static double[] Args(string? id)
+    {
+        if (id is null || id.IndexOf('@') is not (var at and > 0)) return [];
+        return id[(at + 1)..].Split(';').Select(t => double.TryParse(t, NumberStyles.Float, Inv, out var v) ? v : double.NaN).ToArray();
+    }
+
+    public static double JackHeight(Shape s) => Args(s.Part) is [var h, ..] && double.IsFinite(h) ? Math.Clamp(h, JackMin, JackMax) : JackDefault;
+
+    public static (double Rod, int Clamps, int Rings) StandParams(Shape s)
+    {
+        var a = Args(s.Part);
+        if (a.Length >= 3 && a.All(double.IsFinite)) return (Math.Clamp(a[0], StandMin, StandMax), (int)a[1], (int)a[2]);
+        return (StandDefault, 1, 0);
+    }
+
+    public static string JackId(double h) => string.Format(Inv, "lab-jack@{0:0.##}", Math.Clamp(h, JackMin, JackMax));
+
+    public static string StandId(double rod, int clamps, int rings)
+    {
+        rod = Math.Clamp(rod, StandMin, StandMax);
+        var room = StandRoom(rod);
+        clamps = Math.Clamp(clamps, 0, room);
+        rings = Math.Clamp(rings, 0, room - clamps);
+        return string.Format(Inv, "stand@{0:0.##};{1};{2}", rod, clamps, rings);
+    }
+
+    /// <summary>
+    /// Troca as medidas de uma peça ajustável mantendo a base parada no lugar (o pé do suporte e a base do macaco não
+    /// saem da bancada). Devolve quanto o apoio de cima andou, para levar junto o que está em cima do macaco.
+    /// </summary>
+    public static Vector SetPart(Shape s, string newId)
+    {
+        if (Get(s.Part) is not { } before || Get(newId) is not { } after) return default;
+        var bottomBefore = LocalToModel(s, before).Transform(new Point(before.Bounds.X + before.Bounds.Width / 2, before.Bounds.Bottom));
+        var seatBefore = WorldJoints(s).FirstOrDefault(j => j.Kind == JointKind.Seat)?.P;
+        var c = Center(s);
+        s.Part = newId;
+        Place(s, c);
+        var bottomAfter = LocalToModel(s, after).Transform(new Point(after.Bounds.X + after.Bounds.Width / 2, after.Bounds.Bottom));
+        Place(s, c + (bottomBefore - bottomAfter));
+        var seatAfter = WorldJoints(s).FirstOrDefault(j => j.Kind == JointKind.Seat)?.P;
+        return seatBefore is { } a && seatAfter is { } b2 ? b2 - a : default;
+    }
+
+    /// <summary>Alça de altura: no meio da placa de cima do macaco ou no topo da haste do suporte (na página).</summary>
+    public static Point AdjustHandle(Shape s)
+    {
+        if (Get(s.Part) is not { } p) return Center(s);
+        var local = BaseId(s.Part) == "stand" ? new Point(0.47, 0) : new Point(1.3, 0);
+        return LocalToModel(s, p).Transform(local);
+    }
+
+    /// <summary>Altura nova (no sistema da peça) para a alça levada até <paramref name="world"/>.</summary>
+    public static string AdjustFromHandle(Shape s, Point world)
+    {
+        if (Get(s.Part) is not { } p) return s.Part ?? "";
+        var m = LocalToModel(s, p);
+        if (!m.HasInverse) return s.Part ?? "";
+        m.Invert();
+        var local = m.Transform(world);
+        if (BaseId(s.Part) == "stand")
+        {
+            var (rod, c, r) = StandParams(s);
+            return StandId(rod - local.Y, c, r);
+        }
+        return JackId(JackHeight(s) - local.Y);
+    }
+
+    // ------------------------------------------------------------------ suporte universal: haste, garras e argolas
+
+    public static bool IsStand(Shape s) => s.Kind == ShapeKind.Apparatus && BaseId(s.Part) == "stand";
+
+    /// <summary>Trecho da haste do suporte por onde a mufa de uma garra ou argola pode correr (na página).</summary>
+    public static (Point A, Point B)? RodSegment(Shape stand)
+    {
+        if (!IsStand(stand) || Get(stand.Part) is not { } p) return null;
+        var (rod, _, _) = StandParams(stand);
+        var m = LocalToModel(stand, p);
+        return (m.Transform(new Point(0.47, 0.3)), m.Transform(new Point(0.47, Math.Max(0.4, rod - 0.45))));
+    }
+
+    private static (Point Q, double Dist) Project(Point p, Point a, Point b)
+    {
+        var ab = b - a;
+        var t = ab.LengthSquared < 1e-12 ? 0 : Math.Clamp(Vector.Multiply(p - a, ab) / ab.LengthSquared, 0, 1);
+        var q = a + ab * t;
+        return (q, (p - q).Length);
+    }
+
+    /// <summary>A mufa desta peça está presa na haste de <paramref name="stand"/>?</summary>
+    public static bool OnRod(Shape piece, Shape stand) =>
+        RodSegment(stand) is { } seg && WorldJoints(piece).Any(j => j.Kind == JointKind.Boss && Project(j.P, seg.A, seg.B).Dist < 0.08);
+
+    /// <summary>
+    /// Pontos de encaixe no sistema da página: as juntas da peça mais os pescoços, logo abaixo de cada boca
+    /// esmerilhada virada para cima, onde uma garra pode prender.
+    /// </summary>
+    public static IEnumerable<GlassJoint> SnapPoints(Shape s)
+    {
+        foreach (var j in WorldJoints(s))
+        {
+            yield return j;
+            if (j.Kind == JointKind.Female && Math.Abs(Norm(j.Dir + 90)) < 20)
+                yield return new GlassJoint(j.P + new Vector(0, 0.34 * s.Scale), 90, JointKind.Neck);
+        }
+    }
+
+    /// <summary>
+    /// Converte suportes de versões antigas, que traziam garras e anéis presos à haste, em suporte simples com garras e
+    /// argolas soltas no mesmo lugar. Assim dá para tirar, pôr e mudar a altura de cada uma.
+    /// </summary>
+    public static void SplitStands(Molecule mol)
+    {
+        for (var i = 0; i < mol.Shapes.Count; i++)
+        {
+            var s = mol.Shapes[i];
+            if (!IsStand(s) || Get(s.Part) is not { } p) continue;
+            var (rod, clamps, rings) = StandParams(s);
+            if (clamps + rings == 0) continue;
+            var m = LocalToModel(s, p);
+            var made = new List<Shape>();
+            for (var k = 0; k < clamps + rings; k++)
+            {
+                var y = 1.6 + k * StandStep + 0.16;
+                var piece = Attach(s, k < clamps ? "clamp" : "iron-ring", m.Transform(new Point(0.47, y)));
+                if (piece is not null) made.Add(piece);
+            }
+            var c = Center(s);
+            var bottom = m.Transform(new Point(p.Bounds.X + p.Bounds.Width / 2, p.Bounds.Bottom));
+            s.Part = StandId(rod, 0, 0);
+            Place(s, c);
+            if (Get(s.Part) is { } bare)
+            {
+                var after = LocalToModel(s, bare).Transform(new Point(bare.Bounds.X + bare.Bounds.Width / 2, bare.Bounds.Bottom));
+                Place(s, c + (bottom - after));
+            }
+            mol.Shapes.InsertRange(i + 1, made);
+            i += made.Count;
+        }
+    }
+
+    /// <summary>Nova garra ou argola com a mufa em <paramref name="at"/>, na mesma escala, giro e lado do suporte.</summary>
+    public static Shape? Attach(Shape stand, string id, Point at)
+    {
+        if (Get(id) is null) return null;
+        var piece = Create(id, at, stand.Scale);
+        piece.FlipX = stand.FlipX;
+        piece.Rotation = stand.Rotation;
+        Place(piece, at);
+        if (WorldJoints(piece).FirstOrDefault(j => j.Kind == JointKind.Boss) is { } boss) Place(piece, Center(piece) + (at - boss.P));
+        return piece;
+    }
+
+    /// <summary>Alturas (no sistema do suporte) das mufas presas na haste, de cima para baixo.</summary>
+    public static List<(Shape Piece, double Y)> RodPieces(Molecule mol, Shape stand)
+    {
+        var list = new List<(Shape, double)>();
+        if (Get(stand.Part) is not { } p) return list;
+        var m = LocalToModel(stand, p);
+        if (!m.HasInverse) return list;
+        m.Invert();
+        foreach (var o in mol.Shapes)
+            if (o != stand && IsApparatus(o) && OnRod(o, stand) && WorldJoints(o).FirstOrDefault(j => j.Kind == JointKind.Boss) is { } boss)
+                list.Add((o, m.Transform(boss.P).Y));
+        return [.. list.OrderBy(t => t.Item2)];
+    }
+
+    /// <summary>Altura livre na haste para mais uma peça (no sistema do suporte), ou nada se não couber.</summary>
+    public static double? FreeRodHeight(Molecule mol, Shape stand)
+    {
+        var (rod, _, _) = StandParams(stand);
+        var taken = RodPieces(mol, stand).Select(t => t.Y).ToList();
+        for (var y = 1.0; y <= rod - 0.6; y += 0.25)
+            if (taken.All(t => Math.Abs(t - y) >= StandStep * 0.9)) return y;
+        return null;
+    }
     // ------------------------------------------------------------------ posição, juntas e encaixe
 
     public static bool IsApparatus(Shape s) => s.Kind == ShapeKind.Apparatus && Get(s.Part) is not null;
@@ -945,7 +1291,9 @@ public static class Glassware
 
     public static bool Compatible(JointKind a, JointKind b) =>
         (a == JointKind.Male && b == JointKind.Female) || (a == JointKind.Female && b == JointKind.Male)
-        || (a == JointKind.Base && b == JointKind.Seat) || (a == JointKind.Seat && b == JointKind.Base);
+        || (a == JointKind.Base && b == JointKind.Seat) || (a == JointKind.Seat && b == JointKind.Base)
+        || (a == JointKind.Ring && b == JointKind.Cone) || (a == JointKind.Cone && b == JointKind.Ring)
+        || (a == JointKind.Grip && b == JointKind.Neck) || (a == JointKind.Neck && b == JointKind.Grip);
 
     /// <summary>Resultado do encaixe: quanto girar a peça que se move (graus) e quanto deslocar, e onde fica a junta.</summary>
     public readonly record struct Snap(Shape? Rotated, double Rotate, Vector Move, Point At);
@@ -957,21 +1305,41 @@ public static class Glassware
     /// </summary>
     public static Snap? FindSnap(IReadOnlyCollection<Shape> moving, IEnumerable<Shape> fixedShapes, double tolerance, bool allowRotate)
     {
-        var targets = fixedShapes.Where(IsApparatus).SelectMany(WorldJoints).ToList();
-        if (targets.Count == 0) return null;
+        var fixedList = fixedShapes.Where(IsApparatus).ToList();
+        var targets = fixedList.SelectMany(SnapPoints).ToList();
+        var stands = fixedList.Where(IsStand).ToList();
+        if (targets.Count == 0 && stands.Count == 0) return null;
         Snap? best = null;
         var bestDist = tolerance;
         var single = moving.Count == 1 ? moving.First() : null;
         foreach (var s in moving.Where(IsApparatus))
-            foreach (var j in WorldJoints(s))
+            foreach (var j in SnapPoints(s))
+            {
+                // Mufa de garra ou argola: corre pela haste em qualquer altura (o suporte e a peça em pé, no mesmo giro).
+                if (j.Kind == JointKind.Boss)
+                    foreach (var stand in stands)
+                    {
+                        if (RodSegment(stand) is not { } seg || Math.Abs(Norm(s.Rotation - stand.Rotation)) > 3) continue;
+                        var (q, dist) = Project(j.P, seg.A, seg.B);
+                        if (dist >= bestDist) continue;
+                        bestDist = dist;
+                        best = new Snap(null, 0, q - j.P, q);
+                    }
                 foreach (var t in targets)
                 {
                     if (!Compatible(j.Kind, t.Kind)) continue;
                     var dist = (t.P - j.P).Length;
                     if (dist >= bestDist) continue;
+                    // Garra e pescoço: só desliza, sem girar a peça.
+                    if (j.Kind is JointKind.Grip or JointKind.Neck)
+                    {
+                        bestDist = dist;
+                        best = new Snap(null, 0, t.P - j.P, t.P);
+                        continue;
+                    }
                     var turn = Norm(t.Dir + 180 - j.Dir);
                     if (Math.Abs(turn) > 3 && !(allowRotate && single == s)) continue;
-                    if (j.Kind is JointKind.Base or JointKind.Seat && Math.Abs(turn) > 45) continue;
+                    if (j.Kind is JointKind.Base or JointKind.Seat or JointKind.Ring or JointKind.Cone && Math.Abs(turn) > 45) continue;
                     bestDist = dist;
                     if (Math.Abs(turn) <= 3)
                     {
@@ -985,6 +1353,7 @@ public static class Glassware
                     var moved = rot.Transform(j.P);
                     best = new Snap(s, turn, t.P - moved, t.P);
                 }
+            }
         return best;
     }
 
@@ -1105,29 +1474,97 @@ public static class Glassware
     }
 }
 
+/// <summary>Que ligações contam ao juntar as peças de uma montagem.</summary>
+[Flags]
+public enum GlassLinks
+{
+    /// <summary>Juntas esmerilhadas (macho na fêmea).</summary>
+    Glass = 1,
+    /// <summary>Fundo de frasco no apoio (placa, manta, banho, macaco).</summary>
+    Seat = 2,
+    /// <summary>Suporte universal: mufa na haste, funil na argola, pescoço na garra.</summary>
+    Support = 4,
+    All = Glass | Seat | Support,
+}
+
 public static class GlasswareAssembly
 {
-    /// <summary>Peças ligadas a <paramref name="start"/> por juntas encaixadas (a montagem inteira).</summary>
-    public static HashSet<Shape> Of(Molecule mol, Shape start)
+    /// <summary>Peças ligadas a <paramref name="start"/> por qualquer encaixe (a montagem inteira).</summary>
+    public static HashSet<Shape> Of(Molecule mol, Shape start) => Of(mol, start, null, GlassLinks.All);
+
+    /// <summary>Montagem a partir de <paramref name="start"/> sem atravessar <paramref name="skip"/> (o macaco que a levanta).</summary>
+    public static HashSet<Shape> Of(Molecule mol, Shape start, Shape? skip) => Of(mol, start, skip, GlassLinks.Glass | GlassLinks.Seat);
+
+    public static HashSet<Shape> Of(Molecule mol, Shape start, Shape? skip, GlassLinks links) => Of(mol, [start], skip is null ? [] : [skip], links);
+
+    public static HashSet<Shape> Of(Molecule mol, IEnumerable<Shape> starts, ICollection<Shape> skip, GlassLinks links)
     {
-        var pieces = mol.Shapes.Where(Glassware.IsApparatus).ToList();
-        var joints = pieces.ToDictionary(s => s, s => Glassware.WorldJoints(s).ToList());
-        var found = new HashSet<Shape> { start };
-        var queue = new Queue<Shape>([start]);
+        var pieces = mol.Shapes.Where(Glassware.IsApparatus).Where(s => !skip.Contains(s)).ToList();
+        var points = pieces.ToDictionary(s => s, s => Glassware.SnapPoints(s).ToList());
+        var found = new HashSet<Shape>(starts);
+        var queue = new Queue<Shape>(found);
         while (queue.Count > 0)
         {
             var s = queue.Dequeue();
-            if (!joints.TryGetValue(s, out var mine)) continue;
+            if (!points.TryGetValue(s, out var mine)) continue;
             foreach (var o in pieces)
             {
-                if (found.Contains(o)) continue;
-                if (mine.Any(a => joints[o].Any(b => Glassware.Compatible(a.Kind, b.Kind) && (a.P - b.P).Length < 0.08)))
-                {
-                    found.Add(o);
-                    queue.Enqueue(o);
-                }
+                if (found.Contains(o) || !Linked(s, mine, o, points[o], links)) continue;
+                found.Add(o);
+                queue.Enqueue(o);
             }
         }
         return found;
+    }
+
+    private static bool Linked(Shape a, List<GlassJoint> pa, Shape b, List<GlassJoint> pb, GlassLinks links)
+    {
+        if (links.HasFlag(GlassLinks.Support) && (Glassware.OnRod(a, b) || Glassware.OnRod(b, a))) return true;
+        foreach (var x in pa)
+            foreach (var y in pb)
+            {
+                if (!Glassware.Compatible(x.Kind, y.Kind) || (x.P - y.P).Length >= 0.08) continue;
+                var kind = x.Kind is JointKind.Male or JointKind.Female ? GlassLinks.Glass
+                    : x.Kind is JointKind.Base or JointKind.Seat ? GlassLinks.Seat : GlassLinks.Support;
+                if (links.HasFlag(kind)) return true;
+            }
+        return false;
+    }
+
+    /// <summary>
+    /// O que vai junto ao arrastar estas peças: no suporte, as garras e argolas da haste; na argola, o funil apoiado;
+    /// na garra, a peça presa pelo pescoço; e, de cada peça levada, o que estiver encaixado nela por juntas de vidro.
+    /// </summary>
+    public static HashSet<Shape> Carried(Molecule mol, ICollection<Shape> moving)
+    {
+        var direct = new HashSet<Shape>();
+        var pieces = mol.Shapes.Where(Glassware.IsApparatus).ToList();
+        void Riders(Shape holder)
+        {
+            var mine = Glassware.WorldJoints(holder).Where(j => j.Kind is JointKind.Ring or JointKind.Grip).ToList();
+            if (mine.Count == 0) return;
+            foreach (var o in pieces)
+                if (o != holder && !moving.Contains(o) && Glassware.SnapPoints(o).Any(p => mine.Any(j => Glassware.Compatible(j.Kind, p.Kind) && (j.P - p.P).Length < 0.08)))
+                    direct.Add(o);
+        }
+        foreach (var s in moving.Where(Glassware.IsApparatus))
+        {
+            if (Glassware.IsStand(s))
+                foreach (var o in pieces)
+                    if (o != s && !moving.Contains(o) && Glassware.OnRod(o, s)) { direct.Add(o); Riders(o); }
+            Riders(s);
+        }
+        if (direct.Count == 0) return direct;
+        // Peça presa por outra garra ou apoiada em outro lugar fica onde está, mesmo encaixada no que é levado.
+        var holders = new HashSet<Shape>(moving.Concat(direct));
+        bool Anchored(Shape o)
+        {
+            var mine = Glassware.SnapPoints(o).Where(p => p.Kind is JointKind.Neck or JointKind.Base or JointKind.Cone).ToList();
+            return mine.Count > 0 && pieces.Any(h => h != o && !holders.Contains(h) && Glassware.WorldJoints(h)
+                .Any(j => j.Kind is JointKind.Grip or JointKind.Seat or JointKind.Ring && mine.Any(p => Glassware.Compatible(j.Kind, p.Kind) && (j.P - p.P).Length < 0.08)));
+        }
+        var all = Of(mol, direct, [.. moving, .. pieces.Where(o => !direct.Contains(o) && Anchored(o))], GlassLinks.Glass);
+        all.ExceptWith(moving);
+        return all;
     }
 }

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hexa Draw: editor de estruturas químicas grátis e de código aberto</title>
-<meta name="description" content="Hexa Draw é um editor de estruturas químicas para Windows 11, grátis e de código aberto. Desenhe moléculas, vidraria de laboratório, veja em 3D e cole no Word.">
+<title>HexaDraw: editor de estruturas químicas grátis e de código aberto</title>
+<meta name="description" content="HexaDraw é um editor de estruturas químicas para Windows 11, grátis e de código aberto. Desenhe moléculas, vidraria de laboratório, veja em 3D e cole no Word.">
 <link rel="icon" href="favicon.ico">
 <style>
   :root {
@@ -63,6 +63,7 @@
   .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
   .gallery figure { margin: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .gallery img { width: 100%; display: block; aspect-ratio: 16/10; object-fit: cover; object-position: top left; cursor: zoom-in; }
+  .office-steps, .office-gallery { margin-top: 28px; }
   .gallery figcaption { padding: 10px 14px; font-size: 14px; color: var(--muted); }
 
   .steps { counter-reset: s; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
@@ -96,9 +97,10 @@
 <header class="top">
   <div class="wrap">
     <img src="img/logo.png" alt="">
-    <b>Hexa Draw</b>
+    <b>HexaDraw</b>
     <nav>
       <a href="#funcionalidades">Funcionalidades</a>
+      <a href="#office">Word e PowerPoint</a>
       <a href="#fotos">Fotos</a>
       <a href="#instalar">Instalar</a>
       <a href="#licencas">Licenças</a>
@@ -111,14 +113,14 @@
 <div class="hero">
   <div class="wrap">
     <h1>Desenhe química sem pagar licença</h1>
-    <p class="lead">O Hexa Draw é um editor de estruturas químicas para Windows 11, grátis e de código aberto. Moléculas, reações, vidraria de laboratório, visualização em 3D e cópia para o Word, inclusive abrindo os desenhos antigos do ChemDraw.</p>
+    <p class="lead">O HexaDraw é um editor de estruturas químicas para Windows 11, grátis e de código aberto. Moléculas, reações, vidraria de laboratório, visualização em 3D e cópia para o Word e o PowerPoint (com clique duplo para editar), inclusive abrindo desenhos CDX feitos em outros editores.</p>
     <a class="cta" href="https://github.com/thgdsrbrANJOS/hexa-draw/releases/latest/download/HexaDraw-win-Setup.exe">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      Baixar o Hexa Draw 1.6.0
+      Baixar o HexaDraw 1.7.0
     </a>
     <div class="meta">Windows 11 (64 bits) · instalador de 69 MB · atualiza sozinho · <a href="https://github.com/thgdsrbrANJOS/hexa-draw/releases">todas as versões</a></div>
     <div class="badges"><span class="badge">Grátis</span><span class="badge">Código aberto (MIT)</span><span class="badge">Português e inglês</span><span class="badge">Tema claro e escuro</span><span class="badge">Funciona sem internet</span><span class="badge">Atualiza sozinho</span></div>
-    <div class="shot"><img src="img/janela-light-pt.png" alt="Janela do Hexa Draw com a aspirina desenhada, a caixa de ferramentas à esquerda e o painel de formatação e propriedades à direita"></div>
+    <div class="shot"><img src="img/janela-claro-pt.png" alt="Janela do HexaDraw com a síntese da aspirina e uma montagem com balão de três bocas, condensador, funil de adição e termocirculador"></div>
   </div>
 </div>
 
@@ -131,8 +133,8 @@
       <div class="card"><h3><i>🔎</i>Busca por nome, CAS ou SMILES</h3><p>Digite "caffeine", um número CAS ou um SMILES e a estrutura aparece desenhada. O PubChem só é consultado quando você pede.</p></div>
       <div class="card"><h3><i>⚗</i>Vidraria de laboratório</h3><p>Mais de 90 peças desenhadas do zero (balões, condensadores, funis, mantas, placas) que se encaixam sozinhas, com mangueiras e líquidos coloridos.</p></div>
       <div class="card"><h3><i>◎</i>Visualização em 3D</h3><p>Bolas e varetas, varetas, volumes e arame, com sombras e oclusão ambiente. Campo de força embutido e cálculo opcional com GFN2-xTB e PM7.</p></div>
-      <div class="card"><h3><i>W</i>Cópia para o Word</h3><p>Cole no Word em vetor. Com clique duplo, o desenho abre de novo no Hexa Draw para editar, e volta atualizado.</p></div>
-      <div class="card"><h3><i>⇄</i>Compatível com o ChemDraw</h3><p>Copia e cola com o ChemDraw (formato CDX) e abre no Hexa Draw os desenhos do ChemDraw que já estão nos seus documentos do Word.</p></div>
+      <div class="card"><h3><i>W</i>Word e PowerPoint</h3><p>Cole no Word ou no PowerPoint em vetor. Com clique duplo, o desenho abre de novo no HexaDraw para editar, e volta atualizado.</p></div>
+      <div class="card"><h3><i>⇄</i>Compatível com o formato CDX</h3><p>Copia e cola com outros editores de estruturas pelo formato CDX e abre no HexaDraw os desenhos CDX que já estão nos seus documentos do Word.</p></div>
       <div class="card"><h3><i>Σ</i>Propriedades na hora</h3><p>Fórmula, massa molar, massa exata e análise elementar, além de Verificar (valências) e Identificar (nome da estrutura).</p></div>
       <div class="card"><h3><i>⤓</i>Exportação</h3><p>PNG em alta resolução, MOL, SDF, SMILES, MOL2, XYZ e PDBQT para AutoDock e Vina. No Word, vai em vetor (EMF).</p></div>
       <div class="card"><h3><i>▦</i>Biblioteca de modelos</h3><p>Aromáticos, açúcares, aminoácidos, nucleotídeos, grupos funcionais, metalocenos e geometrias de coordenação, sem nada sobreposto.</p></div>
@@ -141,30 +143,50 @@
   </div>
 </section>
 
-<section>
+<section id="office">
+  <div class="wrap">
+    <h2>Feito para o Word e o PowerPoint</h2>
+    <p class="sub">Copie no HexaDraw, cole no documento ou no slide e continue editando quando quiser: o desenho vai como objeto vivo, não como foto.</p>
+    <div class="shot office-gif"><img src="img/office.gif" alt="Animação: o desenho é copiado no HexaDraw, colado no Word, aberto com clique duplo, editado e volta atualizado ao Word; depois aparece colado num slide do PowerPoint"></div>
+    <div class="steps office-steps">
+      <div class="step"><b>Copie</b><span>Selecione e clique em "Copiar para o Word" (ou Ctrl+C).</span></div>
+      <div class="step"><b>Cole</b><span>Ctrl+V no Word ou no PowerPoint. Vai em vetor (EMF), nítido em qualquer zoom e na impressão, com mangueiras, setas e cores.</span></div>
+      <div class="step"><b>Edite com clique duplo</b><span>O desenho abre no HexaDraw, na frente do Word. Cada mudança volta ao documento na hora.</span></div>
+      <div class="step"><b>Leve para onde quiser</b><span>Copie o objeto do Word para o PowerPoint: ele continua editável lá também.</span></div>
+    </div>
+    <div class="gallery office-gallery">
+      <figure><img src="img/office-word.png" alt="Documento do Word com a síntese da aspirina e a montagem coladas"><figcaption>No Word: o desenho colado, já com a edição feita no HexaDraw</figcaption></figure>
+      <figure><img src="img/office-editar.png" alt="HexaDraw aberto pelo clique duplo no Word, editando o objeto"><figcaption>Clique duplo no Word: o HexaDraw abre o objeto para editar</figcaption></figure>
+      <figure><img src="img/office-powerpoint.png" alt="Slide do PowerPoint com o mesmo desenho"><figcaption>No PowerPoint: o mesmo objeto, centralizado no slide</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="alt">
   <div class="wrap">
     <div class="feature">
       <div class="text">
-        <h3>Do desenho ao Word, e de volta</h3>
+        <h3>Montagens de laboratório de verdade</h3>
         <ul>
-          <li>"Copiar para o Word" leva o desenho em vetor, nítido em qualquer zoom e na impressão.</li>
-          <li>Clique duplo no Word abre o desenho no Hexa Draw; cada mudança volta ao documento na hora.</li>
-          <li>Desenhos antigos do ChemDraw também abrem com clique duplo, e continuam sendo do ChemDraw para quem o usa.</li>
-          <li>Seus últimos desenhos ficam na tela inicial, salvos automaticamente.</li>
-        </ul>
-      </div>
-      <img src="img/tela-inicial.png" alt="Tela inicial do Hexa Draw com os desenhos recentes">
-    </div>
-    <div class="feature">
-      <div class="text">
-        <h3>Montagens de laboratório</h3>
-        <ul>
-          <li>Peças com pontos de conexão: o cone esmerilhado entra na boca, o balão assenta na manta.</li>
-          <li>Mangueiras que se ligam sozinhas às saídas de água.</li>
+          <li>Peças com pontos de conexão: o cone esmerilhado entra na boca, o balão assenta na placa.</li>
+          <li>Funil de adição com equalização de pressão e funil de sólidos de rosca de PTFE.</li>
+          <li>Suporte universal com garras e argolas que se prendem na haste e levam a peça junto; macaco ajustável.</li>
+          <li>Mangueiras que se ligam sozinhas às saídas de água e desviam da vidraria.</li>
           <li>Cores de líquido e de vidro, girar e espelhar.</li>
         </ul>
       </div>
-      <img src="img/vidraria-montagens.png" alt="Montagem de refluxo com balão, condensador e funil de adição">
+      <img src="img/exemplo-montagem.png" alt="Síntese da aspirina e montagem com placa, balão de três bocas, condensador de bolas, funil de adição e termocirculador">
+    </div>
+    <div class="feature">
+      <div class="text">
+        <h3>Sínteses em atmosfera inerte</h3>
+        <ul>
+          <li>Linha de Schlenk, borbulhador, entrada de gás, septo e balão de gás com agulha.</li>
+          <li>Refluxo sob N₂ com funil de gotejamento e adição de sólidos com o funil de rosca.</li>
+          <li>O autoteste confere que todas as juntas encaixam e que nada fica sobreposto.</li>
+        </ul>
+      </div>
+      <img src="img/sinteses-atmosfera-inerte.png" alt="Três montagens em atmosfera inerte com linha de Schlenk, mangueiras e placas de aquecimento">
     </div>
     <div class="feature">
       <div class="text">
@@ -180,12 +202,15 @@
   </div>
 </section>
 
-<section class="alt" id="fotos">
+<section id="fotos">
   <div class="wrap">
     <h2>Fotos do programa</h2>
     <p class="sub">Clique numa foto para ampliar.</p>
     <div class="gallery">
-      <figure><img src="img/janela-dark-pt.png" alt="Tema escuro"><figcaption>Tema escuro</figcaption></figure>
+      <figure><img src="img/janela-escuro-pt.png" alt="Tema escuro em português"><figcaption>Tema escuro, em português</figcaption></figure>
+      <figure><img src="img/janela-claro-en.png" alt="Tema claro em inglês"><figcaption>Tema claro, com a interface em inglês</figcaption></figure>
+      <figure><img src="img/janela-escuro-en.png" alt="Tema escuro em inglês"><figcaption>Tema escuro, com a interface em inglês</figcaption></figure>
+      <figure><img src="img/vidraria-ajustavel.png" alt="Macaco de laboratório e suporte universal com argola, funil e garra"><figcaption>Macaco ajustável e suporte com argola e garra</figcaption></figure>
       <figure><img src="img/modelos-light.png" alt="Biblioteca de modelos"><figcaption>Biblioteca de modelos: metalocenos e complexos</figcaption></figure>
       <figure><img src="img/vidraria-galeria-light.png" alt="Galeria de vidraria"><figcaption>Galeria de vidraria</figcaption></figure>
       <figure><img src="img/3d-ferroceno-varetas.png" alt="Ferroceno em 3D"><figcaption>Ferroceno em 3D (varetas)</figcaption></figure>
@@ -196,13 +221,13 @@
   </div>
 </section>
 
-<section id="instalar">
+<section class="alt" id="instalar">
   <div class="wrap">
     <h2>Como instalar</h2>
     <p class="sub">Um instalador só, sem senha de administrador. Depois, as versões novas chegam sozinhas.</p>
     <div class="steps">
       <div class="step"><b>Baixe o instalador</b><span><a href="https://github.com/thgdsrbrANJOS/hexa-draw/releases/latest/download/HexaDraw-win-Setup.exe">HexaDraw-win-Setup.exe</a> (69 MB).</span></div>
-      <div class="step"><b>Abra o instalador</b><span>Ele instala em poucos segundos, cria o atalho no menu Iniciar e já abre o Hexa Draw.</span></div>
+      <div class="step"><b>Abra o instalador</b><span>Ele instala em poucos segundos, cria o atalho no menu Iniciar e já abre o HexaDraw.</span></div>
       <div class="step"><b>Se o Windows avisar</b><span>Se aparecer "O Windows protegeu o computador", clique em Mais informações › Executar assim mesmo. O aviso aparece porque o programa ainda não tem assinatura digital paga.</span></div>
       <div class="step"><b>Pronto, e sempre atualizado</b><span>O clique duplo nos desenhos do Word já funciona. As atualizações baixam sozinhas (só o que mudou) e entram quando você reinicia ou fecha o programa. Dá para desligar em Configurações.</span></div>
     </div>
@@ -210,13 +235,13 @@
   </div>
 </section>
 
-<section class="alt" id="licencas">
+<section id="licencas">
   <div class="wrap">
     <h2>Licenças</h2>
-    <p class="sub">O Hexa Draw é código aberto sob a <b>licença MIT</b>: pode usar, copiar, modificar e distribuir, inclusive em empresas e escolas, sem custo. Os componentes de terceiros e suas licenças estão abaixo. Os textos completos vão junto com o programa, na pasta <code>licenses</code>.</p>
+    <p class="sub">O HexaDraw é código aberto sob a <b>licença MIT</b>: pode usar, copiar, modificar e distribuir, inclusive em empresas e escolas, sem custo. Os componentes de terceiros e suas licenças estão abaixo. Os textos completos vão junto com o programa, na pasta <code>licenses</code>.</p>
     <table>
       <tr><th>Componente</th><th>Licença</th><th>Vai no download?</th></tr>
-      <tr><td>Hexa Draw</td><td>MIT</td><td>Sim</td></tr>
+      <tr><td>HexaDraw</td><td>MIT</td><td>Sim</td></tr>
       <tr><td>.NET 10 Runtime e WPF</td><td>MIT</td><td>Sim</td></tr>
       <tr><td>Microsoft.Web.WebView2 SDK</td><td>BSD (Microsoft)</td><td>Sim</td></tr>
       <tr><td>Velopack (instalador e atualizações)</td><td>MIT</td><td>Sim</td></tr>
@@ -243,7 +268,7 @@
     <p class="sub" style="margin-left:auto;margin-right:auto">Baixe, instale e desenhe. O código está no GitHub para quem quiser contribuir.</p>
     <a class="cta" href="https://github.com/thgdsrbrANJOS/hexa-draw/releases/latest/download/HexaDraw-win-Setup.exe">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      Baixar o Hexa Draw 1.6.0
+      Baixar o HexaDraw 1.7.0
     </a>
     <div class="meta"><a href="https://github.com/thgdsrbrANJOS/hexa-draw">Código-fonte</a> · <a href="https://github.com/thgdsrbrANJOS/hexa-draw/issues">Relatar um problema</a> · <a href="https://github.com/thgdsrbrANJOS/hexa-draw/releases">Notas de versão</a></div>
   </div>
@@ -252,8 +277,8 @@
 
 <footer>
   <div class="wrap">
-    <span>Hexa Draw · código aberto sob a licença MIT</span>
-    <span>ChemDraw é marca da Revvity. O Hexa Draw não tem relação com a Revvity nem com a Microsoft.</span>
+    <span>HexaDraw · código aberto sob a licença MIT</span>
+    <span>Microsoft, Windows e Word são marcas da Microsoft. O HexaDraw não tem relação com a Microsoft.</span>
   </div>
 </footer>
 

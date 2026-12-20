@@ -26,7 +26,7 @@ public static class Editing
            .OrderBy(t => t.d).Select(t => t.b).FirstOrDefault();
 
     public static Arrow? ArrowNear(Molecule mol, Point p, double radius = 0.25) =>
-        mol.Arrows.Select(r => (r, d: DistanceToSegment(p, new Point(r.X1, r.Y1), new Point(r.X2, r.Y2))))
+        mol.Arrows.Select(r => (r, d: ArrowPath.Distance(r, p)))
            .Where(t => t.d <= radius).OrderBy(t => t.d).Select(t => t.r).FirstOrDefault();
 
     public static Vector FromAngle(double degrees)
@@ -84,6 +84,34 @@ public static class Editing
         return FromAngle(bestAngle);
     }
 
+    /// <summary>
+    /// Direção de uma ligação arrastada a partir de um átomo. Arraste curto (um clique que tremeu) vale como clique: a
+    /// melhor direção livre. Perto da direção "química" (para fora do anel, 120° do vizinho em zigue-zague, reto numa
+    /// tripla) ela vence o encaixe de 30°: assim a ligação sai alinhada mesmo de anéis de 5 e 7 lados ou girados, que não
+    /// caem na grade de 30°. Longe de todas, vale o encaixe comum.
+    /// </summary>
+    public static Vector BondDirection(Molecule mol, Atom? atom, Vector drag)
+    {
+        if (atom is null) return FromAngle(Snap(AngleOf(drag)));
+        if (drag.Length < 0.45) return BestDirection(mol, atom);
+        var raw = AngleOf(drag);
+        var free = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Alt) != 0;
+        if (free) return FromAngle(raw);
+        var candidates = new List<double> { AngleOf(BestDirection(mol, atom)) };
+        // Com um vizinho só, os dois lados do zigue-zague e o prolongamento reto também valem; com dois ou mais, só o meio
+        // do maior espaço (senão a ligação sairia torta de um anel, a 120° de um vizinho e não do outro).
+        foreach (var n in mol.Neighbors(atom).Take(mol.Neighbors(atom).Count() == 1 ? 1 : 0))
+        {
+            var a = AngleOf(n.Position - atom.Position);
+            candidates.Add(a + 120);
+            candidates.Add(a - 120);
+            candidates.Add(a + 180);
+        }
+        static double Diff(double x, double y) { var d = Math.Abs((x - y) % 360); return d > 180 ? 360 - d : d; }
+        var best = candidates.OrderBy(c => Diff(c, raw)).First();
+        return Diff(best, raw) <= 16 ? FromAngle(best) : FromAngle(Snap(raw));
+    }
+
     /// <summary>Átomo no ponto: o existente (se houver um perto) ou um novo carbono.</summary>
     public static Atom AtomAt(Molecule mol, Point p)
     {
@@ -91,16 +119,19 @@ public static class Editing
     }
 
     /// <summary>Pontos de uma cadeia em zigue-zague a partir de <paramref name="start"/>, na direção do arraste.</summary>
-    public static List<Point> ChainPoints(Point start, Vector drag, int sideHint = 1)
+    public static List<Point> ChainPoints(Point start, Vector drag, int sideHint = 1, double chainAngle = 120)
     {
         var points = new List<Point> { start };
         if (drag.Length < 0.3) return points;
         var dir = FromAngle(Snap(AngleOf(drag)));
         var perp = new Vector(-dir.Y, dir.X) * sideHint;
-        var step = Math.Cos(Math.PI / 6);   // cada ligação avança cos 30° na direção da cadeia
+        // Cada ligação faz (180° − ângulo da cadeia)/2 com a direção da cadeia: em 120°, avança cos 30° e sobe sen 30° = 0,5.
+        var tilt = (180 - Math.Clamp(chainAngle, 90, 180)) / 2 * Math.PI / 180;
+        var step = Math.Max(0.05, Math.Cos(tilt));
+        var rise = Math.Sin(tilt);
         var count = Math.Max(1, (int)Math.Round(drag.Length / step));
         for (var i = 1; i <= count; i++)
-            points.Add(start + dir * (i * step) + perp * (i % 2 == 1 ? 0.5 : 0));
+            points.Add(start + dir * (i * step) + perp * (i % 2 == 1 ? rise : 0));
         return points;
     }
 
@@ -124,7 +155,7 @@ public static class Editing
 
     /// <summary>
     /// Anel no ponto vazio, preso a um átomo (anel espiro ou substituinte) ou fundido numa ligação, como as ferramentas
-    /// de anel do ChemDraw. Devolve os átomos do anel em ordem.
+    /// de anel. Devolve os átomos do anel em ordem.
     /// </summary>
     public static List<Atom> AddRing(Molecule mol, int size, bool aromatic, Point click, Atom? onAtom, Bond? onBond)
     {
@@ -159,7 +190,7 @@ public static class Editing
         }
         else
         {
-            // Hexágono com ligações verticais nos lados (ponta para cima), como o benzeno do ChemDraw.
+            // Hexágono com ligações verticais nos lados (ponta para cima).
             points = RingAround(click, size, -90);
         }
 

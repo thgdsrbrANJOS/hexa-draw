@@ -6,7 +6,7 @@ using STATSTG = System.Runtime.InteropServices.ComTypes.STATSTG;
 
 namespace HexaDraw.Services.Ole;
 
-// Interfaces e funções do OLE/COM usadas pelo servidor de objetos do Hexa Draw (incorporação no Word).
+// Interfaces e funções do OLE/COM usadas pelo servidor de objetos do HexaDraw (incorporação no Word).
 // As definições seguem os cabeçalhos do Windows SDK (objidl.h, oleidl.h, ole2.h); a ordem dos métodos é a da vtable.
 
 [ComImport, Guid("0000000B-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

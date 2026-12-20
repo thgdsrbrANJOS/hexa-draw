@@ -101,7 +101,7 @@ public static class RecentDrawings
             var formula = "";
             try { if (doc.Molecule.Atoms.Count > 0) formula = MolecularProperties.Of(doc.Molecule).Formula; } catch { }
             var entry = new RecentEntry(id, doc.DisplayName, doc.FilePath, DateTime.Now, doc.IsDirty, formula, doc.Number);
-            File.WriteAllText(entry.DataPath, DocumentFile.Serialize(doc.Molecule, doc.Style.Id));
+            File.WriteAllText(entry.DataPath, DocumentFile.Serialize(doc.Molecule, doc.Style));
             var png = ClipboardService.EncodePng(ClipboardService.RenderBitmap(doc.Molecule, doc.Style, 72, whiteBackground: true));
             File.WriteAllBytes(entry.ThumbPath, png);
             File.WriteAllText(Path.Combine(Folder, id + ".json"),
@@ -120,8 +120,7 @@ public static class RecentDrawings
     /// <summary>Lê o desenho guardado.</summary>
     public static Molecule Read(RecentEntry entry, out DrawingStyle style)
     {
-        var mol = DocumentFile.Deserialize(File.ReadAllText(entry.DataPath), out var styleId);
-        style = DrawingStyle.ById(styleId);
+        var mol = DocumentFile.Deserialize(File.ReadAllText(entry.DataPath), out style);
         return mol;
     }
 

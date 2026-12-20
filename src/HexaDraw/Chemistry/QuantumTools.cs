@@ -36,7 +36,7 @@ public static partial class QuantumTools
 
     private static string FolderOf(ExternalTool t) => Path.Combine(ToolsFolder, t.Method == OptimizationMethod.Xtb ? "xtb" : "mopac");
 
-    /// <summary>Executável já disponível: baixado antes pelo Hexa Draw, ou instalado e no PATH.</summary>
+    /// <summary>Executável já disponível: baixado antes pelo HexaDraw, ou instalado e no PATH.</summary>
     public static string? Find(OptimizationMethod m)
     {
         if (m == OptimizationMethod.ForceField) return null;
@@ -118,7 +118,7 @@ public static partial class QuantumTools
         Directory.CreateDirectory(dir);
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(dir, "input.xyz"), s.ToXyz("Hexa Draw"), cancel);
+            await File.WriteAllTextAsync(Path.Combine(dir, "input.xyz"), s.ToXyz("HexaDraw"), cancel);
             var (charge, uhf) = Spin(s);
             var args = $"input.xyz --opt normal --gfn 2 --chrg {charge} --uhf {uhf}";
             var env = new Dictionary<string, string>
@@ -166,7 +166,7 @@ public static partial class QuantumTools
             var sb = new System.Text.StringBuilder();
             sb.Append("PM7 PRECISE GNORM=0.5 CHARGE=").Append(charge.ToString(inv)).Append(uhf == 1 ? " UHF DOUBLET" : "").Append(" THREADS=")
               .Append(Math.Max(1, Environment.ProcessorCount / 2).ToString(inv)).Append('\n');
-            sb.Append(s.Title).Append("\nHexa Draw\n");
+            sb.Append(s.Title).Append("\nHexaDraw\n");
             foreach (var a in s.Atoms) sb.Append(string.Format(inv, "{0,-2} {1,12:0.000000} 1 {2,12:0.000000} 1 {3,12:0.000000} 1\n", a.Element, a.P.X, a.P.Y, a.P.Z));
             await File.WriteAllTextAsync(Path.Combine(dir, "input.mop"), sb.ToString(), cancel);
             var stdout = await RunAsync(exe, "input.mop", dir, new Dictionary<string, string>(), log, cancel, null);

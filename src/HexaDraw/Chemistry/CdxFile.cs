@@ -4,9 +4,9 @@ using System.Text;
 namespace HexaDraw.Chemistry;
 
 /// <summary>
-/// Um CDX lido: a molécula no sistema do Hexa Draw e o que é preciso para regravar o arquivo sem perder nada do que o
-/// Hexa Draw não sabe desenhar (legendas, colchetes, esquemas de reação). É o que permite editar um objeto do ChemDraw
-/// no Word e devolvê-lo ao ChemDraw.
+/// Um CDX lido: a molécula no sistema do HexaDraw e o que é preciso para regravar o arquivo sem perder nada do que o
+/// HexaDraw não sabe desenhar (legendas, colchetes, esquemas de reação). É o que permite editar um objeto CDX
+/// no Word e devolvê-lo no mesmo formato.
 /// </summary>
 public sealed class CdxDocument
 {
@@ -16,23 +16,23 @@ public sealed class CdxDocument
     /// <summary>Propriedades do documento (tabelas de fontes e cores, estilo de desenho), copiadas na regravação.</summary>
     public byte[]? DocumentProps { get; init; }
     public byte[]? PageProps { get; init; }
-    /// <summary>Objetos da página que o Hexa Draw não importou, guardados byte a byte.</summary>
+    /// <summary>Objetos da página que o HexaDraw não importou, guardados byte a byte.</summary>
     public List<byte[]> Passthrough { get; } = [];
     public uint MaxId { get; init; }
-    /// <summary>Quantos objetos ficaram guardados sem aparecer no Hexa Draw (legendas, por exemplo).</summary>
+    /// <summary>Quantos objetos ficaram guardados sem aparecer no HexaDraw (legendas, por exemplo).</summary>
     public int HiddenCount => Passthrough.Count;
 }
 
 /// <summary>
-/// Formato binário do ChemDraw (CDX, "ChemDraw Interchange Format"), conforme a especificação pública da
-/// CambridgeSoft. É o que o ChemDraw põe na área de transferência e guarda dentro dos objetos do Word: copiando daqui,
-/// o ChemDraw recebe a estrutura editável; copiando do ChemDraw, o Hexa Draw lê átomos, cargas, ligações (inclusive as
+/// Formato binário CDX (veja <see cref="Services.Ole.CdxInterop"/>), conforme a especificação pública da
+/// CambridgeSoft. É o formato que os editores de estruturas põem na área de transferência e guardam nos objetos do Word: copiando daqui,
+/// outro editor recebe a estrutura editável; copiando de lá, o HexaDraw lê átomos, cargas, ligações (inclusive as
 /// aromáticas), abreviações (Ph, OMe…), setas, retângulos, linhas e cores.
-/// Coordenadas em 1/65536 de ponto, com o y para baixo; um comprimento de ligação do Hexa Draw vira 14,4 pt (o padrão ACS).
+/// Coordenadas em 1/65536 de ponto, com o y para baixo; um comprimento de ligação do HexaDraw vira 14,4 pt (o padrão ACS).
 /// </summary>
 public static class CdxFile
 {
-    public const string ClipboardFormat = "ChemDraw Interchange Format";
+    public const string ClipboardFormat = Services.Ole.CdxInterop.ClipboardFormat;
     private const double DefaultPointsPerBond = 14.4;
 
     // Objetos
@@ -73,7 +73,7 @@ public static class CdxFile
 
         Begin(ObjDocument);
         if (template?.DocumentProps is { } dp) w.Write(dp);
-        else Prop(PropCreationProgram, Encoding.ASCII.GetBytes("Hexa Draw"));
+        else Prop(PropCreationProgram, Encoding.ASCII.GetBytes("HexaDraw"));
         Begin(ObjPage);
         if (template?.PageProps is { } pp) w.Write(pp);
         var ids = new Dictionary<Atom, uint>();
@@ -91,7 +91,7 @@ public static class CdxFile
                 if (a.Charge != 0) Prop(PropAtomCharge, [unchecked((byte)(sbyte)a.Charge)]);
                 // Anéis com círculo (Cp, areno de complexos) têm só ligações simples: o número de H vai explícito.
                 if (circle.Contains(a)) Prop(PropNumHydrogens, BitConverter.GetBytes((short)mol.ImplicitHydrogens(a)));
-                // Rótulo como o ChemDraw escreve (OH, NH2, N⁺…): o elemento e os H implícitos.
+                // Rótulo escreve (OH, NH2, N⁺…): o elemento e os H implícitos.
                 if (z != 6 || a.Charge != 0)
                 {
                     var h = mol.ImplicitHydrogens(a);
@@ -119,7 +119,7 @@ public static class CdxFile
             }
             End();
         }
-        // Setas como "Graphic" de linha: a caixa guarda a ponta e depois a cauda, como o ChemDraw.
+        // Setas como "Graphic" de linha: a caixa guarda a ponta e depois a cauda.
         foreach (var r in mol.Arrows)
         {
             Begin(ObjGraphic);
@@ -358,7 +358,7 @@ public static class CdxFile
         }
 
         /// <summary>
-        /// Abreviação (Ph, OMe, Boc…): o ChemDraw guarda a estrutura dentro do nó, com um ponto de conexão. Ela é aberta
+        /// Abreviação (Ph, OMe, Boc…): o CDX guarda a estrutura dentro do nó, com um ponto de conexão. Ela é aberta
         /// no lugar do nó, virada para longe do vizinho e na escala do desenho.
         /// </summary>
         private void Expand(Obj inner, Atom placeholder)
@@ -449,7 +449,7 @@ public static class CdxFile
 
         private bool ImportArrow(Obj a)
         {
-            // Seta moderna (ChemDraw 8+) sem a versão Graphic: ponta e cauda em 3D (x, y, z).
+            // Seta moderna (versões novas do formato) sem a versão Graphic: ponta e cauda em 3D (x, y, z).
             if (a.Get(Prop3DHead) is not { Length: >= 8 } h || a.Get(Prop3DTail) is not { Length: >= 8 } t) return false;
             double P(byte[] v, int i) => BitConverter.ToInt32(v, i * 4) / 65536.0 / ppb;
             mol.Arrows.Add(new Arrow { X1 = P(t, 0), Y1 = P(t, 1), X2 = P(h, 0), Y2 = P(h, 1), Kind = ArrowKind.Reaction, Color = Color(a) });
@@ -460,7 +460,7 @@ public static class CdxFile
     }
 
     /// <summary>
-    /// Troca as ligações aromáticas ("1,5" do ChemDraw) por simples e duplas alternadas: cada carbono do anel recebe
+    /// Troca as ligações aromáticas ("1,5" do CDX) por simples e duplas alternadas: cada carbono do anel recebe
     /// uma dupla; o nitrogênio de piridina pode receber, o de pirrol (com H) e o oxigênio/enxofre não.
     /// </summary>
     internal static void Kekulize(Molecule mol, List<Bond> aromatic, HashSet<Atom> explicitH)

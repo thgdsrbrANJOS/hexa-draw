@@ -13,14 +13,15 @@ public interface IEmbeddingHost
     void ShowEmbedded(EmbeddedObject obj);
     /// <summary>O Word pediu para fechar: fecha a janela do objeto sem perguntar (já está salvo no Word).</summary>
     void CloseEmbedded(EmbeddedObject obj);
-    /// <summary>Último objeto fechado num Hexa Draw aberto só para o Word: fecha o programa se não houver outro trabalho.</summary>
+    /// <summary>Último objeto fechado num HexaDraw aberto só para o Word: fecha o programa se não houver outro trabalho.</summary>
     void EmbeddingFinished();
 }
 
 /// <summary>
-/// Servidor de objetos OLE do Hexa Draw. Registra a fábrica no Windows (CoRegisterClassObject) assim que o programa
-/// abre: com o Hexa Draw aberto, o clique duplo no Word abre o desenho nele; fechado, o Windows inicia o Hexa Draw com
-/// "-Embedding". Os pedidos que chegam antes da janela ficar pronta esperam na fila.
+/// Servidor de objetos OLE do HexaDraw. Só a cópia aberta pelo Word (argumento "-Embedding") registra a fábrica no
+/// Windows (CoRegisterClassObject). Assim o clique duplo no Word sempre abre uma cópia própria do HexaDraw, mesmo com
+/// outra já aberta e ocupada (uma caixa de diálogo, um cálculo), em vez de depender dela e falhar. Os pedidos que
+/// chegam antes da janela ficar pronta esperam na fila.
 /// </summary>
 public static class OleServer
 {
@@ -39,11 +40,12 @@ public static class OleServer
     {
         EmbeddedObject.Trace($"Start embedding={launchedForEmbedding}");
         LaunchedForEmbedding = launchedForEmbedding;
+        if (!launchedForEmbedding) return;
         try
         {
             Register(OleRegistration.ClassId);
-            // Com a compatibilidade ligada, os objetos do ChemDraw também chegam aqui.
-            if (OleRegistration.ChemDrawCompatibility) Register(OleRegistration.ChemDrawClassId);
+            // Com a compatibilidade ligada, os objetos em CDX também chegam aqui.
+            if (OleRegistration.CdxCompatibility) Register(OleRegistration.CdxClassId);
         }
         catch (Exception ex) { LastError = ex.Message; }
     }
@@ -54,8 +56,8 @@ public static class OleServer
         if (hr == 0) Cookies.Add(cookie); else LastError = $"CoRegisterClassObject 0x{hr:X8}";
     }
 
-    /// <summary>Liga ou desliga, com o programa aberto, a recepção dos objetos do ChemDraw.</summary>
-    public static void UpdateChemDrawRegistration()
+    /// <summary>Liga ou desliga, com o programa aberto, a recepção dos objetos em CDX.</summary>
+    public static void UpdateCdxRegistration()
     {
         Stop();
         Start(LaunchedForEmbedding);
@@ -118,7 +120,7 @@ public static class OleServer
 
 /// <summary>
 /// Um desenho dentro de um documento do Word. O Word guarda os dados (IPersistStorage), pede a aparência
-/// (IDataObject, em EMF) e manda abrir para editar (IOleObject.DoVerb). Cada mudança na janela do Hexa Draw volta ao
+/// (IDataObject, em EMF) e manda abrir para editar (IOleObject.DoVerb). Cada mudança na janela do HexaDraw volta ao
 /// Word na hora: a imagem é atualizada e o objeto é salvo dentro do documento.
 /// </summary>
 [ComVisible(true)]
@@ -138,13 +140,13 @@ public sealed class EmbeddedObject : IOleObject, ComIDataObject, IPersistStorage
     public EmbeddedObject() => OleServer.Added(this);
 
     public EmbeddedDrawing Drawing { get; private set; } = new();
-    /// <summary>O documento aberto na janela do Hexa Draw (null enquanto o objeto não é editado).</summary>
+    /// <summary>O documento aberto na janela do HexaDraw (null enquanto o objeto não é editado).</summary>
     public DrawingDocument? Document { get; set; }
     public string HostApp { get; private set; } = "Word";
     public string HostDocument { get; private set; } = "";
 
-    public string Title => Drawing.IsChemDraw
-        ? Infrastructure.L.T($"Objeto do ChemDraw em {Name}", $"ChemDraw object in {Name}")
+    public string Title => Drawing.IsCdxObject
+        ? Infrastructure.L.T($"Objeto CDX em {Name}", $"CDX object in {Name}")
         : Infrastructure.L.T($"Objeto em {Name}", $"Object in {Name}");
 
     private string Name => HostDocument.Length > 0 ? HostDocument : HostApp;
@@ -170,7 +172,7 @@ public sealed class EmbeddedObject : IOleObject, ComIDataObject, IPersistStorage
         ForEachOleSink(s => s.OnSave());
     }
 
-    /// <summary>A janela do objeto foi fechada no Hexa Draw.</summary>
+    /// <summary>A janela do objeto foi fechada no HexaDraw.</summary>
     public void Closed()
     {
         if (_closed) return;

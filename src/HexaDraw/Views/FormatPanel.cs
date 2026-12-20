@@ -24,6 +24,8 @@ public sealed class FormatPanel : Border
     private readonly TextBlock _widthText = new() { Width = 40, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
     private readonly Button _font = new() { HorizontalContentAlignment = HorizontalAlignment.Left, Width = 128 };
     private readonly TextBlock _size = new() { Width = 42, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Slider _alpha = new() { Minimum = 0, Maximum = 90, Value = 0, TickFrequency = 5, IsSnapToTickEnabled = true, Width = 150 };
+    private readonly TextBlock _alphaText = new() { Width = 40, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
     private readonly StackPanel _body = new();
     private double _fontSize = 10;
     private bool _syncing;
@@ -36,7 +38,7 @@ public sealed class FormatPanel : Border
         ("#5B3CC4", "Anil", "Indigo"), ("#9C27B0", "Roxo", "Purple"), ("#D6409F", "Magenta", "Magenta"),
     ];
 
-    /// <summary>Fundo dos anéis: pastéis sugeridos (legíveis com traço preto) e cores fortes, como nos esquemas do ChemDraw.</summary>
+    /// <summary>Fundo dos anéis: pastéis sugeridos (legíveis com traço preto) e cores fortes.</summary>
     public static readonly (string Hex, string Pt, string En)[] RingColors =
     [
         ("#FFD6D6", "Rosa-pastel", "Pastel pink"), ("#FFE5C7", "Pêssego", "Peach"), ("#FFF4BF", "Amarelo-pastel", "Pastel yellow"),
@@ -93,7 +95,7 @@ public sealed class FormatPanel : Border
         var fontRow = new StackPanel { Orientation = Orientation.Horizontal };
         _font.SetResourceReference(StyleProperty, "SecondaryButton");
         _font.Content = "Arial";
-        _font.Click += (_, _) => FontMenu().IsOpen = true;
+        _font.Click += (_, _) => MenuToggle.Toggle(_font, FontMenu);
         fontRow.Children.Add(_font);
         var minus = SmallButton("", () => StepSize(-1));
         var plus = SmallButton("", () => StepSize(1));
@@ -120,6 +122,26 @@ public sealed class FormatPanel : Border
         fills.Children.Add(CustomButton(c => ApplyFill(c)));
         _body.Children.Add(fills);
 
+
+        // Transparência do fundo dos anéis e do preenchimento das formas
+        Section("Transparência do fundo e do preenchimento", "Background and fill transparency");
+        var alphaRow = new DockPanel();
+        DockPanel.SetDock(_alphaText, Dock.Right);
+        alphaRow.Children.Add(_alphaText);
+        alphaRow.Children.Add(_alpha);
+        _alpha.SetBinding(ToolTipProperty, Loc("Deixa o fundo dos anéis e o preenchimento das formas selecionados transparentes, para ver o que está por trás. 0% = cor cheia.",
+                                               "Makes the selected ring backgrounds and shape fills see-through. 0% = solid color."));
+        _alpha.ValueChanged += (_, _) =>
+        {
+            _alphaText.Text = $"{_alpha.Value:0}%";
+            if (_syncing || _canvas() is not { } c) return;
+            var n = c.SetFillTransparency(_alpha.Value / 100);
+            _status(n == 0
+                ? L.T("Selecione anéis com fundo ou formas preenchidas para mudar a transparência.", "Select rings with a background or filled shapes to change the transparency.")
+                : L.T($"Transparência {_alpha.Value:0}% em {n} fundo(s) e preenchimento(s).", $"Transparency {_alpha.Value:0}% on {n} background(s) and fill(s)."));
+        };
+        _alphaText.Text = "0%";
+        _body.Children.Add(alphaRow);
         var reset = new Button { Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         reset.SetResourceReference(StyleProperty, "SecondaryButton");
         reset.SetBinding(ContentControl.ContentProperty, Loc("Restaurar a formatação do estilo", "Reset to style formatting"));
@@ -178,6 +200,7 @@ public sealed class FormatPanel : Border
         b.SetBinding(ToolTipProperty, Loc("Outra cor (#RRGGBB)", "Other color (#RRGGBB)"));
         b.Click += (_, _) =>
         {
+            if (MenuToggle.JustClosed(b)) return;
             var box = new TextBox { Text = "#", Width = 110, Margin = new Thickness(0, 0, 6, 0), FontFamily = new FontFamily("Consolas") };
             var ok = new Button();
             ok.SetResourceReference(StyleProperty, "AccentButton");
@@ -190,6 +213,7 @@ public sealed class FormatPanel : Border
             card.SetResourceReference(Border.BackgroundProperty, "B.Menu");
             card.SetResourceReference(Border.BorderBrushProperty, "B.MenuBorder");
             var popup = new Popup { Child = card, PlacementTarget = b, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true };
+            MenuToggle.Watch(b, popup);
             void Go()
             {
                 var text = box.Text.Trim();
@@ -251,7 +275,9 @@ public sealed class FormatPanel : Border
     private void ApplyColor(string? hex) => Run(c => c.ApplyFormat(a => a.Color = hex, b => b.Color = hex, r => r.Color = hex, s => s.Color = hex),
         hex is null ? "Cor automática (a da página)." : $"Cor {hex} aplicada.", hex is null ? "Automatic color (page color)." : $"Color {hex} applied.");
 
-    private void ApplyFill(string? hex) => Run(c => c.ApplyFormat(shape: s => { s.Fill = hex; if (hex is null) s.Filled = false; }),
+    private string? Faded(string? hex) => hex is null || _alpha.Value < 1 ? hex : MoleculeCanvas.WithAlpha(hex, _alpha.Value / 100);
+
+    private void ApplyFill(string? hex) => Run(c => c.ApplyFormat(shape: s => { s.Fill = Faded(hex); if (hex is null) s.Filled = false; }),
         hex is null ? "Formas sem preenchimento." : $"Preenchimento {hex} aplicado às formas.", hex is null ? "Shapes without fill." : $"Fill {hex} applied to shapes.");
 
     private void FillRings(string? hex)
@@ -262,7 +288,7 @@ public sealed class FormatPanel : Border
             _status(L.T("Selecione os anéis (ou a molécula inteira) para pintar o fundo.", "Select the rings (or the whole molecule) to color the background."));
             return;
         }
-        var n = c.FillRings(hex);
+        var n = c.FillRings(Faded(hex));
         _status(n == 0
             ? L.T("Nenhum anel inteiro na seleção.", "No complete ring in the selection.")
             : hex is null ? L.T($"Fundo removido de {n} anel(is).", $"Background removed from {n} ring(s).")
@@ -309,6 +335,9 @@ public sealed class FormatPanel : Border
             if (glass > 0) parts.Add(L.T($"{glass} peça(s) de vidraria", $"{glass} glassware piece(s)"));
             _summary.Text = L.T("Selecionado: ", "Selected: ") + (parts.Count > 0 ? string.Join(", ", parts) : L.T("átomos", "atoms"));
             _width.Value = bonds.Select(b => b.Width ?? 1).FirstOrDefault(1);
+            var fillColor = c.SelectedShapes.Select(s => s.Fill).FirstOrDefault(f => f is not null)
+                ?? c.Molecule.RingFills.FirstOrDefault(f => f.Atoms.All(c.SelectedAtoms.Contains))?.Color;
+            _alpha.Value = Math.Round(MoleculeCanvas.TransparencyOf(fillColor) * 20) * 5;
             var first = c.SelectedAtoms.FirstOrDefault(a => MoleculeRenderer.IsLabeled(c.Molecule, a));
             _font.Content = first?.Font ?? c.Document.Style.FontFamily;
             _fontSize = first?.FontSize ?? Math.Round(c.Document.Style.FontSize * 72 / 96);

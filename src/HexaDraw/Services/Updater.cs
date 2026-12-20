@@ -73,7 +73,7 @@ public static class Updater
         finally { _busy = false; }
     }
 
-    /// <summary>Instala a versão baixada e abre o Hexa Draw de novo.</summary>
+    /// <summary>Instala a versão baixada e abre o HexaDraw de novo.</summary>
     public static void RestartNow()
     {
         var asset = _ready?.TargetFullRelease ?? SafePending();

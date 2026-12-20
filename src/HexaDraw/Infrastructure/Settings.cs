@@ -26,9 +26,15 @@ public sealed class Settings
     /// <summary>"cm" (padrão) ou "in".</summary>
     public string RulerUnit { get; set; } = "cm";
     /// <summary>Mostra a tela inicial (desenhos recentes) ao abrir o programa.</summary>
+    /// <summary>Sem uso desde a 1.7 (a tela inicial sempre aparece); fica para ler configurações antigas.</summary>
     public bool ShowStartScreen { get; set; } = true;
     /// <summary>Procura e baixa versões novas sozinho (na versão instalada), depois da abertura.</summary>
     public bool AutoUpdate { get; set; } = true;
+    /// <summary>Versão dos termos de uso já aceita no assistente da primeira abertura (0 = ainda não).</summary>
+    public int TermsAccepted { get; set; }
+
+    // Estilos de documento criados pelo usuário (Propriedades do documento › Salvar como estilo).
+    public List<Drawing.StyleData> CustomStyles { get; set; } = [];
 
     // Janela 3D
     public string View3DStyle { get; set; } = "BallAndStick";
@@ -36,7 +42,9 @@ public sealed class Settings
     public bool View3DMultipleBonds { get; set; } = true;
     public bool View3DShadows { get; set; } = true;
     public bool View3DAmbientOcclusion { get; set; } = true;
-    public bool View3DOutline { get; set; } = true;
+    public bool View3DOutline { get; set; }
+    // 17 = já tirou o contorno preto dos modelos 3D (a 1.7 desliga uma vez para quem vinha com ele ligado).
+    public int View3DVersion { get; set; }
     public double View3DOutlineWidth { get; set; } = 1.6;
     public double View3DSpecular { get; set; } = 0.55;
     public bool View3DDepthCue { get; set; }

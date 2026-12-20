@@ -1,4 +1,4 @@
-using HexaDraw.Chemistry;
+﻿using HexaDraw.Chemistry;
 using HexaDraw.Drawing;
 using HexaDraw.Infrastructure;
 using Microsoft.Win32;
@@ -27,6 +27,9 @@ public sealed class Viewer3DWindow : Window
     private readonly TextBlock _title = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _info = new() { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, LineHeight = 19 };
     private readonly TextBlock _optStatus = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), LineHeight = 18 };
+    private readonly ProgressBar _optProgress = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0), Minimum = 0, Maximum = 100, Visibility = Visibility.Collapsed };
+    private readonly Border _optDone = new() { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly TextBlock _optDoneText = new() { FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _toolStatus = new() { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
     private readonly Button _optimize = new() { Margin = new Thickness(0, 10, 8, 0) };
     private readonly Button _stop = new() { Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
@@ -72,6 +75,7 @@ public sealed class Viewer3DWindow : Window
         });
         WindowFit.ConstrainMaximize(this);   // maximizar cabe na área útil
         SourceInitialized += (_, _) => WindowFit.PaintFrame(this);
+        WindowFit.KeepOwnerVisible(this);
         Closing += (_, e) => { if (_keep) { e.Cancel = true; HideViewer(); } };
         StateChanged += (_, _) => _maxButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
         LoadOptions();
@@ -302,7 +306,14 @@ public sealed class Viewer3DWindow : Window
         row.Children.Add(_optimize);
         row.Children.Add(_stop);
         body.Children.Add(row);
+        _optProgress.SetResourceReference(ForegroundProperty, "B.Accent");
+        body.Children.Add(_optProgress);
         body.Children.Add(_optStatus);
+        // Aviso de concluído: método, energia e tempo, em destaque.
+        _optDone.SetResourceReference(Border.BackgroundProperty, "B.AccentSoft");
+        _optDoneText.SetResourceReference(TextBlock.ForegroundProperty, "B.AccentSoftText");
+        _optDone.Child = _optDoneText;
+        body.Children.Add(_optDone);
         UpdateToolStatus();
         return card;
     }
@@ -326,16 +337,13 @@ public sealed class Viewer3DWindow : Window
             b.Click += (_, _) => run();
             wrap.Children.Add(b);
         }
-        Add("Imagem PNG", "PNG image", "\uEB9F", ExportImage);
-        Add("MOL2", "MOL2", "\uE8A5", () => ExportText("MOL2 (Tripos) (*.mol2)|*.mol2", ".mol2", s => Export3D.Mol2(s)));
-        Add("PDBQT", "PDBQT", "\uE8A5", ExportPdbqt);
-        Add("XYZ", "XYZ", "\uE8A5", () => ExportText("XYZ (*.xyz)|*.xyz", ".xyz", s => s.ToXyz()));
-        Add("MOL 3D", "MOL 3D", "\uE8A5", () => ExportText("MOL V2000 3D (*.mol)|*.mol", ".mol", Export3D.Mol3D));
+        Add("Exportar…", "Export…", "\uEDE1", ExportAll);
+        if (wrap.Children[^1] is Button exportButton) exportButton.SetResourceReference(StyleProperty, "AccentButton");
         body.Children.Add(wrap);
         var note = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap };
         note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
-        note.SetBinding(TextBlock.TextProperty, Loc("A imagem sai com 3600 pixels no lado maior. MOL2 e PDBQT levam cargas de Gasteiger; o PDBQT já vem com as ligações giráveis para o AutoDock Vina.",
-                                                    "The image is 3600 pixels on the long side. MOL2 and PDBQT carry Gasteiger charges; the PDBQT includes rotatable bonds for AutoDock Vina."));
+        note.SetBinding(TextBlock.TextProperty, Loc("Escolha o formato na janela de salvar: MOL2 (padrão), SDF, MOL 3D, PDB, PDBQT, XYZ, CML, entrada do Gaussian ou do ORCA, e imagem PNG (3600 pixels, com fundo ou transparente). MOL2 e PDBQT levam cargas de Gasteiger; o PDBQT já vem com as ligações giráveis para o AutoDock Vina.",
+                                                    "Pick the format in the save window: MOL2 (default), SDF, MOL 3D, PDB, PDBQT, XYZ, CML, Gaussian or ORCA input, and PNG image (3600 pixels, with background or transparent). MOL2 and PDBQT carry Gasteiger charges; the PDBQT includes rotatable bonds for AutoDock Vina."));
         body.Children.Add(note);
         return card;
     }
@@ -353,6 +361,7 @@ public sealed class Viewer3DWindow : Window
     private void LoadOptions()
     {
         var s = Settings.Current;
+        if (s.View3DVersion < 17) { s.View3DOutline = false; s.View3DVersion = 17; }
         _options = new Render3DOptions
         {
             Style = Enum.TryParse<Style3D>(s.View3DStyle, out var st) ? st : Style3D.BallAndStick,
@@ -496,7 +505,7 @@ public sealed class Viewer3DWindow : Window
             cam.PanX *= res;
             cam.PanY *= res;
         }
-        var px = _quick.Render(_structure, _positions, cam, _options with { Supersample = 1 }, rw, rh);
+        var px = _quick.Render(_structure, _positions, cam, _options with { Supersample = (long)rw * rh <= 700_000 ? 2 : 1 }, rw, rh);
         Present(px, rw, rh, res);
         if (scheduleFinal && !_spinning) { _idle.Stop(); _idle.Start(); }
     }
@@ -511,7 +520,8 @@ public sealed class Viewer3DWindow : Window
         var s = _structure;
         var pos = (V3[])_positions.Clone();
         var cam = _camera.Copy();
-        var ss = (long)w * h <= 2_500_000 ? 2 : 1;
+        // Antisserrilhado: 3×3 amostras por pixel na imagem parada (2×2 em telas muito grandes).
+        var ss = (long)w * h <= 2_500_000 ? 3 : 2;
         var opt = _options with { Supersample = ss };
         byte[] px;
         try { px = await Task.Run(() => _final.Render(s, pos, cam, opt, w, h)); }
@@ -632,8 +642,8 @@ public sealed class Viewer3DWindow : Window
         var exe = QuantumTools.Find(_method);
         _toolStatus.Text = exe is not null
             ? L.T($"{info.Name} pronto: {exe}", $"{info.Name} ready: {exe}")
-            : L.T($"{info.Name} ainda não está no computador. Ao otimizar, o Hexa Draw pergunta se pode baixar ({info.Size / 1e6:0.0} MB, licença {info.License}).",
-                  $"{info.Name} is not on this computer yet. When you optimize, Hexa Draw asks before downloading it ({info.Size / 1e6:0.0} MB, {info.License} license).");
+            : L.T($"{info.Name} ainda não está no computador. Ao otimizar, o HexaDraw pergunta se pode baixar ({info.Size / 1e6:0.0} MB, licença {info.License}).",
+                  $"{info.Name} is not on this computer yet. When you optimize, HexaDraw asks before downloading it ({info.Size / 1e6:0.0} MB, {info.License} license).");
     }
 
     private Task OptimizeAsync() => OptimizeAsync(_method);
@@ -647,7 +657,12 @@ public sealed class Viewer3DWindow : Window
         s.SetPositions(_positions);
         _optimize.IsEnabled = false;
         _stop.Visibility = Visibility.Visible;
+        _optDone.Visibility = Visibility.Collapsed;
+        _optProgress.Visibility = Visibility.Visible;
+        _optProgress.IsIndeterminate = method == OptimizationMethod.Mopac;
+        _optProgress.Value = 0;
         var watch = System.Diagnostics.Stopwatch.StartNew();
+        var cycles = 0;
         try
         {
             OptimizationResult result;
@@ -658,7 +673,11 @@ public sealed class Viewer3DWindow : Window
                 {
                     if (cts.IsCancellationRequested || _structure != s) return;
                     _positions = p;
-                    _optStatus.Text = L.T($"Campo de força: passo {step}, E = {e:0.0} kcal/mol", $"Force field: step {step}, E = {e:0.0} kcal/mol");
+                    // Até 3000 passos; a escala logarítmica acompanha melhor, porque quase toda a queda de energia vem no começo.
+                    var pct = Math.Min(99, 100 * Math.Log(1 + step) / Math.Log(3001));
+                    _optProgress.Value = pct;
+                    _optStatus.Text = L.T($"Campo de força: {pct:0}% · passo {step} · E = {e:0.0} kcal/mol · {watch.Elapsed.TotalSeconds:0.0} s",
+                                          $"Force field: {pct:0}% · step {step} · E = {e:0.0} kcal/mol · {watch.Elapsed.TotalSeconds:0.0} s");
                     RenderQuick();
                 }), cts.Token), cts.Token);
             }
@@ -674,6 +693,11 @@ public sealed class Viewer3DWindow : Window
                     {
                         if (cts.IsCancellationRequested || _structure != s) return;
                         _positions = p;
+                        // O xTB costuma convergir em até ~200 ciclos.
+                        cycles++;
+                        var pct = Math.Min(99, cycles * 100.0 / 200);
+                        _optProgress.Value = pct;
+                        _optStatus.Text = L.T($"{info.Name}: {pct:0}% · ciclo {cycles} · {watch.Elapsed.TotalSeconds:0.0} s", $"{info.Name}: {pct:0}% · cycle {cycles} · {watch.Elapsed.TotalSeconds:0.0} s");
                         RenderQuick();
                     }), null, cts.Token)
                     : await QuantumTools.RunMopacAsync(start, exe, null, cts.Token);
@@ -684,6 +708,11 @@ public sealed class Viewer3DWindow : Window
             var energy = result.Unit == "Eh" ? $"{result.Energy:0.000000} Eh" : $"{result.Energy:0.00} {result.Unit}";
             _optStatus.Text = L.T($"{result.Method}: {energy} · {(result.Converged ? "convergiu" : "parou antes de convergir")} · {watch.Elapsed.TotalSeconds:0.0} s",
                                   $"{result.Method}: {energy} · {(result.Converged ? "converged" : "stopped before converging")} · {watch.Elapsed.TotalSeconds:0.0} s");
+            _optProgress.IsIndeterminate = false;
+            _optProgress.Value = 100;
+            _optDoneText.Text = L.T($"✓ Otimização concluída em {Elapsed(watch.Elapsed)}: {result.Method}, {energy}{(result.Converged ? "" : " (parou antes de convergir)")}.",
+                                    $"✓ Optimization finished in {Elapsed(watch.Elapsed)}: {result.Method}, {energy}{(result.Converged ? "" : " (stopped before converging)")}.");
+            _optDone.Visibility = Visibility.Visible;
             RenderQuick(scheduleFinal: true);
         }
         catch (OperationCanceledException)
@@ -699,6 +728,7 @@ public sealed class Viewer3DWindow : Window
         {
             if (_optCts == cts)
             {
+                _optProgress.Visibility = Visibility.Collapsed;
                 _optimize.IsEnabled = true;
                 _stop.Visibility = Visibility.Collapsed;
                 UpdateToolStatus();
@@ -711,9 +741,9 @@ public sealed class Viewer3DWindow : Window
     {
         var t = QuantumTools.Info(method);
         var answer = Dialog.Show(this, L.T($"Baixar {t.Name}?", $"Download {t.Name}?"),
-            L.T($"O {t.Name} {t.Version} não vem com o Hexa Draw. Ele será baixado do GitHub oficial ({t.Homepage}), {t.Size / 1e6:0.0} MB, "
+            L.T($"O {t.Name} {t.Version} não vem com o HexaDraw. Ele será baixado do GitHub oficial ({t.Homepage}), {t.Size / 1e6:0.0} MB, "
                 + $"para {QuantumTools.ToolsFolder}, e rodará como programa separado.\n\nLicença: {t.License}. Ao publicar resultados, cite: {t.Citation}.",
-                $"{t.Name} {t.Version} does not ship with Hexa Draw. It will be downloaded from the official GitHub ({t.Homepage}), {t.Size / 1e6:0.0} MB, "
+                $"{t.Name} {t.Version} does not ship with HexaDraw. It will be downloaded from the official GitHub ({t.Homepage}), {t.Size / 1e6:0.0} MB, "
                 + $"to {QuantumTools.ToolsFolder}, and run as a separate program.\n\nLicense: {t.License}. When publishing results, cite: {t.Citation}."),
             DialogKind.Question, [L.T("Baixar", "Download"), L.T("Cancelar", "Cancel")], 0, 1);
         if (answer != 0) return null;
@@ -733,15 +763,47 @@ public sealed class Viewer3DWindow : Window
         return s;
     }
 
-    private void ExportText(string filter, string ext, Func<Structure3D, string> write)
+    /// <summary>Formatos do botão Exportar, na ordem da janela de salvar (o primeiro, MOL2, é o padrão).</summary>
+    private static readonly (string Pt, string En, string Ext, Func<Structure3D, string>? Write)[] Formats3D =
+    [
+        ("MOL2 (Tripos, com cargas)", "MOL2 (Tripos, with charges)", ".mol2", s => Export3D.Mol2(s)),
+        ("SDF 3D", "SDF 3D", ".sdf", Export3D.Sdf),
+        ("MOL V2000 3D", "MOL V2000 3D", ".mol", Export3D.Mol3D),
+        ("PDB", "PDB", ".pdb", Export3D.Pdb),
+        ("PDBQT (AutoDock, Vina)", "PDBQT (AutoDock, Vina)", ".pdbqt", null),
+        ("XYZ", "XYZ", ".xyz", s => s.ToXyz()),
+        ("CML (Chemical Markup Language)", "CML (Chemical Markup Language)", ".cml", Export3D.Cml),
+        ("Entrada do Gaussian", "Gaussian input", ".gjf", Export3D.Gaussian),
+        ("Entrada do ORCA", "ORCA input", ".inp", Export3D.Orca),
+        ("Imagem PNG com fundo", "PNG image with background", ".png", null),
+        ("Imagem PNG transparente", "Transparent PNG image", ".png", null),
+    ];
+
+    /// <summary>Um botão só: o formato é escolhido na janela de salvar.</summary>
+    private void ExportAll()
     {
         if (Current() is not { } s) return;
-        var dialog = new SaveFileDialog { Filter = filter, FileName = SafeName, DefaultExt = ext };
+        var dialog = new SaveFileDialog
+        {
+            Filter = string.Join("|", Formats3D.Select(f => $"{L.T(f.Pt, f.En)} (*{f.Ext})|*{f.Ext}")),
+            FilterIndex = 1, FileName = SafeName, DefaultExt = ".mol2", AddExtension = true,
+        };
         if (dialog.ShowDialog(this) != true) return;
+        var format = Formats3D[Math.Clamp(dialog.FilterIndex - 1, 0, Formats3D.Length - 1)];
+        var path = dialog.FileName;
+        if (!path.EndsWith(format.Ext, StringComparison.OrdinalIgnoreCase)) path += format.Ext;
+        if (format.Ext == ".png") { ExportImageTo(path, transparent: format.En.StartsWith("Transparent", StringComparison.Ordinal)); return; }
         try
         {
-            File.WriteAllText(dialog.FileName, write(s));
-            _optStatus.Text = L.T("Exportado: ", "Exported: ") + dialog.FileName;
+            if (format.Ext == ".pdbqt")
+            {
+                File.WriteAllText(path, Export3D.Pdbqt(s, out var torsions, out var partial));
+                _optStatus.Text = L.T($"PDBQT exportado com {torsions} ligações giráveis{(partial ? " (só o maior fragmento)" : "")}: {path}",
+                                      $"PDBQT exported with {torsions} rotatable bonds{(partial ? " (largest fragment only)" : "")}: {path}");
+                return;
+            }
+            File.WriteAllText(path, format.Write!(s));
+            _optStatus.Text = L.T($"{format.Pt} exportado: {path}", $"{format.En} exported: {path}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -749,22 +811,13 @@ public sealed class Viewer3DWindow : Window
         }
     }
 
-    private void ExportPdbqt()
-    {
-        if (Current() is not { } s) return;
-        var dialog = new SaveFileDialog { Filter = "PDBQT (AutoDock, Vina) (*.pdbqt)|*.pdbqt", FileName = SafeName, DefaultExt = ".pdbqt" };
-        if (dialog.ShowDialog(this) != true) return;
-        try
-        {
-            File.WriteAllText(dialog.FileName, Export3D.Pdbqt(s, out var torsions, out var partial));
-            _optStatus.Text = L.T($"PDBQT exportado com {torsions} ligações giráveis{(partial ? " (só o maior fragmento)" : "")}: {dialog.FileName}",
-                                  $"PDBQT exported with {torsions} rotatable bonds{(partial ? " (largest fragment only)" : "")}: {dialog.FileName}");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Dialog.Warn(this, L.T("Não foi possível exportar", "Could not export"), ex.Message);
-        }
-    }
+    /// <summary>Para o autoteste: o texto de cada formato.</summary>
+    internal static IEnumerable<(string Ext, string Text)> ExportTextsForTest(Structure3D s) =>
+        Formats3D.Where(f => f.Write is not null).Select(f => (f.Ext, f.Write!(s)));
+
+    private static string Elapsed(TimeSpan t) => t.TotalSeconds < 60
+        ? L.T($"{t.TotalSeconds:0.0} s", $"{t.TotalSeconds:0.0} s")
+        : L.T($"{(int)t.TotalMinutes} min {t.Seconds} s", $"{(int)t.TotalMinutes} min {t.Seconds} s");
 
     /// <summary>Câmera e opções da imagem em alta resolução (lado maior = <paramref name="longSide"/>), iguais às da tela.</summary>
     private (Structure3D S, V3[] P, Camera3D Cam, Render3DOptions Opt, int W, int H) PrepareImage(int longSide, bool transparent)
@@ -790,24 +843,18 @@ public sealed class Viewer3DWindow : Window
         return (px, job.W, job.H);
     }
 
-    private async void ExportImage()
+    private async void ExportImageTo(string path, bool transparent)
     {
         if (_structure is null) return;
-        var dialog = new SaveFileDialog
-        {
-            Filter = L.T("PNG com fundo (*.png)|*.png|PNG transparente (*.png)|*.png", "PNG with background (*.png)|*.png|Transparent PNG (*.png)|*.png"),
-            FileName = SafeName + "-3D", DefaultExt = ".png",
-        };
-        if (dialog.ShowDialog(this) != true) return;
         _optStatus.Text = L.T("Gerando a imagem em alta resolução…", "Rendering the high-resolution image…");
         try
         {
-            var (px, w, h) = await RenderImageForTestAsync(3600, dialog.FilterIndex == 2);
+            var (px, w, h) = await RenderImageForTestAsync(3600, transparent);
             var bmp = BitmapSource.Create(w, h, 300, 300, PixelFormats.Pbgra32, null, px, w * 4);
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(bmp));
-            await using (var fs = File.Create(dialog.FileName)) enc.Save(fs);
-            _optStatus.Text = L.T($"Imagem {w}×{h} exportada: {dialog.FileName}", $"Image {w}×{h} exported: {dialog.FileName}");
+            await using (var fs = File.Create(path)) enc.Save(fs);
+            _optStatus.Text = L.T($"Imagem {w}×{h} exportada: {path}", $"Image {w}×{h} exported: {path}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
         {
@@ -828,6 +875,7 @@ public sealed class Viewer3DWindow : Window
         _final.Render(s, s.Positions(), cam, _options with { Supersample = 2 }, 320, 240);
         _ = Export3D.Mol2(s);
         _ = Export3D.Pdbqt(s, out _, out _);
+        foreach (var _ in ExportTextsForTest(s)) { }
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = Top = -32000;
         ShowActivated = false;

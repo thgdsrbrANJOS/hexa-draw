@@ -55,7 +55,7 @@ public static class MoleculeRenderer
         if (options.SelectedArrows is { Count: > 0 } selArrows)
         {
             var pen = new Pen(options.Highlight, k * 0.32) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-            foreach (var r in selArrows) dc.DrawLine(pen, new Point(r.X1 * k, r.Y1 * k), new Point(r.X2 * k, r.Y2 * k));
+            foreach (var r in selArrows) dc.DrawGeometry(null, pen, Polyline(ArrowPath.Points(r).Select(p => new Point(p.X * k, p.Y * k)).ToList()));
         }
         if (options.HoverBond is { } hb)
             dc.DrawLine(new Pen(options.HoverBrush, k * 0.28) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, P(hb.A), P(hb.B));
@@ -64,7 +64,11 @@ public static class MoleculeRenderer
 
         // Formas ficam por baixo de tudo (molduras e destaques atrás da molécula).
         if (mol.Shapes.Count > 0) Hoses.Update(mol);
-        foreach (var shape in mol.Shapes) DrawShape(dc, shape, style, options.SelectedShapes?.Contains(shape) == true ? options.Highlight : null);
+        // Mangueira sem caminho livre vai por trás da vidraria; as outras ficam na ordem normal.
+        foreach (var shape in mol.Shapes.Where(s => s.Kind == ShapeKind.Hose && s.RouteBehind))
+            DrawShape(dc, shape, style, options.SelectedShapes?.Contains(shape) == true ? options.Highlight : null);
+        foreach (var shape in mol.Shapes.Where(s => !(s.Kind == ShapeKind.Hose && s.RouteBehind)))
+            DrawShape(dc, shape, style, options.SelectedShapes?.Contains(shape) == true ? options.Highlight : null);
 
         // Fundo dos anéis pintados: polígono preenchido por baixo das ligações.
         foreach (var fill in mol.RingFills)
@@ -288,7 +292,7 @@ public static class MoleculeRenderer
         if ((r2 - r1) * u > 0) dc.DrawLine(pen, r1, r2);
     }
 
-    /// <summary>Ligação háptica: do centro do anel (ou da cadeia π) até o metal, como no ChemDraw.</summary>
+    /// <summary>Ligação háptica: do centro do anel (ou da cadeia π) até o metal.</summary>
     private static void DrawHapto(DrawingContext dc, Molecule mol, HaptoBond h, DrawingStyle style, Pen pen, double labelRadius, Func<Atom, Point> P)
     {
         if (h.Atoms.Count == 0) return;
@@ -385,28 +389,170 @@ public static class MoleculeRenderer
         return g;
     }
 
-    private static void DrawArrow(DrawingContext dc, Arrow arrow, DrawingStyle style, Pen pen)
+    private static StreamGeometry Polyline(IReadOnlyList<Point> pts)
     {
-        var k = style.BondLength;
-        var a = new Point(arrow.X1 * k, arrow.Y1 * k);
-        var b = new Point(arrow.X2 * k, arrow.Y2 * k);
-        var v = b - a;
-        if (v.Length < 1) return;
-        var u = v / v.Length;
-        var n = new Vector(-u.Y, u.X);
-        var headLength = k * 0.42;
-        var headHalf = k * 0.16;
         var g = new StreamGeometry();
         using (var c = g.Open())
         {
-            c.BeginFigure(b, true, true);
-            c.LineTo(b - u * headLength + n * headHalf, true, false);
-            c.LineTo(b - u * headLength * 0.78, true, false);
-            c.LineTo(b - u * headLength - n * headHalf, true, false);
+            c.BeginFigure(pts[0], false, false);
+            c.PolyLineTo(pts.Skip(1).ToList(), true, true);
         }
         g.Freeze();
-        dc.DrawLine(pen, a, b - u * headLength * 0.7);
-        dc.DrawGeometry(Ink, null, g);
+        return g;
+    }
+
+    /// <summary>
+    /// Seta reta ou curva, com o tipo (reação, equilíbrio, retrossíntese, ressonância, meia seta, "não ocorre") e a ponta
+    /// (cheia, grande, aberta, vazada). A linha para antes da ponta, para a ponta ficar limpa.
+    /// </summary>
+    private static void DrawArrow(DrawingContext dc, Arrow arrow, DrawingStyle style, Pen pen)
+    {
+        var k = style.BondLength;
+        var pts = ArrowPath.Points(arrow).Select(p => new Point(p.X * k, p.Y * k)).ToList();
+        if ((pts[^1] - pts[0]).Length < 1 && Math.Abs(arrow.Bend) < 1) return;
+        var scale = arrow.Head == ArrowHead.Large ? 1.6 : 1.0;
+        var headLength = k * 0.42 * scale;
+        var headHalf = k * 0.16 * scale;
+        var gap = k * 0.14;
+
+        switch (arrow.Kind)
+        {
+            case ArrowKind.Equilibrium or ArrowKind.EquilibriumFull:
+                {
+                    // Duas setas paralelas, em sentidos opostos. No equilíbrio de livro, meias setas (farpa para fora).
+                    var (a, b) = (pts[0], pts[^1]);
+                    var u = b - a; u.Normalize();
+                    var n = new Vector(-u.Y, u.X);
+                    var half = arrow.Kind == ArrowKind.Equilibrium;
+                    var top = new List<Point> { a - n * gap, b - n * gap };
+                    var bottom = new List<Point> { b + n * gap, a + n * gap };
+                    Shaft(dc, pen, top, headLength, arrow.Head);
+                    Head(dc, pen, top, headLength, headHalf, arrow.Head, half ? -1 : 0);
+                    Shaft(dc, pen, bottom, headLength, arrow.Head);
+                    Head(dc, pen, bottom, headLength, headHalf, arrow.Head, half ? -1 : 0);
+                    return;
+                }
+            case ArrowKind.Retrosynthesis:
+                {
+                    // ⇒: duas linhas e uma ponta aberta larga.
+                    var (a, b) = (pts[0], pts[^1]);
+                    var u = b - a; u.Normalize();
+                    var n = new Vector(-u.Y, u.X);
+                    var w = gap * 1.1;
+                    var back = b - u * (w * 1.9);
+                    dc.DrawLine(pen, a + n * w, back + n * w);
+                    dc.DrawLine(pen, a - n * w, back - n * w);
+                    var g = new StreamGeometry();
+                    using (var c = g.Open())
+                    {
+                        c.BeginFigure(b - u * (w * 2.6) + n * (w * 2.2), false, false);
+                        c.LineTo(b, true, true);
+                        c.LineTo(b - u * (w * 2.6) - n * (w * 2.2), true, true);
+                    }
+                    g.Freeze();
+                    dc.DrawGeometry(null, pen, g);
+                    return;
+                }
+            case ArrowKind.Resonance:
+                {
+                    Shaft(dc, pen, pts, headLength, arrow.Head, bothEnds: true);
+                    Head(dc, pen, pts, headLength, headHalf, arrow.Head, 0);
+                    var reversed = Enumerable.Reverse(pts).ToList();
+                    Head(dc, pen, reversed, headLength, headHalf, arrow.Head, 0);
+                    return;
+                }
+            default:
+                {
+                    Shaft(dc, pen, pts, headLength, arrow.Head);
+                    Head(dc, pen, pts, headLength, headHalf, arrow.Head, arrow.Kind == ArrowKind.Half ? 1 : 0);
+                    if (arrow.Kind == ArrowKind.NoReaction)
+                    {
+                        // "Não ocorre": um X no meio da seta.
+                        var hp = ArrowPath.Handle(arrow);
+                        var m = new Point(hp.X * k, hp.Y * k);
+                        var d = k * 0.22;
+                        dc.DrawLine(pen, m + new Vector(-d, -d), m + new Vector(d, d));
+                        dc.DrawLine(pen, m + new Vector(-d, d), m + new Vector(d, -d));
+                    }
+                    return;
+                }
+        }
+    }
+
+    /// <summary>Corta a linha onde a ponta começa (no fim e, se pedido, no começo) e desenha o resto.</summary>
+    private static void Shaft(DrawingContext dc, Pen pen, List<Point> pts, double headLength, ArrowHead head, bool bothEnds = false)
+    {
+        // Ponta aberta: a linha vai até a ponta; nas cheias, para no recorte da ponta.
+        var cut = head == ArrowHead.Open ? 0 : headLength * 0.7;
+        var line = Trim(pts, cut, fromEnd: true);
+        if (bothEnds) line = Trim(line, cut, fromEnd: false);
+        if (line.Count >= 2) dc.DrawGeometry(null, pen, Polyline(line));
+    }
+
+    private static List<Point> Trim(List<Point> pts, double length, bool fromEnd)
+    {
+        if (length <= 0) return pts;
+        var list = fromEnd ? pts.ToList() : Enumerable.Reverse(pts).ToList();
+        var remaining = length;
+        while (list.Count >= 2)
+        {
+            var seg = (list[^1] - list[^2]).Length;
+            if (seg > remaining)
+            {
+                var u = list[^2] - list[^1]; u.Normalize();
+                list[^1] += u * remaining;
+                break;
+            }
+            remaining -= seg;
+            list.RemoveAt(list.Count - 1);
+        }
+        if (!fromEnd) list.Reverse();
+        return list;
+    }
+
+    /// <summary>
+    /// Ponta no fim da linha, apontando na direção da tangente. <paramref name="side"/>: 0 = as duas farpas, 1 ou −1 =
+    /// meia seta (uma farpa só, de um lado).
+    /// </summary>
+    private static void Head(DrawingContext dc, Pen pen, List<Point> pts, double length, double half, ArrowHead head, int side)
+    {
+        var tip = pts[^1];
+        // Tangente: do ponto que fica a um comprimento de ponta antes, para a ponta acompanhar a curva.
+        var back = Trim(pts, length * 0.8, fromEnd: true)[^1];
+        var u = tip - back;
+        if (u.Length < 1e-6) u = pts[^1] - pts[^2];
+        u.Normalize();
+        var n = new Vector(-u.Y, u.X);
+        var left = tip - u * length + n * half;
+        var right = tip - u * length - n * half;
+        var notch = tip - u * (length * 0.78);
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            if (head == ArrowHead.Open)
+            {
+                c.BeginFigure(side < 0 ? right : left, false, false);
+                c.LineTo(tip, true, true);
+                if (side == 0) c.LineTo(right, true, true);
+            }
+            else if (side != 0)
+            {
+                c.BeginFigure(tip, true, true);
+                c.LineTo(side > 0 ? left : right, true, false);
+                c.LineTo(notch, true, false);
+            }
+            else
+            {
+                c.BeginFigure(tip, true, true);
+                c.LineTo(left, true, false);
+                c.LineTo(head == ArrowHead.Hollow ? tip - u * length : notch, true, false);
+                c.LineTo(right, true, false);
+            }
+        }
+        g.Freeze();
+        if (head == ArrowHead.Open) dc.DrawGeometry(null, new Pen(pen.Brush, pen.Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, g);
+        else if (head == ArrowHead.Hollow) dc.DrawGeometry(new SolidColorBrush((_palette ?? DrawingPalette.Light).Page), new Pen(Ink, pen.Thickness) { LineJoin = PenLineJoin.Miter }, g);
+        else dc.DrawGeometry(Ink, null, g);
     }
 
     /// <summary>Rótulo do átomo: símbolo centrado no átomo, hidrogênios do lado livre, carga sobrescrita.</summary>
@@ -420,7 +566,7 @@ public static class MoleculeRenderer
         var fs = atom.FontSize is { } pt ? pt * 96 / 72 : style.FontSize;
         var symbol = Text(atom.Element, fs);
         var h = mol.ImplicitHydrogens(atom);
-        // Hidrogênios à esquerda quando as ligações saem para a direita (HO–, H2N–), como no ChemDraw.
+        // Hidrogênios à esquerda quando as ligações saem para a direita (HO–, H2N–).
         var neighbors = mol.Neighbors(atom).ToList();
         var hLeft = neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1;
 

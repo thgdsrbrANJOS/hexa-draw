@@ -18,8 +18,8 @@ if ($LASTEXITCODE) { throw "dotnet publish falhou" }
 
 # A versão anterior publicada, para o vpk gerar o delta (atualização só com o que mudou).
 vpk download github --repoUrl $repo -o $out --token (gh auth token)
-vpk pack -u HexaDraw -v $v -p $pub -e HexaDraw.exe --packTitle "Hexa Draw" --packAuthors "Hexa Draw" `
-    -i "$root\src\HexaDraw\Assets\hexadraw.ico" -o $out
+vpk pack -u HexaDraw -v $v -p $pub -e HexaDraw.exe --packTitle "HexaDraw" --packAuthors "Thiago Anjos" `
+    -i "$root\src\HexaDraw\Assets\hexadraw.ico" --splashImage "$root\src\HexaDraw\Assets\logo-256.png" -o $out
 if ($LASTEXITCODE) { throw "vpk pack falhou" }
 
 $files = @("$out\HexaDraw-win-Setup.exe", "$out\releases.win.json", "$out\RELEASES") +
@@ -27,7 +27,7 @@ $files = @("$out\HexaDraw-win-Setup.exe", "$out\releases.win.json", "$out\RELEAS
 "Arquivos da versão ${v}:"; $files | ForEach-Object { "  " + (Split-Path $_ -Leaf) + "  " + [int]((Get-Item $_).Length / 1KB) + " KB" }
 
 if ($Publicar) {
-    gh release create "v$v" @files --repo $repo --title "Hexa Draw $v" --notes-file "$root\release-notes\$v.pt.md"
+    gh release create "v$v" @files --repo $repo --title "HexaDraw $v" --notes-file "$root\release-notes\$v.pt.md"
     if ($LASTEXITCODE) { throw "gh release create falhou" }
     "Publicado: $repo/releases/tag/v$v"
 }

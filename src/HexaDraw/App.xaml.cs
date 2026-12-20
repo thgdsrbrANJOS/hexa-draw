@@ -21,10 +21,10 @@ public partial class App : Application
         base.OnStartup(e);
         Services.Ole.Native.OleInitialize(IntPtr.Zero);   // área de transferência do OLE e servidor de objetos (o WPF também chama; repetir é inofensivo)
         // --ole-inspect <arquivo>: lista o armazenamento composto de um objeto OLE (diagnóstico), grava ao lado e sai.
-        // --cdx-check <arquivo.cdx> e --cdx-write <pasta>: diagnóstico do CDX (ida e volta com o ChemDraw).
+        // --cdx-check <arquivo.cdx> e --cdx-write <pasta>: diagnóstico do CDX (ida e volta).
         if (Array.IndexOf(e.Args, "--cdx-check") is var cc and >= 0 && cc + 1 < e.Args.Length) { Services.Ole.OleTools.CheckCdx(e.Args[cc + 1]); Shutdown(0); return; }
         if (Array.IndexOf(e.Args, "--cdx-write") is var cw and >= 0 && cw + 1 < e.Args.Length) { Services.Ole.OleTools.WriteSamples(e.Args[cw + 1]); Shutdown(0); return; }
-        // --ole-register, --ole-unregister, --ole-chemdraw on|off: registro do objeto para o Word (testes e instalador).
+        // --ole-register, --ole-unregister, --ole-cdx on|off: registro do objeto para o Word (testes e instalador).
         if (Array.IndexOf(e.Args, "--ole-clip") is var ocl and >= 0 && ocl + 1 < e.Args.Length) { Services.Ole.OleTools.CheckClipboard(e.Args[ocl + 1]); Shutdown(0); return; }
         if (Array.IndexOf(e.Args, "--clip-hold") is var ch and >= 0 && ch + 1 < e.Args.Length)
         {
@@ -43,9 +43,10 @@ public partial class App : Application
             Shutdown(0);
             return;
         }
+        if (Array.IndexOf(e.Args, "--emf-check") is var ec and >= 0 && ec + 1 < e.Args.Length) { Services.Ole.OleTools.CheckEmf(e.Args[ec + 1]); Shutdown(0); return; }
         if (e.Args.Contains("--ole-register")) { Services.Ole.OleRegistration.Register(); Shutdown(0); return; }
         if (e.Args.Contains("--ole-unregister")) { Services.Ole.OleRegistration.Unregister(); Shutdown(0); return; }
-        if (Array.IndexOf(e.Args, "--ole-chemdraw") is var oc and >= 0 && oc + 1 < e.Args.Length) { Services.Ole.OleRegistration.SetChemDrawCompatibility(e.Args[oc + 1] == "on"); Shutdown(0); return; }
+        if (Array.IndexOf(e.Args, "--ole-cdx") is var oc and >= 0 && oc + 1 < e.Args.Length) { Services.Ole.OleRegistration.SetCdxCompatibility(e.Args[oc + 1] == "on"); Shutdown(0); return; }
         if (Array.IndexOf(e.Args, "--ole-inspect") is var oi and >= 0 && oi + 1 < e.Args.Length)
         {
             Services.Ole.OleTools.Inspect(e.Args[oi + 1]);
@@ -125,6 +126,12 @@ public partial class App : Application
         WindowFit.Cloak(main, false);
         splash.Close();
         main.Revealed = true;
+        // Primeira abertura depois de instalar (ou termos novos): o assistente pede o aceite antes de tudo.
+        if (Views.SetupWindow.Needed && !main.Setup.Ask(main))
+        {
+            Shutdown();
+            return;
+        }
         Services.Ole.OleServer.AttachHost(main);
         main.StartAutoUpdate();
         main.Activate();
@@ -161,7 +168,7 @@ public partial class App : Application
         try
         {
             Views.Dialog.Warn(MainWindow, L.T("Ocorreu um erro inesperado", "An unexpected error occurred"),
-                L.T("O Hexa Draw continua aberto. Os detalhes ficaram em erros.log.\n\n", "Hexa Draw is still open. The details were saved to erros.log.\n\n") + e.Exception.Message);
+                L.T("O HexaDraw continua aberto. Os detalhes ficaram em erros.log.\n\n", "HexaDraw is still open. The details were saved to erros.log.\n\n") + e.Exception.Message);
         }
         catch { }
     }
@@ -187,7 +194,7 @@ public partial class App : Application
         var muted = (Brush)FindResource("B.TextMuted");
         var version = Assembly.GetExecutingAssembly().GetName().Version;
 
-        var title = new TextBlock { Text = "Hexa Draw", FontSize = 30, FontWeight = FontWeights.SemiBold, Foreground = text, FontFamily = (FontFamily)FindResource("F.Display") };
+        var title = new TextBlock { Text = "HexaDraw", FontSize = 30, FontWeight = FontWeights.SemiBold, Foreground = text, FontFamily = (FontFamily)FindResource("F.Display") };
         var subtitle = new TextBlock
         {
             Text = L.T("Editor de estruturas químicas", "Chemical structure editor"), FontSize = 13, Foreground = accent,
@@ -207,8 +214,8 @@ public partial class App : Application
         var fill = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = accent, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
         track.Child = fill;
 
-        var status = new TextBlock { Text = L.T("Iniciando…", "Starting…"), FontSize = 12, Foreground = muted, Margin = new Thickness(0, 10, 0, 0), FontFamily = (FontFamily)FindResource("F.Text") };
-        setStatus = s => status.Text = s;
+        var status = new TextBlock { Text = L.T("Iniciando…", "Starting…"), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, Foreground = muted, Margin = new Thickness(0, 10, 0, 0), FontFamily = (FontFamily)FindResource("F.Text") };
+        setStatus = s => { status.Text = s; status.ToolTip = s; };
         setProgress = done =>
         {
             var width = track.ActualWidth > 0 ? track.ActualWidth : 400;
@@ -234,7 +241,7 @@ public partial class App : Application
         {
             Width = 492, Height = 272, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterScreen, ShowInTaskbar = true, Topmost = true,
-            AllowsTransparency = true, Background = Brushes.Transparent, Title = "Hexa Draw",
+            AllowsTransparency = true, Background = Brushes.Transparent, Title = "HexaDraw",
             Icon = new BitmapImage(new Uri("pack://application:,,,/Assets/hexadraw.ico")),
             Content = new Border
             {

@@ -75,6 +75,90 @@ public static class Hoses
             if (Resolve(mol, h.LinkB) is { } b) { (h.X2, h.Y2, h.DirB) = (b.P.X, b.P.Y, b.Dir); }
             else { h.LinkB = null; h.DirB = null; }
         }
+        Route(mol);
+    }
+
+    /// <summary>Forma do caminho: 0 = uma barriga (o de sempre), 1 = em S, 2 = em U contornando, 3 = direto.</summary>
+    public readonly record struct HoseRoute(double Sag, double Reach, double Side, int Kind);
+
+    // Caminhos tentados, do mais natural (a mangueira caindo com o próprio peso) para os desvios: cair mais ou menos,
+    // subir por cima, sair mais longe da espiga, contornar pelos lados, em S e em U.
+    private static readonly HoseRoute[] Candidates = BuildCandidates();
+
+    private static HoseRoute[] BuildCandidates()
+    {
+        var list = new List<HoseRoute>();
+        foreach (var side in new[] { 0.0, -1, 1, -2, 2 })
+            foreach (var sag in new[] { 1.0, 0.4, 1.8, 2.8, -0.7, -1.6 })
+                foreach (var reach in new[] { 1.0, 0.6, 1.6 })
+                    list.Add(new(sag, reach, side, 0));
+        foreach (var reach in new[] { 1.0, 0.6, 1.6, 2.4 }) list.Add(new(0, reach, 0, 3));
+        foreach (var side in new[] { 1.0, -1, 2, -2 })
+            foreach (var sag in new[] { 0.6, 1.6, -0.8 })
+                foreach (var reach in new[] { 1.0, 1.6 })
+                    list.Add(new(sag, reach, side, 1));
+        foreach (var side in new[] { 1.5, -1.5, 2.5, -2.5, 3.5, -3.5, 4.5, -4.5 })
+            foreach (var sag in new[] { 1.0, -1.2 })
+                foreach (var reach in new[] { 1.0, 1.8 })
+                    list.Add(new(sag, reach, side, 2));
+        return [.. list];
+    }
+
+    /// <summary>
+    /// Escolhe para cada mangueira um caminho que não passe por cima da vidraria. Sem caminho livre, a mangueira vai para
+    /// trás das peças (<see cref="Shape.RouteBehind"/>) e o desenho avisa para mudar o termocirculador de lugar.
+    /// Só recalcula quando a mangueira ou alguma peça mudou.
+    /// </summary>
+    public static void Route(Molecule mol)
+    {
+        var pieces = mol.Shapes.Where(Glassware.IsApparatus).ToList();
+        var scene = new HashCode();
+        foreach (var p in pieces) { scene.Add(p.Part); scene.Add(p.X1); scene.Add(p.Y1); scene.Add(p.X2); scene.Add(p.Y2); scene.Add(p.Rotation); scene.Add(p.FlipX); }
+        var sceneKey = scene.ToHashCode();
+        foreach (var h in mol.Shapes)
+        {
+            if (h.Kind != ShapeKind.Hose) continue;
+            var key = HashCode.Combine(sceneKey, h.X1, h.Y1, h.X2, h.Y2, h.DirA, h.DirB);
+            if (key == h.RouteKey && key != 0) continue;
+            h.RouteKey = key;
+            var bestCost = double.MaxValue;
+            var best = Candidates[0];
+            // Cruzar vidraria pesa muito mais que o comprimento: entre os caminhos livres, fica o mais curto e natural.
+            var straight = Math.Max(0.5, (new Point(h.X2, h.Y2) - new Point(h.X1, h.Y1)).Length);
+            for (var i = 0; i < Candidates.Length; i++)
+            {
+                var hits = Crossings(h, Candidates[i], pieces, Math.Floor(bestCost) + 1);
+                if (hits > bestCost) continue;
+                var cost = hits + Math.Min(0.9, 0.12 * (Length(Segments(h, Candidates[i])) / straight - 1)) + i * 1e-5;
+                if (cost < bestCost) { bestCost = cost; best = Candidates[i]; }
+            }
+            (h.RouteSag, h.RouteReach, h.RouteSide, h.RouteKind) = (best.Sag, best.Reach, best.Side, best.Kind);
+            h.RouteBehind = bestCost >= 1;
+        }
+    }
+
+    private static double Length(List<(Point P0, Point C1, Point C2, Point P1)> segs)
+    {
+        var total = 0.0;
+        Point? last = null;
+        foreach (var p in Sample(segs, 10)) { if (last is { } l) total += (p - l).Length; last = p; }
+        return total;
+    }
+
+    /// <summary>Quantos pontos do caminho caem em cima de alguma peça (longe das pontas, que vestem a espiga).</summary>
+    private static double Crossings(Shape h, HoseRoute route, List<Shape> pieces, double stop)
+    {
+        var a = new Point(h.X1, h.Y1);
+        var b = new Point(h.X2, h.Y2);
+        var hits = 0;
+        foreach (var p in Sample(Segments(h, route), 20))
+        {
+            if ((p - a).Length < 0.7 || (p - b).Length < 0.7) continue;
+            foreach (var s in pieces)
+                if (Glassware.HitTest(s, p, Thickness * 0.75)) { hits++; break; }
+            if (hits >= stop) break;
+        }
+        return hits;
     }
 
     /// <summary>Prende a uma espiga próxima cada ponta solta das mangueiras dadas (é o "se conecta sozinha").</summary>
@@ -105,10 +189,14 @@ public static class Hoses
     }
 
     /// <summary>
-    /// A curva da mangueira (Bézier cúbica): cada ponta sai na direção da espiga (ou aponta para a outra ponta, se
-    /// solta), e os dois pontos de controle descem com o "peso" da mangueira, proporcional à distância.
+    /// Trechos de Bézier da mangueira. Passa pelas pontas e por pontos intermediários (a barriga, as duas voltas do S ou
+    /// os ombros do U) numa curva contínua (Catmull-Rom). Nas pontas, a tangente é a própria direção da espiga, então
+    /// a mangueira sai reta e só depois faz a volta, sem quina.
     /// </summary>
-    public static (Point A, Point C1, Point C2, Point B) Curve(Shape h)
+    public static List<(Point P0, Point C1, Point C2, Point P1)> Segments(Shape h) =>
+        Segments(h, new HoseRoute(h.RouteSag, h.RouteReach, h.RouteSide, h.RouteKind));
+
+    private static List<(Point, Point, Point, Point)> Segments(Shape h, HoseRoute r)
     {
         var a = new Point(h.X1, h.Y1);
         var b = new Point(h.X2, h.Y2);
@@ -116,29 +204,83 @@ public static class Hoses
         var toB = d > 1e-6 ? (b - a) / d : new Vector(1, 0);
         var da = h.DirA is { } ga ? Unit(ga) : toB;
         var db = h.DirB is { } gb ? Unit(gb) : -toB;
-        var reach = Math.Clamp(d * 0.42, 0.7, 4.0);
-        var sag = new Vector(0, Math.Clamp(d * 0.22, 0.15, 2.6));
-        return (a, a + da * reach + sag, b + db * reach + sag, b);
+        var reach = Math.Clamp(d * 0.42, 0.7, 4.0) * r.Reach;
+        var sag = new Vector(0, Math.Clamp(d * 0.22, 0.15, 2.6) * r.Sag);
+        var side = new Vector(-toB.Y, toB.X) * Math.Clamp(d * 0.35, 0.8, 3.5) * r.Side;
+        // Pontos de saída: um pouco à frente de cada espiga, na direção dela.
+        var outA = a + da * Math.Min(reach, d * 0.45 + 0.3);
+        var outB = b + db * Math.Min(reach, d * 0.45 + 0.3);
+        Point At(double t) => outA + (outB - outA) * t;
+        var pts = new List<Point> { a };
+        switch (r.Kind)
+        {
+            case 1:   // S: uma volta para cada lado
+                pts.Add(At(0.3) + sag * 0.7 + side);
+                pts.Add(At(0.7) + sag * 0.7 - side);
+                break;
+            case 2:   // U: dois ombros do mesmo lado, contornando a montagem
+                pts.Add(At(0.25) + sag + side);
+                pts.Add(At(0.75) + sag + side);
+                break;
+            case 3:   // direto
+                break;
+            default:  // uma barriga
+                pts.Add(At(0.5) + sag + side);
+                break;
+        }
+        pts.Add(b);
+        // Tangentes: nas pontas, a direção da espiga (comprimento do "alcance"); no meio, Catmull-Rom.
+        var m = new Vector[pts.Count];
+        m[0] = da * reach * 3;
+        m[^1] = -db * reach * 3;
+        for (var i = 1; i < pts.Count - 1; i++) m[i] = (pts[i + 1] - pts[i - 1]) * 0.5;
+        var segs = new List<(Point, Point, Point, Point)>();
+        for (var i = 0; i < pts.Count - 1; i++)
+        {
+            // Nas pontas a alça é limitada, para a volta não estourar quando as espigas estão perto.
+            var len = (pts[i + 1] - pts[i]).Length;
+            var m0 = m[i];
+            var m1 = m[i + 1];
+            if (i == 0 && m0.Length > len * 2.4) m0 *= len * 2.4 / m0.Length;
+            if (i == pts.Count - 2 && m1.Length > len * 2.4) m1 *= len * 2.4 / m1.Length;
+            segs.Add((pts[i], pts[i] + m0 / 3, pts[i + 1] - m1 / 3, pts[i + 1]));
+        }
+        return segs;
+    }
+
+    /// <summary>Pontos ao longo da curva (<paramref name="perSegment"/> por trecho).</summary>
+    public static IEnumerable<Point> Sample(List<(Point P0, Point C1, Point C2, Point P1)> segs, int perSegment = 16)
+    {
+        foreach (var (p0, c1, c2, p1) in segs)
+            for (var i = 1; i <= perSegment; i++)
+            {
+                var t = i / (double)perSegment;
+                var u = 1 - t;
+                yield return new Point(u * u * u * p0.X + 3 * u * u * t * c1.X + 3 * u * t * t * c2.X + t * t * t * p1.X,
+                                       u * u * u * p0.Y + 3 * u * u * t * c1.Y + 3 * u * t * t * c2.Y + t * t * t * p1.Y);
+            }
     }
 
     public static Geometry Geometry(Shape h, double k = 1)
     {
-        var (a, c1, c2, b) = Curve(h);
+        var segs = Segments(h);
+        var a = new Point(h.X1, h.Y1);
+        var b = new Point(h.X2, h.Y2);
+        Point K(Point p) => new(p.X * k, p.Y * k);
         var g = new StreamGeometry();
         using (var c = g.Open())
         {
-            // Ponta presa: a mangueira veste a espiga (começa um pouco para dentro dela).
+            // Ponta presa: a mangueira veste a espiga (começa um pouco para dentro dela, na mesma direção da curva).
             var sa = h.DirA is { } ga ? a - Unit(ga) * 0.32 : a;
             var sb = h.DirB is { } gb ? b - Unit(gb) * 0.32 : b;
-            c.BeginFigure(new Point(sa.X * k, sa.Y * k), false, false);
-            if (sa != a) c.LineTo(new Point(a.X * k, a.Y * k), true, true);
-            c.BezierTo(new Point(c1.X * k, c1.Y * k), new Point(c2.X * k, c2.Y * k), new Point(b.X * k, b.Y * k), true, true);
-            if (sb != b) c.LineTo(new Point(sb.X * k, sb.Y * k), true, true);
+            c.BeginFigure(K(sa), false, false);
+            if (sa != a) c.LineTo(K(a), true, true);
+            foreach (var (_, c1, c2, p1) in segs) c.BezierTo(K(c1), K(c2), K(p1), true, true);
+            if (sb != b) c.LineTo(K(sb), true, true);
         }
         g.Freeze();
         return g;
     }
-
     /// <summary>Limites da curva (para seleção e exportação), em comprimentos de ligação.</summary>
     public static Rect Bounds(Shape h)
     {

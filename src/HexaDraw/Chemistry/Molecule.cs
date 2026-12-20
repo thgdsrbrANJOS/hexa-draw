@@ -57,9 +57,19 @@ public sealed class Bond
     public bool Has(Atom atom) => atom == A || atom == B;
 }
 
-public enum ArrowKind { Reaction, Equilibrium, Retrosynthesis, Resonance }
+/// <summary>
+/// Tipo da seta. Reação (→), equilíbrio com meias setas (⇌), equilíbrio com setas cheias (⇄), retrossíntese (⇒),
+/// ressonância (↔), meia seta (⇀, movimento de um elétron) e "não ocorre" (→ cortada).
+/// </summary>
+public enum ArrowKind { Reaction, Equilibrium, Retrosynthesis, Resonance, Half, EquilibriumFull, NoReaction }
 
-/// <summary>Seta de reação, em coordenadas de comprimento de ligação.</summary>
+/// <summary>Ponta da seta: cheia (padrão), cheia grande, aberta (só os traços) ou vazada (contorno).</summary>
+public enum ArrowHead { Standard, Large, Open, Hollow }
+
+/// <summary>
+/// Seta, em coordenadas de comprimento de ligação. <see cref="Bend"/> é o ângulo do arco em graus (0 = reta; 90, 180,
+/// 270… = curva; o sinal diz para que lado ela abre), o mesmo número que aparece ao arrastar a alça do meio.
+/// </summary>
 public sealed class Arrow
 {
     public double X1 { get; set; }
@@ -67,9 +77,19 @@ public sealed class Arrow
     public double X2 { get; set; }
     public double Y2 { get; set; }
     public ArrowKind Kind { get; set; }
+    public ArrowHead Head { get; set; }
+    public double Bend { get; set; }
     public int Group { get; set; }
     public string? Color { get; set; }
     public double? Width { get; set; }
+
+    /// <summary>Setas duplas (equilíbrio, retrossíntese) ficam retas: a curva vale para as simples.</summary>
+    public bool CanBend => Kind is ArrowKind.Reaction or ArrowKind.Half or ArrowKind.Resonance or ArrowKind.NoReaction;
+
+    public Arrow Clone() => new()
+    {
+        X1 = X1, Y1 = Y1, X2 = X2, Y2 = Y2, Kind = Kind, Head = Head, Bend = Bend, Group = Group, Color = Color, Width = Width,
+    };
 }
 
 /// <summary>Fundo colorido de um anel (por exemplo, benzeno em verde-pastel), com a cor em #RRGGBB.</summary>
@@ -118,6 +138,15 @@ public sealed class Shape
     /// <summary>Direção de saída de cada ponta (graus), vinda da espiga; null = livre.</summary>
     public double? DirA { get; set; }
     public double? DirB { get; set; }
+
+    // Caminho escolhido para a mangueira (calculado, não vai para o arquivo): quanto cai, quanto sai da espiga, desvio
+    // para o lado e se ficou por trás da vidraria por não haver caminho livre.
+    public double RouteSag { get; set; } = 1;
+    public double RouteReach { get; set; } = 1;
+    public double RouteSide { get; set; }
+    public int RouteKind { get; set; }
+    public bool RouteBehind { get; set; }
+    public int RouteKey { get; set; }
 
     public Rect Rect => Kind == ShapeKind.Hose ? Drawing.Hoses.Bounds(this) : new(new Point(X1, Y1), new Point(X2, Y2));
 }
@@ -190,7 +219,7 @@ public sealed class Molecule
         Atoms.Remove(a);
     }
 
-    /// <summary>Remove a ligação e os carbonos que ficaram soltos, como no ChemDraw.</summary>
+    /// <summary>Remove a ligação e os carbonos que ficaram soltos.</summary>
     public void RemoveBond(Bond bond)
     {
         Bonds.Remove(bond);
@@ -356,7 +385,7 @@ public sealed class Molecule
         foreach (var b in Bonds)
             copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width });
         foreach (var r in Arrows)
-            copy.Arrows.Add(new Arrow { X1 = r.X1, Y1 = r.Y1, X2 = r.X2, Y2 = r.Y2, Kind = r.Kind, Group = r.Group, Color = r.Color, Width = r.Width });
+            copy.Arrows.Add(r.Clone());
         foreach (var s in Shapes) copy.Shapes.Add(CopyShape(s));
         var m = map;
         foreach (var h in Haptos) copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => m[x]), m[h.Metal]) { Circle = h.Circle });
@@ -389,7 +418,7 @@ public sealed class Molecule
         foreach (var b in Bonds.Where(b => atoms.Contains(b.A) && atoms.Contains(b.B)))
             copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width });
         foreach (var r in arrows ?? [])
-            copy.Arrows.Add(new Arrow { X1 = r.X1, Y1 = r.Y1, X2 = r.X2, Y2 = r.Y2, Kind = r.Kind, Group = r.Group, Color = r.Color, Width = r.Width });
+            copy.Arrows.Add(r.Clone());
         foreach (var s in shapes ?? []) copy.Shapes.Add(CopyShape(s));
         foreach (var h in Haptos.Where(h => atoms.Contains(h.Metal) && h.Atoms.All(atoms.Contains)))
             copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => map[x]), map[h.Metal]) { Circle = h.Circle });
@@ -420,8 +449,8 @@ public sealed class Molecule
     public Rect Bounds()
     {
         if (IsEmpty) return Rect.Empty;
-        var xs = Atoms.Select(a => a.X).Concat(Arrows.SelectMany(r => new[] { r.X1, r.X2 })).Concat(Shapes.SelectMany(s => new[] { s.Rect.Left, s.Rect.Right })).ToList();
-        var ys = Atoms.Select(a => a.Y).Concat(Arrows.SelectMany(r => new[] { r.Y1, r.Y2 })).Concat(Shapes.SelectMany(s => new[] { s.Rect.Top, s.Rect.Bottom })).ToList();
+        var xs = Atoms.Select(a => a.X).Concat(Arrows.SelectMany(r => ArrowPath.Points(r).Select(p => p.X))).Concat(Shapes.SelectMany(s => new[] { s.Rect.Left, s.Rect.Right })).ToList();
+        var ys = Atoms.Select(a => a.Y).Concat(Arrows.SelectMany(r => ArrowPath.Points(r).Select(p => p.Y))).Concat(Shapes.SelectMany(s => new[] { s.Rect.Top, s.Rect.Bottom })).ToList();
         return new Rect(new Point(xs.Min(), ys.Min()), new Point(xs.Max(), ys.Max()));
     }
 

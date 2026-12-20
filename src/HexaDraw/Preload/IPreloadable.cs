@@ -2,7 +2,7 @@ namespace HexaDraw.Preload;
 
 /// <summary>
 /// Algo que precisa estar pronto antes de o usuário clicar: uma tela, um painel, um menu, o navegador embutido, um
-/// serviço pesado. <b>Toda função nova do Hexa Draw implementa esta interface</b> e entra no
+/// serviço pesado. <b>Toda função nova do HexaDraw implementa esta interface</b> e entra no
 /// <see cref="PreloadPipeline"/>, para que a tela de abertura a prepare e o clique abra na hora.
 /// </summary>
 public interface IPreloadable

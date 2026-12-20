@@ -299,16 +299,21 @@ public static class Inorganic
         var center = metal.Position + axis * (size == 5 ? 1.55 : 2.0);
         var perp = new Vector(-axis.Y, axis.X);
         var ring = new List<Atom>();
+        // Frente do desenho: o lado de baixo na tela (o anel é visto de cima); com o eixo quase deitado, o lado do metal.
+        var frontDir = Math.Abs(axis.Y) > 0.3 ? new Vector(0, 1) : -axis;
+        // O Cp aponta um vértice para a frente: três carbonos na frente, unidos pelas duas ligações em negrito, como nos
+        // livros. O areno (6) já tem um vértice na frente e outro atrás.
+        var tipFront = axis * frontDir < 0 ? -Math.PI / 2 : Math.PI / 2;
         for (var i = 0; i < size; i++)
         {
-            var t = 2 * Math.PI * i / size + Math.PI / 2;
+            var t = 2 * Math.PI * i / size + (size == 5 ? tipFront : Math.PI / 2);
             var p = center + perp * (radius * Math.Cos(t)) + axis * (0.42 * radius * Math.Sin(t));
             ring.Add(m.AddAtom(p.X, p.Y));
         }
         // Convenção dos livros: anel em perspectiva, borda da frente em negrito, a de trás fina e o círculo aromático
         // no lugar das ligações duplas alternadas. A frente é o lado de baixo na tela (o anel é visto de cima);
         // com o eixo quase deitado, é o lado do metal.
-        var front = Math.Abs(axis.Y) > 0.3 ? new Vector(0, 1) : -axis;
+        var front = frontDir;
         var minor = axis;
         minor.Normalize();
         if (minor * front < 0) minor = -minor;

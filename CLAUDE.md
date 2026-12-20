@@ -1,6 +1,6 @@
-# Hexa Draw: instruções do projeto
+# HexaDraw: instruções do projeto
 
-Editor de estruturas químicas de código aberto, alternativa ao ChemDraw. Pasta: `C:\Dev\chem-editor`.
+Editor de estruturas químicas de código aberto, gratuito e livre. Pasta: `C:\Dev\chem-editor`.
 O planejamento completo está em `docs/PLANEJAMENTO.md`.
 
 ## Regras que não mudam
@@ -18,7 +18,7 @@ O planejamento completo está em `docs/PLANEJAMENTO.md`.
    usuário, é a atualização automática: consulta o GitHub depois da abertura (nunca no splash) e pode ser desligada em
    Configurações.
 5. **Paleta:** a maior parte da interface é branca (tema claro) ou escura (tema escuro). O verde,
-   inspirado no ChemDraw, aparece na faixa da barra de título, no botão principal, na ferramenta
+   aparece na faixa da barra de título, no botão principal, na ferramenta
    ativa, nas abas e nos selos. Nem a interface toda verde, nem só botões verdes.
 6. Não publicar nada no GitHub sem o usuário pedir.
 7. **Relatar as licenças também é prioridade.** Toda dependência nova (pacote, ferramenta baixada, dado, fonte ou
@@ -26,7 +26,16 @@ O planejamento completo está em `docs/PLANEJAMENTO.md`.
    `ThirdParty.All` (janela Sobre e licenças) e nas páginas `docs/legal/licencas.html` e `licenses.html`. A pasta vai
    para a saída do programa e para o instalador; o autoteste confere se os arquivos estão lá.
 8. **Nada sobreposto nos modelos.** O autoteste mede átomos encostados e ligações cruzadas em todos os modelos da
-   biblioteca; só os desenhos em perspectiva (cadeira, cubano) ficam de fora.
+   biblioteca e falha se algo se sobrepõe.
+9. **Nenhum nome de produto concorrente** no código, nos comentários, na interface, nas notas ou nas páginas. Fala-se
+   em "formato CDX" e "outros editores de estruturas". Os identificadores técnicos que o Windows e o Word exigem para
+   a interoperabilidade ficam só em `Services/Ole/CdxInterop.cs`. Nada de copiar textos, ícones ou telas de outros
+   programas: os termos técnicos de costume sim, o desenho é nosso.
+10. **Nenhuma janela nossa esconde a janela principal.** Toda janela própria chama `WindowFit.KeepOwnerVisible(this)`:
+    ao aparecer, a principal fica logo atrás dela; ao fechar, o foco volta à principal.
+11. **Botão de menu suspenso: um clique abre, o seguinte fecha.** Todo menu ou painel que abre de um botão passa por
+    `MenuToggle` (`Watch` e `JustClosed`, ou `Toggle`), para não fechar e reabrir no mesmo clique.
+12. **Nome e autoria:** o programa se chama **HexaDraw** (sem espaço). O desenvolvimento é de **Thiago Anjos**.
 
 ## Versões
 

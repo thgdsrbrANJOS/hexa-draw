@@ -4,7 +4,7 @@
         xmlns:l="clr-namespace:HexaDraw.Infrastructure"
         xmlns:d="clr-namespace:HexaDraw.Drawing"
         xmlns:v="clr-namespace:HexaDraw.Views"
-        Title="Hexa Draw" Width="1360" Height="860" MinWidth="900" MinHeight="560"
+        Title="HexaDraw" Width="1360" Height="860" MinWidth="900" MinHeight="560"
         WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
         Background="{DynamicResource B.Window}" FontFamily="{StaticResource F.Text}"
         Foreground="{DynamicResource B.Text}" Icon="/Assets/hexadraw.ico">
@@ -34,7 +34,7 @@
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                     <Image Source="/Assets/logo-64.png" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock Text="Hexa Draw" Margin="10,0,14,0" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold"
+                    <TextBlock Text="HexaDraw" Margin="10,0,14,0" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold"
                                FontFamily="{StaticResource F.Display}" Foreground="{DynamicResource B.TitleText}" />
                     <!-- Barra de acesso rápido -->
                     <StackPanel Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
@@ -54,6 +54,13 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch">
+                    <!-- Página do projeto no GitHub (abre no navegador padrão) -->
+                    <Button x:Name="GitHubButton" Style="{StaticResource TitleButton}" Margin="0,0,2,0" VerticalAlignment="Center" Click="OnGitHub"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="{l:T 'Código do HexaDraw no GitHub (abre no navegador)', 'HexaDraw source code on GitHub (opens in the browser)'}">
+                        <Path Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource B.TitleText}"
+                              Data="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+                    </Button>
                     <!-- Configurações: régua, grade, unidade, página escura, cores dos átomos, exportação -->
                     <ToggleButton x:Name="SettingsButton" Style="{StaticResource TitleToggle}" Margin="0,0,6,0" VerticalAlignment="Center"
                                   WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{l:T 'Configurações', 'Settings'}">
@@ -67,7 +74,7 @@
                             <Border.Effect>
                                 <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.22" />
                             </Border.Effect>
-                            <StackPanel>
+                            <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" MaxHeight="640" Margin="0,0,-10,0" Padding="0,0,10,0"><StackPanel>
                                 <TextBlock Text="{l:T 'Configurações', 'Settings'}" FontSize="16" FontWeight="SemiBold" FontFamily="{StaticResource F.Display}" Margin="0,0,0,10" />
 
                                 <TextBlock Text="{l:T 'Página', 'Page'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,4,0,6" />
@@ -111,6 +118,12 @@
                                     </StackPanel>
                                 </Border>
                                 <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,14,0,10" />
+                                <TextBlock Text="{l:T 'Word e outros programas', 'Word and other programs'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
+                                <CheckBox x:Name="CdxSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnCdxCompatibilityChanged"
+                                          Content="{l:T 'Abrir no HexaDraw os desenhos CDX do Word', 'Open CDX drawings in Word with HexaDraw'}" />
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,52,4"
+                                           Text="{l:T 'Desenhos colados no Word por outros editores de estruturas (formato CDX) passam a abrir aqui com clique duplo. Eles continuam no formato original, então quem usa o outro programa segue editando normalmente. Desligue para o clique duplo voltar a abrir o programa de origem. Vale só para o seu usuário do Windows.', 'Drawings pasted into Word by other structure editors (CDX format) open here with a double-click. They keep their original format, so people using the other program keep editing them normally. Turn it off to make double-click open the original program again. Applies to your Windows user only.'}" />
+                                <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,14,0,10" />
                                 <TextBlock Text="{l:T 'Atualizações', 'Updates'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
                                 <CheckBox x:Name="AutoUpdateSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnAutoUpdateChanged"
                                           Content="{l:T 'Atualizar automaticamente', 'Update automatically'}" />
@@ -125,7 +138,7 @@
                                 <Button Style="{StaticResource SecondaryButton}" Margin="0,16,0,0" HorizontalAlignment="Left" Click="OnLicenses">
                                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Sobre e licenças', 'About and licenses'}" /></StackPanel>
                                 </Button>
-                            </StackPanel>
+                            </StackPanel></ScrollViewer>
                         </Border>
                     </Popup>
                     <Border Background="#22000000" CornerRadius="6" Padding="2" Margin="0,0,6,0" VerticalAlignment="Center"
@@ -160,13 +173,13 @@
         <!-- ============================ Barra de comandos ============================ -->
         <Border Grid.Row="1" Background="{DynamicResource B.Window}" BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
             <DockPanel Margin="8,6" LastChildFill="False">
-                <Button Style="{StaticResource CmdButton}" Click="OnNew" ToolTip="Ctrl+N">
+                <Button Style="{StaticResource CmdButton}" Click="OnNew" ToolTip="{l:T 'Novo desenho numa janela nova (Ctrl+N)', 'New drawing in a new window (Ctrl+N)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A5;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Novo', 'New'}" /></StackPanel>
                 </Button>
-                <Button Style="{StaticResource CmdButton}" Click="OnOpen" ToolTip="Ctrl+O">
+                <Button Style="{StaticResource CmdButton}" Click="OnOpen" ToolTip="{l:T 'Abrir um desenho do HexaDraw, MOL, SDF ou CDX (Ctrl+O)', 'Open a HexaDraw drawing, MOL, SDF or CDX (Ctrl+O)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Abrir', 'Open'}" /></StackPanel>
                 </Button>
-                <Button Style="{StaticResource CmdButton}" Click="OnSaveAs" ToolTip="Ctrl+Shift+S">
+                <Button Style="{StaticResource CmdButton}" Click="OnSaveAs" ToolTip="{l:T 'Salvar com outro nome ou em outro formato: HexaDraw, imagem, SDF, MOL ou CDX (Ctrl+Shift+S)', 'Save under another name or format: HexaDraw, image, SDF, MOL or CDX (Ctrl+Shift+S)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE792;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Salvar como', 'Save as'}" /></StackPanel>
                 </Button>
                 <Border Style="{StaticResource Separator}" />
@@ -240,12 +253,14 @@
                                 <TextBlock Text="{l:T 'Início', 'Start'}" />
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton x:Name="DrawTab" Style="{StaticResource TabButton}" IsChecked="True" Checked="OnTabChanged">
+                        <!-- Aba "Desenho" escondida: as abas de verdade são uma por documento (DocTabs). -->
+                        <RadioButton x:Name="DrawTab" Style="{StaticResource TabButton}" IsChecked="True" Checked="OnTabChanged" Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Style="{StaticResource Icon}" Text="&#xE70F;" FontSize="13" Margin="0,0,8,0" />
                                 <TextBlock x:Name="DrawTabText" Text="Sem título" />
                             </StackPanel>
                         </RadioButton>
+                        <StackPanel x:Name="DocTabs" Orientation="Horizontal" />
                         <RadioButton x:Name="WebTab" Style="{StaticResource TabButton}" Checked="OnTabChanged">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Style="{StaticResource Icon}" Text="&#xE774;" FontSize="13" Margin="0,0,8,0" />
@@ -256,7 +271,7 @@
 
                     <Border Grid.Row="1" Background="{DynamicResource B.Workspace}">
                         <Grid>
-                            <!-- Área de trabalho com as janelas de documento, como no ChemDraw -->
+                            <!-- Área de trabalho com as janelas de documento -->
                             <v:DocumentWorkspace x:Name="Workspace" PreviewMouseWheel="OnCanvasWheel" />
                             <v:BrowserView x:Name="Browser" Visibility="Collapsed" Background="{DynamicResource B.Window}" />
                             <v:StartScreen x:Name="Start" Visibility="Collapsed" />

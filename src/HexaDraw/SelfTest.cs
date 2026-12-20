@@ -1,4 +1,4 @@
-using HexaDraw.Chemistry;
+﻿using HexaDraw.Chemistry;
 using HexaDraw.Drawing;
 using HexaDraw.Infrastructure;
 using HexaDraw.Preload;
@@ -17,13 +17,13 @@ namespace HexaDraw;
 /// exemplo, salva prints nos dois temas, maximiza e confere se a janela cabe exatamente na área útil, e grava um
 /// relatório. Não usa mouse nem teclado e não aparece na tela.
 /// </summary>
-public static class SelfTest
+public static partial class SelfTest
 {
     public static async Task RunAsync(MainWindow main, string folder, PreloadPipeline pipeline, TimeSpan startup)
     {
         Directory.CreateDirectory(folder);
         var report = new StringBuilder();
-        report.AppendLine($"Hexa Draw {typeof(SelfTest).Assembly.GetName().Version} - autoteste {DateTime.Now:s}");
+        report.AppendLine($"HexaDraw {typeof(SelfTest).Assembly.GetName().Version} - autoteste {DateTime.Now:s}");
         report.AppendLine($"Abertura: {startup.TotalMilliseconds:0} ms");
         report.AppendLine(pipeline.Report());
         report.AppendLine();
@@ -32,6 +32,13 @@ public static class SelfTest
         main.Canvas.Insert(Aspirin());
         main.Canvas.ClearSelection();
         report.AppendLine($"Aspirina desenhada: {MolecularProperties.Of(main.Canvas.Molecule).Formula}, SMILES {Smiles.Write(main.Canvas.Molecule)}");
+        // HEXADRAW_SELFTEST=17: só os testes da 1.7 (para repetir rápido durante o desenvolvimento).
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "17")
+        {
+            Run17Tests(main, folder, report);
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
 
         foreach (var (mode, english) in new[] { ("light", false), ("dark", false), ("light", true) })
         {
@@ -283,7 +290,7 @@ public static class SelfTest
                 var fused = fmt.Canvas.FillRings("#D3E6FF");
                 fmt.Canvas.ApplyFormat(bond: b => b.Color = "#2447D6");
                 var json = DocumentFile.Serialize(fmt.Canvas.Molecule, "ACS1996");
-                var back = DocumentFile.Deserialize(json, out _);
+                var back = DocumentFile.Deserialize(json, out string _);
                 report.AppendLine($"Formatação: {ringCount} anel pintado na aspirina, {fused} na cafeína; reaberto do arquivo com {back.RingFills.Count} fundos e "
                     + $"{back.Bonds.Count(b => b.Color is not null)} ligações coloridas {(back.RingFills.Count == 3 ? "OK" : "FALHOU")}");
                 await Settle();
@@ -352,6 +359,7 @@ public static class SelfTest
         await WordCopyTest(folder, report);
         ObjectTest(report);
         UpdaterTest(report);
+        Run17Tests(main, folder, report);
         TemplateGallery(folder, report);
         File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
         File.WriteAllBytes(Path.Combine(folder, "aspirina-word.png"),
@@ -456,7 +464,7 @@ public static class SelfTest
             Hoses.Update(copy);
             var copyOk = copy.Shapes.Where(Hoses.IsHose).All(h => h.LinkA is not null && h.LinkB is not null);
             var hoseJson = DocumentFile.Serialize(mol);
-            var hoseBack = DocumentFile.Deserialize(hoseJson, out _);
+            var hoseBack = DocumentFile.Deserialize(hoseJson, out string _);
             Hoses.Update(hoseBack);
             var fileOk = hoseBack.Shapes.Where(Hoses.IsHose).Count() == 2 && hoseBack.Shapes.Where(Hoses.IsHose).All(h => h.LinkA is not null && h.LinkB is not null);
             report.AppendLine($"Mangueiras: 2 presas {(h1.LinkA is not null && h2.LinkB is not null ? "sim" : "não")}, acompanham a peça {(follows ? "sim" : "não")}, cópia colada religada {(copyOk ? "sim" : "não")}, arquivo .hxd {(fileOk ? "sim" : "não")} {(follows && copyOk && fileOk ? "OK" : "FALHA")}");
@@ -489,7 +497,7 @@ public static class SelfTest
             // Arquivo: salvar e abrir de novo mantém peça, rotação, espelho, escala e líquido.
             liebig.FlipX = false;
             var json = DocumentFile.Serialize(mol);
-            var back = DocumentFile.Deserialize(json, out _);
+            var back = DocumentFile.Deserialize(json, out string _);
             var same = back.Shapes.Count == mol.Shapes.Count && back.Shapes.Zip(mol.Shapes).All(z => z.First.Part == z.Second.Part
                 && Math.Abs(z.First.Rotation - z.Second.Rotation) < 1e-9 && z.First.FlipX == z.Second.FlipX && z.First.Liquid == z.Second.Liquid
                 && Math.Abs(z.First.X1 - z.Second.X1) < 1e-9 && Math.Abs(z.First.Scale - z.Second.Scale) < 1e-9);
@@ -559,7 +567,7 @@ public static class SelfTest
     /// O que o usuário faz com o mouse, sem mouse: arrastar uma peça até encaixar, colocar uma peça com a ferramenta de
     /// vidraria, botão direito numa peça e os submenus abertos; depois a interface em inglês e escura pelos botões de verdade.
     /// </summary>
-    /// <summary>Copiar para o Word como o ChemDraw: CDX ida e volta, EMF vetorial e os formatos na área de transferência.</summary>
+    /// <summary>Copiar para o Word: CDX ida e volta, EMF vetorial e os formatos na área de transferência.</summary>
     private static async Task WordCopyTest(string folder, StringBuilder report)
     {
         try
@@ -591,14 +599,22 @@ public static class SelfTest
             }
             ClipboardService.Copy(demo, DrawingStyle.Acs1996);
             await Settle();
-            var formats = Clipboard.GetDataObject()?.GetFormats() ?? [];
+            string[] formats = [];
+            string? clipError = null;
+            // Outro programa pode estar com a área de transferência aberta naquele instante: tenta de novo por até 3 s.
+            for (var attempt = 0; attempt < 60; attempt++)
+            {
+                try { formats = Clipboard.GetDataObject()?.GetFormats() ?? []; clipError = null; break; }
+                catch (System.Runtime.InteropServices.COMException ex) { clipError = ex.Message; Thread.Sleep(50); }
+            }
+            var owner = ClipboardOwnerName();
             var need = new[] { "Embed Source", "Object Descriptor", "EnhancedMetafile", CdxFile.ClipboardFormat, "MDLCT", DocumentFile.ClipboardFormat };
             var missing = need.Where(n => !formats.Contains(n)).ToList();
             var (pasted, _) = ClipboardService.Read();
             var pasteOk = pasted is not null && pasted.Atoms.Count == demo.Atoms.Count;
             ok &= missing.Count == 0 && pasteOk;
             report.AppendLine($"Copiar para o Word: CDX ida e volta ({string.Join("; ", notes)}); EMF vetorial {new FileInfo(Path.Combine(folder, "word.emf")).Length / 1024} KB; "
-                + $"formatos faltando: {(missing.Count == 0 ? "nenhum" : string.Join(", ", missing))}; colar de volta {(pasteOk ? "sim" : "não")} {(ok ? "OK" : "FALHA")}");
+                + $"formatos faltando: {(missing.Count == 0 ? "nenhum" : string.Join(", ", missing))}; colar de volta {(pasteOk ? "sim" : "não")}{(ok ? "" : $"; dono da área de transferência: {owner}{(clipError is null ? "" : "; erro: " + clipError)}")} {(ok ? "OK" : "FALHA")}");
         }
         catch (Exception ex) { report.AppendLine("Copiar para o Word: FALHA " + ex.Message); }
     }
@@ -619,8 +635,8 @@ public static class SelfTest
     }
 
     /// <summary>
-    /// Objeto do Word e compatibilidade com o ChemDraw: ligações aromáticas viram duplas alternadas, setas e legendas
-    /// voltam no CDX, e o armazenamento do objeto (Hexa Draw ou ChemDraw) é relido igual.
+    /// Objeto do Word e compatibilidade com objetos CDX: ligações aromáticas viram duplas alternadas, setas e legendas
+    /// voltam no CDX, e o armazenamento do objeto (HexaDraw ou CDX) é relido igual.
     /// </summary>
     private static void ObjectTest(StringBuilder report)
     {
@@ -649,7 +665,7 @@ public static class SelfTest
                 ok &= f == expected;
                 notes.Add($"{name} {f}");
             }
-            // Seta e legenda guardada (objeto do ChemDraw que o Hexa Draw não mostra) na ida e volta.
+            // Seta e legenda guardada (objeto em CDX que o HexaDraw não mostra) na ida e volta.
             var mol = Aspirin();
             mol.Arrows.Add(new Arrow { X1 = 2, Y1 = 8, X2 = 6, Y2 = 8, Kind = ArrowKind.Equilibrium });
             var caption = new List<byte>();
@@ -676,24 +692,24 @@ public static class SelfTest
             var s1 = NewStorage();
             Services.Ole.EmbeddedStorage.Save(s1, new Services.Ole.EmbeddedDrawing { Molecule = glass });
             var r1 = Services.Ole.EmbeddedStorage.Load(s1);
-            var hexaOk = !r1.IsChemDraw && r1.Molecule.Atoms.Count == glass.Atoms.Count && r1.Molecule.Shapes.Count == 1;
-            // Objeto do ChemDraw editado aqui: continua do ChemDraw, com o deslocamento e a legenda.
+            var hexaOk = !r1.IsCdxObject && r1.Molecule.Atoms.Count == glass.Atoms.Count && r1.Molecule.Shapes.Count == 1;
+            // Objeto CDX editado aqui: continua CDX, com o deslocamento e a legenda.
             var s2 = NewStorage();
-            var cd = new Services.Ole.EmbeddedDrawing { Molecule = cdx.Molecule, ClassId = Services.Ole.OleRegistration.ChemDrawClassId, Cdx = cdx, Offset = new Vector(3, 2) };
+            var cd = new Services.Ole.EmbeddedDrawing { Molecule = cdx.Molecule, ClassId = Services.Ole.OleRegistration.CdxClassId, Cdx = cdx, Offset = new Vector(3, 2) };
             Services.Ole.EmbeddedStorage.Save(s2, cd);
             var r2 = Services.Ole.EmbeddedStorage.Load(s2);
-            var cdOk = r2.IsChemDraw && r2.Offset == new Vector(3, 2) && r2.Cdx?.HiddenCount == 1 && r2.Molecule.Atoms.Count == mol.Atoms.Count;
-            // Depois o ChemDraw edita (o CONTENTS muda): vale o CDX novo, não a cópia do Hexa Draw.
+            var cdOk = r2.IsCdxObject && r2.Offset == new Vector(3, 2) && r2.Cdx?.HiddenCount == 1 && r2.Molecule.Atoms.Count == mol.Atoms.Count;
+            // Depois outro programa edita (o CONTENTS muda): vale o CDX novo, não a cópia do HexaDraw.
             var contents = s2.CreateStream("CONTENTS", 0x1012, 0, 0);
             Services.Ole.Native.WriteAll(contents, CdxFile.Write(Caffeine()));
             System.Runtime.InteropServices.Marshal.ReleaseComObject(contents);
             var r3 = Services.Ole.EmbeddedStorage.Load(s2);
             var editedOk = r3.Molecule.Atoms.Count == Caffeine().Atoms.Count;
             ok &= hexaOk && cdOk && editedOk;
-            notes.Add($"objeto do Hexa Draw {(hexaOk ? "sim" : "não")}, objeto do ChemDraw {(cdOk ? "sim" : "não")}, editado depois no ChemDraw {(editedOk ? "sim" : "não")}");
-            report.AppendLine($"Objeto do Word e ChemDraw: {string.Join("; ", notes)} {(ok ? "OK" : "FALHA")}");
+            notes.Add($"objeto do HexaDraw {(hexaOk ? "sim" : "não")}, objeto CDX {(cdOk ? "sim" : "não")}, editado depois em outro programa {(editedOk ? "sim" : "não")}");
+            report.AppendLine($"Objeto do Word e CDX: {string.Join("; ", notes)} {(ok ? "OK" : "FALHA")}");
         }
-        catch (Exception ex) { report.AppendLine("Objeto do Word e ChemDraw: FALHA " + ex.Message); }
+        catch (Exception ex) { report.AppendLine("Objeto do Word e CDX: FALHA " + ex.Message); }
     }
 
     /// <summary>Tela inicial: o salvamento automático guarda o desenho, a lista mostra o cartão e reabrir devolve o desenho.</summary>

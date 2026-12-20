@@ -13,7 +13,7 @@ public sealed record Render3DOptions
     public bool MultipleBonds { get; init; } = true;
     public bool Shadows { get; init; } = true;
     public bool AmbientOcclusion { get; init; } = true;
-    public bool Outline { get; init; } = true;
+    public bool Outline { get; init; }   // sem contorno preto por padrão (pedido da 1.7)
     /// <summary>Espessura do contorno em pixels de tela.</summary>
     public double OutlineWidth { get; init; } = 1.6;
     public double Specular { get; init; } = 0.55;

@@ -1,6 +1,6 @@
-# Hexa Draw: planejamento
+# HexaDraw: planejamento
 
-> Nome escolhido: **Hexa Draw** (logo: hexágono com "HD" no centro). Versão atual: 1.0.0.
+> Nome escolhido: **HexaDraw** (logo: hexágono com "HD" no centro). Versão atual: 1.0.0.
 > Nada foi publicado no GitHub.
 
 ## 0. Decisões tomadas (2026-12-19)
@@ -11,7 +11,7 @@
 - **Navegador embutido (WebView2)** mostra a página do composto no PubChem, dentro do app.
 - **Pré-carregamento é prioridade permanente.** O app abre com uma tela de abertura que prepara tudo (telas, painéis, menus, navegador), no estilo do Veenna Core, para que cada clique abra na hora. Toda função nova precisa entrar nesse pré-carregamento (interface `IPreloadable`).
 - **Barra de título estilo Word:** mais alta, ocupando a largura toda, numa faixa verde, com logo, acesso rápido (salvar, desfazer, refazer), nome do documento, busca no centro, tema, idioma e os botões da janela. Ao maximizar, a janela cabe exatamente na área útil (correção do Veenna Core com `WM_GETMINMAXINFO`).
-- **Paleta inspirada no ChemDraw (verde), reimaginada:** a maior parte é branca (claro) ou escura (escuro), e o verde fica num meio-termo: faixa do título, botão principal, ferramenta ativa, abas e selos.
+- **Paleta verde, equilibrada:** a maior parte é branca (claro) ou escura (escuro), e o verde fica num meio-termo: faixa do título, botão principal, ferramenta ativa, abas e selos.
 - **Interface em WPF**, em vez de WinUI 3. É a base já testada no RESONANT e no Veenna Core: a correção de maximizar, a tela de abertura com pré-carregamento e o WebView2 já funcionam nela. O visual Fluent do Windows 11 (cantos arredondados, menus, barras de rolagem, caixas de mensagem) é feito com estilos próprios em `Theme/Styles.xaml`, sem a biblioteca WPF-UI, para não depender de terceiros. O OLE com o Word também fica mais simples no WPF.
 
 ---
@@ -23,7 +23,7 @@
 | **Ligare** | Do latim *ligare*, "ligar". É de onde vem a palavra "ligação" | Curto e funciona igual em PT e EN. **É o que eu recomendo** |
 | **Molde** | Mol + de, e "molde" em português | Simpático, mas pouco claro em inglês |
 | **Valence Studio** | Valência | Termo comum; difícil de achar em buscas |
-| **Hexa Draw** | O hexágono do benzeno | Marca visual fácil (ícone hexagonal) |
+| **HexaDraw** | O hexágono do benzeno | Marca visual fácil (ícone hexagonal) |
 | **Orbital** | Orbitais | Muito usado por outros produtos |
 | **OpenStruct** | Estrutura aberta | Deixa claro que é código aberto, mas soa técnico |
 
@@ -31,9 +31,9 @@ Antes de fechar o nome, falta conferir: repositório livre no GitHub, domínio, 
 
 ---
 
-## 2. Funções do ChemDraw (levantamento)
+## 2. Funções esperadas de um editor de estruturas (levantamento)
 
-Lista feita a partir das edições Prime, Professional e Suite atuais (hoje da Revvity, antes PerkinElmer/CambridgeSoft). **P** = prioridade para o nosso app (1 = primeira versão, 2 = depois, 3 = futuro).
+Lista do que se espera de um editor de estruturas completo. **P** = prioridade para o nosso app (1 = primeira versão, 2 = depois, 3 = futuro).
 
 ### 2.1 Desenho
 | Função | P |
@@ -79,7 +79,7 @@ Lista feita a partir das edições Prime, Professional e Suite atuais (hoje da R
 | Função | P |
 |---|---|
 | **Copiar e colar no Word e editar com clique duplo (OLE)** | **1 (é a função principal)** |
-| Abrir arquivos .cdx e .cdxml do ChemDraw, para aproveitar os desenhos antigos | 1 |
+| Abrir arquivos .cdx e .cdxml, para aproveitar desenhos antigos | 1 |
 | MOL, SDF, SMILES, InChI e InChIKey (importar e exportar) | 1 |
 | Exportar PNG, SVG, EMF e PDF em alta resolução | 1 |
 | Colar SMILES ou nome direto no canvas, que vira estrutura | 1 |
@@ -88,20 +88,20 @@ Lista feita a partir das edições Prime, Professional e Suite atuais (hoje da R
 | Suplemento para Excel e tabelas de compostos | 3 |
 
 ### 2.5 Estilos de documento (modelos de revista)
-O ChemDraw traz "Document Settings" prontos, como *ACS Document 1996*, *RSC*, *Wiley* e *Nature*. No nosso app, isso vira o menu **Estilo**, aplicado ao documento todo ou só à seleção (ver seção 5).
+Os editores de estruturas costumam trazer estilos de documento prontos, como *ACS Document 1996*, *RSC*, *Wiley* e *Nature*. No nosso app, isso vira o menu **Estilo**, aplicado ao documento todo ou só à seleção (ver seção 5).
 
 ---
 
 ## 3. Copiar e colar no Word com edição por clique duplo
 
-É o ponto mais técnico do projeto. O Word não "conhece" o app: ele conversa com qualquer programa que siga o padrão **OLE / COM** do Windows. O ChemDraw faz exatamente isso.
+É o ponto mais técnico do projeto. O Word não "conhece" o app: ele conversa com qualquer programa que siga o padrão **OLE / COM** do Windows. Os editores de estruturas fazem exatamente isso.
 
 ### Como funciona
 1. **Ao copiar**, o app coloca vários formatos na área de transferência ao mesmo tempo:
    - `Embed Source` e `Object Descriptor`: avisam ao Word que aquilo é um **objeto incorporado** do nosso app;
    - `CF_ENHMETAFILE` (EMF, vetorial): a imagem que o Word mostra e imprime, mesmo em computadores sem o app;
    - PNG: para programas que não aceitam vetor;
-   - os formatos de texto `MDLCT`/Molfile, `SMILES` e CDXML, para que outros programas químicos (inclusive o próprio ChemDraw) entendam a colagem.
+   - os formatos de texto `MDLCT`/Molfile, `SMILES` e CDXML, para que outros programas químicos entendam a colagem.
 2. **O Word guarda dentro do .docx** um `oleObject.bin` com os dados nativos da molécula (o nosso formato, baseado em XML) e a imagem EMF.
 3. **No clique duplo**, o Word procura no Registro o identificador (CLSID) do objeto e inicia o app com o parâmetro `-Embedding`. O app abre uma janela de edição com o desenho. Ao salvar ou fechar, ele devolve os dados e uma imagem EMF nova, e o Word atualiza a figura.
 
@@ -110,7 +110,7 @@ O ChemDraw traz "Document Settings" prontos, como *ACS Document 1996*, *RSC*, *W
 - As chaves de Registro (`CLSID`, `ProgID` como `Ligare.Document.1`, `LocalServer32`, `Insertable`), gravadas pelo instalador. Por causa do `Insertable`, o app também aparece em **Inserir > Objeto** no Word;
 - Funciona no Word, PowerPoint, Excel, OneNote e LibreOffice (que também suporta OLE no Windows).
 
-> Isso se faz em C#/.NET com interoperabilidade COM, sem depender da Microsoft. O Office na web e o Word para Mac não suportam OLE, então lá aparece só a imagem. O ChemDraw tem a mesma limitação.
+> Isso se faz em C#/.NET com interoperabilidade COM, sem depender da Microsoft. O Office na web e o Word para Mac não suportam OLE, então lá aparece só a imagem.
 
 ---
 
@@ -124,7 +124,7 @@ O ChemDraw traz "Document Settings" prontos, como *ACS Document 1996*, *RSC*, *W
 - Quando o nome não for reconhecido offline, o app oferece consultar o **PubChem**. Só depois que o usuário confirma, porque isso envia dados pela internet.
 
 ### 4.2 Estrutura para nome (o problema difícil)
-Não existe gerador de nomes IUPAC completo e de código aberto. O do ChemDraw é proprietário. A proposta combina três camadas:
+Não existe gerador de nomes IUPAC completo e de código aberto. Os dos programas comerciais são proprietários. A proposta combina três camadas:
 
 1. **Consulta local e online.** Calculamos o InChIKey da estrutura e buscamos no PubChem, que tem cerca de 120 milhões de compostos com nome IUPAC. Funciona para tudo que já é conhecido. É opcional e avisado na política de privacidade.
 2. **Gerador próprio baseado em regras**, construído aos poucos: cadeias, ramificações, grupos funcionais principais, anéis simples e benzenos substituídos, estereodescritores. Isso cobre a maior parte do que se desenha em artigos de química orgânica.
@@ -248,7 +248,7 @@ O protótipo navegável está em [`docs/mockup/index.html`](mockup/index.html). 
 ```
 
 Princípios do layout:
-- **Caixa de ferramentas à esquerda**, vertical, com submenus nos ícones que têm variações (a ligação abre dupla, tripla, cunha...), como no ChemDraw, mas com ícones Fluent e dicas de atalho.
+- **Caixa de ferramentas à esquerda**, vertical, com submenus nos ícones que têm variações (a ligação abre dupla, tripla, cunha...), com ícones Fluent e dicas de atalho.
 - **Painel direito recolhível**, com propriedades ao vivo da seleção e a ferramenta Nome ⇄ Estrutura sempre à mão.
 - **Abas de documento** no estilo do Bloco de Notas do Windows 11.
 - **Canvas como "página"** com sombra suave, sempre branco (é o que vai para a revista), mesmo no tema escuro.
@@ -261,7 +261,7 @@ Princípios do layout:
 
 - O app funciona **100% offline** e **não coleta telemetria**.
 - As únicas conexões de rede são: (a) a verificação de atualizações no GitHub, que pode ser desligada; (b) a consulta ao PubChem, opcional e só com confirmação, que envia a estrutura ou o nome pesquisado ao NCBI (EUA).
-- Termos de uso: licença MIT, software fornecido "como está", sem garantia da exatidão de nomes ou propriedades calculadas, marcas citadas (ChemDraw, Word) pertencem aos seus donos e não há afiliação com a Revvity.
+- Termos de uso: licença MIT, software fornecido "como está", sem garantia da exatidão de nomes ou propriedades calculadas, marcas citadas (Word, Windows) pertencem aos seus donos e não há afiliação com a Microsoft.
 - Textos em PT e EN, adequados à LGPD e ao GDPR (mesmo sem coletar dados, convém dizer isso explicitamente).
 
 ---
