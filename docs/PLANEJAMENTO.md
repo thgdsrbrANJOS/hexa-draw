@@ -196,7 +196,7 @@ Também haverá um botão **"Preparar para submissão"** que aplica o estilo, co
 
 ### Estrutura de pastas (prevista)
 ```
-chem-editor/
+HexaDraw/
 ├─ src/
 │  ├─ App/              (interface WinUI 3)
 │  ├─ Core/             (modelo da molécula, desfazer/refazer, estilos)

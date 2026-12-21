@@ -1,6 +1,6 @@
 # HexaDraw: instruções do projeto
 
-Editor de estruturas químicas de código aberto, gratuito e livre. Pasta: `C:\Dev\chem-editor`.
+Editor de estruturas químicas de código aberto, gratuito e livre. Pasta: `C:\Dev\HexaDraw`.
 O planejamento completo está em `docs/PLANEJAMENTO.md`.
 
 ## Regras que não mudam
