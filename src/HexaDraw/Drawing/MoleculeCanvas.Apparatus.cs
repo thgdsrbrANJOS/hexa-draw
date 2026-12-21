@@ -178,10 +178,11 @@ public sealed partial class MoleculeCanvas
                     // Suportes antigos (garras presas) viram suporte simples com peças soltas antes de mexer.
                     if (Glassware.StandParams(s) is (_, > 0, _) or (_, _, > 0)) Glassware.SplitStands(Molecule);
                     var (rod, _, _) = Glassware.StandParams(s);
-                    if (grow != 0) Glassware.SetPart(s, Glassware.StandId(rod + grow, 0, 0));
+                    if (grow != 0) Glassware.SetPart(s, Glassware.StandId(rod + grow, 0, 0, Glassware.StandStyle(s)));
                     for (var k = 0; k < Math.Abs(clamps) + Math.Abs(rings); k++)
                     {
-                        var id = k < Math.Abs(clamps) ? "clamp" : "iron-ring";
+                        var front = Glassware.StandStyle(s) == 2 ? "-front" : "";
+                        var id = (k < Math.Abs(clamps) ? "clamp" : "iron-ring") + front;
                         var add = (k < Math.Abs(clamps) ? clamps : rings) > 0;
                         if (add)
                         {
@@ -189,7 +190,7 @@ public sealed partial class MoleculeCanvas
                             // Sem espaço: estica a haste o necessário.
                             while (y is null && Glassware.StandParams(s).Rod < Glassware.StandMax)
                             {
-                                Glassware.SetPart(s, Glassware.StandId(Glassware.StandParams(s).Rod + 0.5, 0, 0));
+                                Glassware.SetPart(s, Glassware.StandId(Glassware.StandParams(s).Rod + 0.5, 0, 0, Glassware.StandStyle(s)));
                                 y = Glassware.FreeRodHeight(Molecule, s);
                             }
                             if (y is null || Glassware.Get(s.Part) is not { } part)
@@ -197,7 +198,7 @@ public sealed partial class MoleculeCanvas
                                 note = Tr("A haste chegou ao máximo e não cabe mais nenhuma peça.", "The rod is at its maximum and nothing else fits.");
                                 break;
                             }
-                            var at = Glassware.LocalToModel(s, part).Transform(new Point(0.47, y.Value));
+                            var at = Glassware.LocalToModel(s, part).Transform(new Point(Glassware.RodX(s), y.Value));
                             if (Glassware.Attach(s, id, at) is { } piece) Molecule.Shapes.Insert(Molecule.Shapes.IndexOf(s) + 1 + Glassware.RodPieces(Molecule, s).Count, piece);
                         }
                         else if (Glassware.RodPieces(Molecule, s).LastOrDefault(t => Glassware.BaseId(t.Piece.Part) == id) is { Piece: { } last })

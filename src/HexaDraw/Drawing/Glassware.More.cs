@@ -17,33 +17,35 @@ public static partial class Glassware
         {
             var b = new B("hirsch", "Funil de Hirsch", "Hirsch funnel", Funnel);
             b.Body(Po(0.1, 0, 1.5, 0, 1.0, 1.1, 0.6, 1.1), Tone.White).Body(Taper(0.8, 1.05, 0.8, 2.1, 0.24, 0.18), Tone.White)
-             .Body(Taper(0.8, 1.3, 0.8, 1.85, J + 0.06, J - 0.08), Tone.Rubber).Line("M0.45,0.55 L1.15,0.55").Joint(0.8, 1.35, 90, JointKind.Male);
+             .Body(Taper(0.8, 1.3, 0.8, 1.85, J + 0.06, J - 0.08), Tone.Rubber).Line("M0.45,0.55 L1.15,0.55").Joint(0.8, 1.35, 90, JointKind.Male)
+             .Inner(Po(0.18, 0.05, 1.42, 0.05, 1.0, 0.52, 0.6, 0.52)).Paper(Rc(0.42, 0.52, 0.76, 0.05), Po(0.18, 0.05, 1.42, 0.05, 1.0, 0.5, 0.6, 0.5))
+             .Stem(Tube(0.8, 1.1, 0.8, 2.05, 0.07)).Outlet(0.8, 2.1);
             Add(b);
         }
         {
             var b = new B("powder-funnel", "Funil para pó (haste larga)", "Powder funnel (wide stem)", Funnel);
             b.G(Po(0, 0, 2.0, 0, 1.25, 1.2, 0.75, 1.2), Tube(1.0, 1.15, 1.0, 1.9, 0.5)).Line("M0.25,0.1 L0.85,1.05 M1.75,0.1 L1.15,1.05")
-             .Joint(1.0, 1.5, 90, JointKind.Male).Seatable(1.0);
+             .Joint(1.0, 1.5, 90, JointKind.Male).Seatable(1.0).Cone(1.0, 0, 1.0, 1.2, 1.9);
             Add(b);
         }
         {
             var b = new B("long-stem-funnel", "Funil de haste longa (analítico)", "Long-stem funnel (analytical)", Funnel);
             b.G(Po(0, 0, 1.8, 0, 1.0, 1.2, 0.8, 1.2), Taper(0.9, 1.15, 0.9, 4.2, 0.2, 0.12)).Line("M0.22,0.1 L0.9,1.05 L1.58,0.1")
-             .Joint(0.9, 2.0, 90, JointKind.Male).Seatable(0.9);
+             .Joint(0.9, 2.0, 90, JointKind.Male).Seatable(0.9).Cone(0.9, 0, 0.9, 1.2, 4.2);
             Add(b);
         }
         {
             var b = new B("ribbed-funnel", "Funil raiado (filtração rápida)", "Ribbed funnel (fast filtration)", Funnel);
             b.G(Po(0, 0, 2.0, 0, 1.12, 1.45, 0.88, 1.45), Taper(1.0, 1.4, 1.0, 3.0, 0.22, 0.16))
              .Line("M0.3,0.08 L0.95,1.3 M0.6,0.08 L0.98,1.3 M1.0,0.08 L1.0,1.3 M1.4,0.08 L1.02,1.3 M1.7,0.08 L1.05,1.3 M1.0,1.6 L1.0,2.9")
-             .Joint(1.0, 2.1, 90, JointKind.Male).Seatable(1.0);
+             .Joint(1.0, 2.1, 90, JointKind.Male).Seatable(1.0).Cone(1.0, 0, 1.0, 1.45, 3.0);
             Add(b);
         }
         {
             var b = new B("dropping-funnel", "Funil de gotejamento (sem equalizador)", "Dropping funnel (no pressure equalizer)", Funnel);
             var body = Union([RR(0.42, 0.78, 1.16, 2.1, 0.18), Po(0.42, 2.75, 1.58, 2.75, 1.1, 3.22, 0.9, 3.22)]);
             b.G(body, Tube(1.0, 0.55, 1.0, 0.9, J), Tube(1.0, 3.15, 1.0, 4.1, 0.2)).Female(1.0, 0.6, 1.0, 0).Stopcock(1.0, 3.5)
-             .Male(1.0, 4.1, 1.0, 4.7).Graduations(0.55, 1.1, 2.6, 0.2, 0.26, 0.14).Inner(body);
+             .Male(1.0, 4.1, 1.0, 4.7).Graduations(0.55, 1.1, 2.6, 0.2, 0.26, 0.14).Inner(body).Stem(Tube(1.0, 3.2, 1.0, 4.65, 0.07)).Outlet(1.0, 4.7);
             b.Level = 0.6;
             Add(b);
         }
@@ -51,14 +53,14 @@ public static partial class Glassware
             var b = new B("sep-funnel-cyl", "Funil de separação cilíndrico", "Cylindrical separatory funnel", Funnel);
             var body = Union([RR(0.45, 0.7, 1.1, 2.4, 0.2), Po(0.45, 2.95, 1.55, 2.95, 1.1, 3.5, 0.9, 3.5)]);
             b.G(body, Tube(1.0, 3.45, 1.0, 4.8, 0.18)).Female(1.0, 0.8, 1.0, 0).Stopcock(1.0, 3.95).Graduations(0.58, 1.0, 2.8, 0.3, 0.24, 0.12)
-             .Inner(body).Seatable(1.0);
+             .Inner(body).Seatable(1.0).Stem(Tube(1.0, 3.5, 1.0, 4.75, 0.07)).Outlet(1.0, 4.8);
             b.Level = 0.55;
             Add(b);
         }
         {
             var b = new B("thistle", "Funil de cardo (tubo de segurança)", "Thistle tube", Funnel);
             var cup = P("M0.1,0.1 Q0.7,1.3 0.9,1.2 L0.9,1.4 L1.1,1.4 L1.1,1.2 Q1.3,1.3 1.9,0.1 Z");
-            b.G(cup, El(1.0, 0.1, 0.9, 0.12), Tube(1.0, 1.35, 1.0, 4.4, 0.18)).Inner(cup);
+            b.G(cup, El(1.0, 0.1, 0.9, 0.12), Tube(1.0, 1.35, 1.0, 4.4, 0.18)).Inner(cup).Stem(Tube(1.0, 1.35, 1.0, 4.35, 0.07)).Outlet(1.0, 4.4);
             Add(b);
         }
         {
@@ -89,14 +91,14 @@ public static partial class Glassware
         {
             var b = new B("plastic-funnel", "Funil de plástico", "Plastic funnel", Funnel);
             b.Body(Po(0, 0, 2.0, 0, 1.15, 1.4, 0.85, 1.4), Tone.Blue).Body(Taper(1.0, 1.35, 1.0, 2.8, 0.3, 0.2), Tone.Blue)
-             .Body(Rc(-0.05, -0.08, 2.1, 0.12), Tone.Blue).Joint(1.0, 2.0, 90, JointKind.Male).Seatable(1.0);
+             .Body(Rc(-0.05, -0.08, 2.1, 0.12), Tone.Blue).Joint(1.0, 2.0, 90, JointKind.Male).Seatable(1.0).Cone(1.0, 0, 1.0, 1.4, 2.8);
             Add(b);
         }
         {
             var b = new B("fritted-buchner", "Funil de Büchner de vidro com junta", "Glass fritted Büchner funnel with joint", Funnel);
             var body = RR(0.2, 0, 1.8, 1.3, 0.12);
             b.G(body, Po(0.2, 1.2, 2.0, 1.2, 1.3, 1.8, 0.9, 1.8), Tube(1.1, 1.75, 1.1, 1.95, 0.3)).Body(Rc(0.22, 1.0, 1.76, 0.2), Tone.Frost)
-             .Hose(1.25, 1.62, 2.1, 1.62).Male(1.1, 1.95, 1.1, 2.55).Inner(body);
+             .Hose(1.25, 1.62, 2.1, 1.62).Male(1.1, 1.95, 1.1, 2.55).Inner(body).Stem(Tube(1.1, 1.8, 1.1, 2.5, 0.08)).Outlet(1.1, 2.55);
             Add(b);
         }
 
@@ -121,10 +123,12 @@ public static partial class Glassware
             Add(b);
         }
         {
+            // Pisseta: o tubo sobe da tampa, faz uma curva suave e termina num bico levemente inclinado para baixo.
             var b = new B("wash-bottle", "Pisseta (frasco lavador)", "Wash bottle", Flask);
             var body = RR(0.2, 0.9, 1.5, 2.3, 0.3);
-            b.Body(body, Tone.Body).Body(Rc(0.6, 0.6, 0.7, 0.35), Tone.Red).Body(Tube(0.95, 0.6, 0.95, 0.25, 0.12), Tone.Body)
-             .Body(Tube(0.95, 0.3, 1.9, 0.05, 0.1), Tone.Body).Inner(body).Joint(0.95, 3.2, 90, JointKind.Base);
+            var nozzle = P("M0.95,0.62 L0.95,0.34 Q0.95,0.08 1.22,0.08 L1.72,0.16").GetWidenedPathGeometry(new Pen(Brushes.Black, 0.11) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round });
+            b.Body(body, Tone.Body).Body(Rc(0.6, 0.6, 0.7, 0.35), Tone.Red).Body(nozzle, Tone.Body).Body(Taper(1.68, 0.155, 1.86, 0.185, 0.09, 0.04), Tone.Body)
+             .Inner(body).Joint(0.95, 3.2, 90, JointKind.Base);
             b.Liquid = "#CFE8F7"; b.Level = 0.55;
             Add(b);
         }
@@ -237,6 +241,16 @@ public static partial class Glassware
         {
             var b = new B("weigh-boat", "Barquinha de pesagem", "Weighing boat", Small);
             b.Body(Po(0, 0, 1.8, 0, 1.5, 0.45, 0.3, 0.45), Tone.White).Joint(0.9, 0.45, 90, JointKind.Base);
+            Add(b);
+        }
+
+        {
+            // Botijão de gás pequeno (GLP): a mangueira presa na espiga fica vermelha, como a do bico de Bunsen.
+            var b = new B("gas-canister", "Botijão de gás (GLP) para bico de Bunsen", "LPG gas canister (for Bunsen burner)", 5);
+            b.Body(RR(0, 0.95, 1.8, 2.15, 0.55), Tone.Blue).Body(Rc(0.1, 2.95, 1.6, 0.18), Tone.Dark)
+             .Body(P("M0.35,0.95 L0.45,0.45 L1.35,0.45 L1.45,0.95 Z"), Tone.Metal).Body(RR(0.6, 0.55, 0.22, 0.22, 0.06), Tone.White).Body(RR(0.98, 0.55, 0.22, 0.22, 0.06), Tone.White)
+             .Body(Rc(0.78, 0.2, 0.24, 0.27), Tone.Metal).Body(Ci(0.9, 0.18, 0.13), Tone.Red)
+             .Line("M0.25,1.7 L1.55,1.7 M0.25,2.3 L1.55,2.3").Hose(1.02, 0.33, 1.6, 0.33).Joint(0.9, 3.13, 90, JointKind.Base);
             Add(b);
         }
 

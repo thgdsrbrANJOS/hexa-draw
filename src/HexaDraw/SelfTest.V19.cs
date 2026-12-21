@@ -21,6 +21,7 @@ public static partial class SelfTest
         Try(report, "Setas de não reação e não equilíbrio com X vermelho", () => ArrowCrossTest(main));
         Try(report, "Galeria das peças novas de vidraria e orbitais", () => NewGlassGalleryTest(main));
         Try(report, "Tamanho da biblioteca de vidraria e de modelos", () => LibrarySizeTest());
+        Try(report, "Vidraria com profundidade, filtração, água, torneiras e gás", () => GlassDepthTest(main));
         Try(report, "3D: FPS, aviso com folga e qualidade gráfica", () => Viewer3DPerformanceTest(main));
     }
 
@@ -173,6 +174,161 @@ public static partial class SelfTest
         }
         var ok = !early && late && band && bandFlip && !gone;
         return (ok, $"aviso: 1 s baixo={early}, 4 s baixo={late}, faixa 20–25={band}/{bandFlip}, rápido={gone} · rascunho por quadro: {string.Join(", ", times)}");
+    }
+
+    private static Point Jt(Shape s, JointKind k) => Glassware.SnapPoints(s).First(p => p.Kind == k).P;
+
+    private static Shape Mate(Molecule mol, Shape moving, JointKind mine, Point target)
+    {
+        Glassware.Place(moving, Glassware.Center(moving) + (target - Jt(moving, mine)));
+        mol.Shapes.Add(moving);
+        return moving;
+    }
+
+    private static Shape Hose(Molecule mol, Shape a, int barbA, Shape b, int barbB)
+    {
+        static string Link(Shape s, int n) =>
+            $"{HexaDraw.Drawing.Hoses.EnsureId(s)}#{Glassware.WorldJoints(s).Select((j, i) => (j, i)).Where(t => t.j.Kind == JointKind.Barb).ElementAt(n).i}";
+        var h = new Shape { Kind = ShapeKind.Hose, LinkA = Link(a, barbA), LinkB = Link(b, barbB) };
+        mol.Shapes.Add(h);
+        HexaDraw.Drawing.Hoses.Update(mol);
+        return h;
+    }
+
+    /// <summary>Peça presa na haste do suporte com a mufa na altura <paramref name="y"/> do suporte.</summary>
+    private static Shape OnStand(Molecule mol, Shape stand, string id, double y)
+    {
+        var at = Glassware.LocalToModel(stand, Glassware.Get(stand.Part)!).Transform(new Point(Glassware.RodX(stand), y));
+        var piece = Glassware.Attach(stand, id, at)!;
+        mol.Shapes.Add(piece);
+        return piece;
+    }
+
+    /// <summary>
+    /// Montagens da 1.9.1 com profundidade: balão no banho de gelo, suporte de lado com base larga (placa encaixada),
+    /// suporte de frente com garra e argola, funil com papel de filtro, sólido e líquido escorrendo para dentro do
+    /// erlenmeyer, condensador com água, torneiras, funil de sólidos, pisseta e botijão com mangueira vermelha.
+    /// </summary>
+    private static (bool Ok, string Note) GlassDepthTest(MainWindow main)
+    {
+        var notes = new List<string>();
+        var ok = true;
+        void Check(bool cond, string what) { if (!cond) { ok = false; notes.Add("falhou: " + what); } }
+
+        // ---- página 1
+        var w = main.NewDocument();
+        var c = w.Canvas;
+        var mol = c.Molecule;
+        // Banho de gelo com o balão mergulhado.
+        var bath = Glassware.Create("ice-bath", new Point(4, 14));
+        mol.Shapes.Add(bath);
+        var flask = Mate(mol, Glassware.Create("rbf-2", new Point(4, 10)), JointKind.Base, Jt(bath, JointKind.Seat));
+        flask.Liquid = "#F39A4A";
+        // Suporte de lado com base larga: placa encaixada na base, balão na placa e garra no pescoço.
+        var side = Glassware.Create(Glassware.StandId(Glassware.StandDefault, 0, 0, 1), new Point(11.5, 11));
+        mol.Shapes.Add(side);
+        var plate = Mate(mol, Glassware.Create("hotplate", new Point(12, 14)), JointKind.Base, Jt(side, JointKind.Seat));
+        var held = Mate(mol, Glassware.Create("rbf-1", new Point(12, 12)), JointKind.Base, Jt(plate, JointKind.Seat));
+        held.Liquid = "#7CCB8A";
+        var neckLocal = Glassware.LocalToModel(side, Glassware.Get(side.Part)!);
+        neckLocal.Invert();
+        var clamp = OnStand(mol, side, "clamp", neckLocal.Transform(Jt(held, JointKind.Neck)).Y - 0.05);
+        Glassware.Place(clamp, Glassware.Center(clamp) + (Jt(held, JointKind.Neck) - Jt(clamp, JointKind.Grip)));
+        // Suporte de frente: erlenmeyer na base, argola com funil (papel, sólido e líquido) e filete caindo dentro.
+        var front = Glassware.Create(Glassware.StandId(7, 0, 0, 2), new Point(20, 10.5));
+        mol.Shapes.Add(front);
+        var erlen = Mate(mol, Glassware.Create("erlenmeyer", new Point(20, 13)), JointKind.Base, Jt(front, JointKind.Seat));
+        erlen.Liquid = "#5B8FE0";
+        erlen.Level = 0.25;
+        var toFront = Glassware.LocalToModel(front, Glassware.Get(front.Part)!);
+        toFront.Invert();
+        var ring = OnStand(mol, front, "iron-ring-front", toFront.Transform(new Point(0, erlen.Rect.Top - 2.0)).Y);
+        var funnel = Mate(mol, Glassware.Create("funnel", new Point(20, 4)), JointKind.Cone, Jt(ring, JointKind.Ring));
+        funnel.Paper = true;
+        funnel.Liquid = "#5B8FE0";
+        funnel.Level = 0.55;
+        funnel.Solid = "#EED13F";
+        funnel.SolidLevel = 0.25;
+        funnel.Flow = 2;
+        // Garra de frente prendendo um balão numa manta (outro suporte de frente).
+        var front2 = Glassware.Create(Glassware.StandId(Glassware.StandDefault, 0, 0, 2), new Point(27, 11));
+        mol.Shapes.Add(front2);
+        var mantle = Mate(mol, Glassware.Create("mantle", new Point(27, 14)), JointKind.Base, Jt(front2, JointKind.Seat));
+        var held2 = Mate(mol, Glassware.Create("rbf-1", new Point(27, 12)), JointKind.Base, Jt(mantle, JointKind.Seat));
+        var toFront2 = Glassware.LocalToModel(front2, Glassware.Get(front2.Part)!);
+        toFront2.Invert();
+        var clampFront = OnStand(mol, front2, "clamp-front", toFront2.Transform(Jt(held2, JointKind.Neck)).Y);
+        Glassware.Place(clampFront, Glassware.Center(clampFront) + (Jt(held2, JointKind.Neck) - Jt(clampFront, JointKind.Grip)));
+        // Argola de lado com funil gotejando no béquer.
+        var side2 = Glassware.Create(Glassware.StandId(7, 0, 0, 1), new Point(34, 10.5));
+        mol.Shapes.Add(side2);
+        var beaker = Mate(mol, Glassware.Create("beaker", new Point(35, 13)), JointKind.Base, Jt(side2, JointKind.Seat));
+        beaker.Liquid = "#E0675F";
+        beaker.Level = 0.2;
+        var toSide2 = Glassware.LocalToModel(side2, Glassware.Get(side2.Part)!);
+        toSide2.Invert();
+        var ring2 = OnStand(mol, side2, "iron-ring", toSide2.Transform(new Point(0, beaker.Rect.Top - 2.3)).Y);
+        var funnel2 = Mate(mol, Glassware.Create("funnel", new Point(35, 4)), JointKind.Cone, Jt(ring2, JointKind.Ring));
+        funnel2.Paper = true;
+        funnel2.Liquid = "#E0675F";
+        funnel2.Level = 0.5;
+        funnel2.Flow = 1;
+        c.InvalidateVisual();
+        c.UpdateLayout();
+        SnapshotVisual(c, Path.Combine(_folder19!, "montagens-profundidade.png"));
+
+        var inside = Glassware.Containers(mol.Shapes.Where(Glassware.IsApparatus).ToList());
+        Check(inside.TryGetValue(flask, out var f1) && f1 == bath, "balão dentro do banho");
+        Check(inside.TryGetValue(funnel, out var f2) && f2 == erlen, "haste do funil dentro do erlenmeyer");
+        Check(inside.TryGetValue(funnel2, out var f3) && f3 == beaker, "haste do funil dentro do béquer");
+        Check(Glassware.OnRod(clamp, side) && Glassware.OnRod(ring, front) && Glassware.OnRod(clampFront, front2), "garras e argolas na haste");
+        Check(Glassware.FindSnap([Glassware.Create("clamp", Jt(ring, JointKind.Boss))], [front], 0.5, false) is null, "garra de lado não encaixa no suporte de frente");
+
+        // ---- página 2
+        var w2 = main.NewDocument();
+        var c2 = w2.Canvas;
+        var mol2 = c2.Molecule;
+        var liebig = Glassware.Create("liebig", new Point(3, 8));
+        var dry = Glassware.Create("liebig", new Point(6, 8));
+        var chiller = Glassware.Create("chiller", new Point(4, 14));
+        mol2.Shapes.AddRange([liebig, dry, chiller]);
+        Hose(mol2, chiller, 0, liebig, 0);
+        Hose(mol2, chiller, 1, liebig, 1);
+        var sep = Glassware.Create("sep-funnel", new Point(10, 7));
+        sep.Liquid = "#7CCB8A";
+        sep.Level = 0.6;
+        sep.Open = true;
+        sep.Flow = 2;
+        var addition = Glassware.Create("addition-funnel", new Point(13.5, 7));
+        addition.Liquid = "#F2E38C";
+        addition.Level = 0.5;
+        var solidFunnel = Glassware.Create("solid-funnel", new Point(16.5, 7));
+        solidFunnel.Solid = "#3F86D6";
+        solidFunnel.SolidLevel = 0.5;
+        var wash = Glassware.Create("wash-bottle", new Point(20, 8));
+        var canister = Glassware.Create("gas-canister", new Point(24, 9));
+        var bunsen = Glassware.Create("bunsen", new Point(29, 8.5));
+        var paperBuchner = Glassware.Create("buchner", new Point(33, 7));
+        paperBuchner.Paper = true;
+        paperBuchner.Solid = "#F1ECE0";
+        paperBuchner.SolidLevel = 0.25;
+        mol2.Shapes.AddRange([sep, addition, solidFunnel, wash, canister, bunsen, paperBuchner]);
+        var gasHose = Hose(mol2, canister, 0, bunsen, 0);
+        c2.InvalidateVisual();
+        c2.UpdateLayout();
+        SnapshotVisual(c2, Path.Combine(_folder19!, "condensador-torneiras-gas.png"));
+
+        Check(HexaDraw.Drawing.Hoses.WateredPieces(mol2).Contains(liebig.Id!) && dry.Id is null, "água só no condensador com mangueira");
+        Check(HexaDraw.Drawing.Hoses.GasHoses(mol2).Contains(gasHose), "mangueira de gás vermelha");
+        var wSolid = Glassware.Get("solid-funnel")!.Bounds.Width;
+        var wLiquid = Glassware.Get("addition-funnel")!.Bounds.Width;
+        Check(Math.Abs(wSolid - wLiquid) < 0.15, $"largura do funil de sólidos ({wSolid:0.00}) igual à do de líquidos ({wLiquid:0.00})");
+        var copy = DocumentFile.Deserialize(DocumentFile.Serialize(mol2), out string _);
+        var sepCopy = copy.Shapes.First(s => s.Part == "sep-funnel");
+        var solidCopy = copy.Shapes.First(s => s.Part == "solid-funnel");
+        Check(sepCopy.Open && sepCopy.Flow == 2 && solidCopy.Solid == "#3F86D6" && Math.Abs(solidCopy.SolidLevel - 0.5) < 1e-9
+            && copy.Shapes.First(s => s.Part == "buchner").Paper, "torneira, escoamento, sólido e papel salvos no arquivo");
+        return (ok, ok ? "banho, suportes de lado e de frente, argolas, papel de filtro, sólido, gotas e filete, água no condensador, torneiras e gás conferidos" : string.Join("; ", notes));
     }
     private static List<Atom> Ring(Molecule mol, Point c, double r, double turn)
     {

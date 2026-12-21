@@ -64,6 +64,33 @@ public static class Hoses
         return (j.P, j.Dir);
     }
 
+
+    /// <summary>Cor da mangueira de gás combustível (botijão e bico de Bunsen), quando o usuário não escolheu outra.</summary>
+    public const string GasColor = "#C8442F";
+
+    /// <summary>Peças de gás combustível: a mangueira ligada a elas fica vermelha.</summary>
+    public static bool IsGasPart(string? part) => Glassware.BaseId(part) is "gas-canister" or "bunsen";
+
+    private static string? PieceId(string? link) => link is null || link.LastIndexOf('#') is not (var hash and > 0) ? null : link[..hash];
+
+    /// <summary>Mangueiras sem cor escolhida ligadas a uma peça de gás combustível.</summary>
+    public static HashSet<Shape> GasHoses(Molecule mol)
+    {
+        var gas = mol.Shapes.Where(s => s.Kind == ShapeKind.Apparatus && s.Id is not null && IsGasPart(s.Part)).Select(s => s.Id!).ToHashSet();
+        return gas.Count == 0 ? [] : mol.Shapes.Where(h => IsHose(h) && h.Color is null && (gas.Contains(PieceId(h.LinkA) ?? "") || gas.Contains(PieceId(h.LinkB) ?? ""))).ToHashSet();
+    }
+
+    /// <summary>Peças com alguma mangueira presa (a camisa do condensador fica com água).</summary>
+    public static HashSet<string> WateredPieces(Molecule mol)
+    {
+        var set = new HashSet<string>();
+        foreach (var h in mol.Shapes.Where(IsHose))
+        {
+            if (PieceId(h.LinkA) is { } a) set.Add(a);
+            if (PieceId(h.LinkB) is { } b) set.Add(b);
+        }
+        return set;
+    }
     /// <summary>Põe as pontas presas sobre as espigas (depois de mover, girar ou desfazer). Ponta de peça apagada fica solta.</summary>
     public static void Update(Molecule mol)
     {
@@ -293,12 +320,12 @@ public static class Hoses
         Geometry(h).StrokeContains(new Pen(Brushes.Black, Thickness + 2 * radius), p);
 
     /// <summary>Desenha o tubo: contorno escuro, corpo colorido e um reflexo claro, com pontas arredondadas.</summary>
-    public static void Draw(DrawingContext dc, Shape h, double k, Brush ink, double lineWidth, Brush? highlight)
+    public static void Draw(DrawingContext dc, Shape h, double k, Brush ink, double lineWidth, Brush? highlight, string? defaultColor = null)
     {
         var g = Geometry(h, k);
         var w = Thickness * k * (h.Width ?? 1);
         if (highlight is not null) dc.DrawGeometry(null, new Pen(highlight, w + k * 0.3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, g);
-        var color = MoleculeRenderer.BrushOf(h.Color) as SolidColorBrush ?? (SolidColorBrush)MoleculeRenderer.BrushOf(DefaultColor)!;
+        var color = MoleculeRenderer.BrushOf(h.Color) as SolidColorBrush ?? (SolidColorBrush)MoleculeRenderer.BrushOf(defaultColor ?? DefaultColor)!;
         dc.DrawGeometry(null, new Pen(ink, w + lineWidth * 1.6) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round }, g);
         dc.DrawGeometry(null, new Pen(color, w) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round }, g);
         var shine = new SolidColorBrush(Color.FromArgb(120, 255, 255, 255));

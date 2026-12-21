@@ -813,6 +813,42 @@ public partial class MainWindow : Window
         foreach (var l in new[] { 0.15, 0.3, 0.45, 0.6, 0.75, 0.9 })
             level.Items.Add(item($"{l * 100:0}%", $"{l * 100:0}%", "", (_, _) => Canvas.SetLiquid(Canvas.SelectedShapes.FirstOrDefault(Glassware.IsApparatus)?.Liquid ?? "#8FC9EC", l), ""));
         root.Items.Add(level);
+        // Sólido (pó ou cristais), como o líquido: tipo e quantidade. Os nomes das substâncias ficam em inglês.
+        var solid = item("Sólido", "Solid", "", (_, _) => { }, "\uE7B8");
+        foreach (var (pt, en, color) in new (string, string, string?)[]
+        {
+            ("Nenhum", "None", null), ("Pó branco", "White powder", "#F1ECE0"), ("Cristais incolores", "Colorless crystals", "#E2EEF3"),
+            ("Amarelo (sulfur)", "Yellow (sulfur)", "#EED13F"), ("Azul (copper(II) sulfate)", "Blue (copper(II) sulfate)", "#3F86D6"),
+            ("Violeta (potassium permanganate)", "Violet (potassium permanganate)", "#6B2C7A"), ("Laranja (potassium dichromate)", "Orange (potassium dichromate)", "#E8792B"),
+            ("Verde (nickel(II) chloride)", "Green (nickel(II) chloride)", "#6DBF6A"), ("Preto (activated charcoal)", "Black (activated charcoal)", "#2F2F2F"),
+            ("Bege (sand)", "Beige (sand)", "#D2B47A"), ("Branco (silica gel)", "White (silica gel)", "#F7F7F4"), ("Vermelho", "Red", "#C8453A"),
+        })
+        {
+            var entry = item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.IsApparatus(s)) s.Solid = color; }), "");
+            var dot = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, StrokeThickness = 1 };
+            dot.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "B.Border");
+            if (color is not null) dot.Fill = (Brush)new BrushConverter().ConvertFromString(color)!;
+            entry.Icon = dot;
+            solid.Items.Add(entry);
+        }
+        root.Items.Add(solid);
+        var amount = item("Quantidade de sólido", "Amount of solid", "", (_, _) => { }, "");
+        foreach (var l in new[] { 0.1, 0.2, 0.3, 0.45, 0.6, 0.8 })
+            amount.Items.Add(item($"{l * 100:0}%", $"{l * 100:0}%", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.IsApparatus(s)) { s.Solid ??= "#F1ECE0"; s.SolidLevel = l; } }), ""));
+        root.Items.Add(amount);
+        // Filtração: papel de filtro no funil, líquido escorrendo e torneiras.
+        var paper = item("Papel de filtro", "Filter paper", "", (_, _) => { }, "\uE7C3");
+        paper.Items.Add(item("Colocar no funil", "Put in the funnel", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Paper is not null) s.Paper = true; }), ""));
+        paper.Items.Add(item("Tirar do funil", "Remove from the funnel", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.IsApparatus(s)) s.Paper = false; }), ""));
+        root.Items.Add(paper);
+        var flow = item("Líquido escorrendo", "Dripping liquid", "", (_, _) => { }, "\uEB42");
+        foreach (var (pt, en, kind) in new[] { ("Nada", "None", 0), ("Em gotas", "Drops", 1), ("Em filete", "Stream", 2) })
+            flow.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Outlet is not null) { s.Flow = kind; s.Liquid ??= "#8FC9EC"; } }), ""));
+        root.Items.Add(flow);
+        var stopcock = item("Torneiras", "Stopcocks", "", (_, _) => { }, "\uE7E8");
+        stopcock.Items.Add(item("Abrir", "Open", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Stopcocks.Count > 0) s.Open = true; }), ""));
+        stopcock.Items.Add(item("Fechar", "Close", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Stopcocks.Count > 0) s.Open = false; }), ""));
+        root.Items.Add(stopcock);
         // Cores do desenho: o vidro (ou o corpo do equipamento), o contorno e a mangueira.
         MenuItem Colors(string pt, string en, string glyph, Action<Shape, string?> set, (string Pt, string En, string? Hex)[] swatches)
         {

@@ -118,10 +118,25 @@ public static class MoleculeRenderer
         // Formas ficam por baixo de tudo (molduras e destaques atrás da molécula).
         if (mol.Shapes.Count > 0) Hoses.Update(mol);
         // Mangueira sem caminho livre vai por trás da vidraria; as outras ficam na ordem normal.
+        var gas = Hoses.GasHoses(mol);
         foreach (var shape in mol.Shapes.Where(s => s.Kind == ShapeKind.Hose && s.RouteBehind))
-            DrawShape(dc, shape, style, options.SelectedShapes?.Contains(shape) == true ? options.Highlight : null);
+            DrawShape(dc, shape, style, options.SelectedShapes?.Contains(shape) == true ? options.Highlight : null, gas.Contains(shape));
+        // Vidraria: toda junta, em camadas (suporte atrás, recipiente antes do que está dentro dele, argola em volta do funil).
+        var apparatusDrawn = false;
         foreach (var shape in mol.Shapes.Where(s => !(s.Kind == ShapeKind.Hose && s.RouteBehind)))
-            DrawShape(dc, shape, style, options.SelectedShapes?.Contains(shape) == true ? options.Highlight : null);
+        {
+            if (shape.Kind == ShapeKind.Apparatus)
+            {
+                if (apparatusDrawn) continue;
+                apparatusDrawn = true;
+                var pal = _palette ?? DrawingPalette.Light;
+                Glassware.DrawScene(dc, mol.Shapes.Where(s => s.Kind == ShapeKind.Apparatus).ToList(), k, pal.IsDark,
+                    s => new GlassLook(BrushOf(s.Color) ?? Ink, style.LineWidth * (s.Width ?? 1), options.SelectedShapes?.Contains(s) == true ? options.Highlight : null, BrushOf(s.Fill)),
+                    Hoses.WateredPieces(mol));
+                continue;
+            }
+            DrawShape(dc, shape, style, options.SelectedShapes?.Contains(shape) == true ? options.Highlight : null, gas.Contains(shape));
+        }
 
         // Fundo dos anéis pintados: polígono preenchido por baixo das ligações.
         foreach (var fill in mol.RingFills)
@@ -451,12 +466,12 @@ public static class MoleculeRenderer
     }
 
     /// <summary>Forma geométrica, com sombra suave opcional (três camadas translúcidas deslocadas).</summary>
-    private static void DrawShape(DrawingContext dc, Shape s, DrawingStyle style, Brush? highlight)
+    private static void DrawShape(DrawingContext dc, Shape s, DrawingStyle style, Brush? highlight, bool gasHose = false)
     {
         var k = style.BondLength;
         if (s.Kind == ShapeKind.Hose)
         {
-            Hoses.Draw(dc, s, k, Ink, style.LineWidth, highlight);
+            Hoses.Draw(dc, s, k, Ink, style.LineWidth, highlight, gasHose ? Hoses.GasColor : null);
             return;
         }
         if (s.Kind == ShapeKind.Text)

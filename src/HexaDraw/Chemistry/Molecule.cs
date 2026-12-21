@@ -157,6 +157,16 @@ public sealed class Shape
     public string? Liquid { get; set; }
     /// <summary>Altura do líquido, de 0 a 1.</summary>
     public double Level { get; set; } = 0.45;
+    /// <summary>Cor do sólido (pó ou cristais) dentro da vidraria; null = sem sólido.</summary>
+    public string? Solid { get; set; }
+    /// <summary>Quantidade de sólido, de 0 a 1 da altura de dentro.</summary>
+    public double SolidLevel { get; set; } = 0.3;
+    /// <summary>Funil com papel de filtro.</summary>
+    public bool Paper { get; set; }
+    /// <summary>Líquido caindo pela saída: 0 nada, 1 gotas, 2 filete.</summary>
+    public int Flow { get; set; }
+    /// <summary>Torneiras abertas (manípulo na direção do tubo); fechadas por padrão.</summary>
+    public bool Open { get; set; }
 
     // Mangueira (Kind = Hose): X1,Y1 e X2,Y2 são as pontas; cada ponta pode estar presa a uma espiga ("id#junta").
     /// <summary>Identificador estável da peça (as mangueiras apontam para ele).</summary>
@@ -425,7 +435,7 @@ public sealed class Molecule
         new()
         {
             Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, ShadowStyle = s.ShadowStyle, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width, Below = s.Below, Above = s.Above, Text = s.Text, Font = s.Font, FontSize = s.FontSize, Align = s.Align,
-            Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level,
+            Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level, Solid = s.Solid, SolidLevel = s.SolidLevel, Paper = s.Paper, Flow = s.Flow, Open = s.Open,
             Id = s.Id, LinkA = s.LinkA, LinkB = s.LinkB, DirA = s.DirA, DirB = s.DirB,
         };
 

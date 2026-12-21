@@ -492,11 +492,8 @@ public sealed class Viewer3DWindow : Window
         var (w, h) = ViewSize();
         if (w < 2 || h < 2) return;
         _version++;
-        // Rascunho em movimento: telas grandes desenham em resolução menor (no máximo ~0,6 MP), o que mantém o giro e o
-        // zoom acompanhando o mouse; a versão final, nítida, vem quando a imagem para.
         var quality = Quality();
-        var res = Math.Min(1, Math.Sqrt(quality.MaxPixels / ((double)w * h)));
-        if (res > 0.9) res = 1;
+        var res = quality.Res;
         var rw = Math.Max(2, (int)(w * res));
         var rh = Math.Max(2, (int)(h * res));
         var cam = _camera;
@@ -508,33 +505,16 @@ public sealed class Viewer3DWindow : Window
             cam.PanX *= res;
             cam.PanY *= res;
         }
-        // Rascunho em movimento: sem superamostragem; oclusão e sombras conforme a qualidade escolhida.
-        var draft = _options with { Supersample = quality.DraftSs, AmbientOcclusion = _options.AmbientOcclusion && quality.DraftAo, Shadows = _options.Shadows && quality.DraftShadows };
+        var opt = _options with { Supersample = quality.Ss, AmbientOcclusion = _options.AmbientOcclusion && quality.Ao, Shadows = _options.Shadows && quality.Shadows };
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var px = _quick.Render(_structure, _positions, cam, draft, rw, rh);
+        var px = _quick.Render(_structure, _positions, cam, opt, rw, rh);
         Present(px, rw, rh, res);
         TrackFrame(watch.Elapsed.TotalMilliseconds);
-        if (scheduleFinal && !_spinning) { _idle.Stop(); _idle.Start(); }
+        _ = scheduleFinal;
     }
 
     /// <summary>Desenho final com antisserrilhado, feito em segundo plano quando a imagem para de mexer.</summary>
-    private async void RenderFinal()
-    {
-        if (_structure is null) return;
-        var (w, h) = ViewSize();
-        if (w < 2 || h < 2 || _structure is null) return;
-        var version = ++_version;
-        var s = _structure;
-        var pos = (V3[])_positions.Clone();
-        var cam = _camera.Copy();
-        // Antisserrilhado: 3×3 amostras por pixel na imagem parada (2×2 em telas muito grandes).
-        var ss = Math.Min(Quality().FinalSs, (long)w * h <= 2_500_000 ? 3 : 2);
-        var opt = _options with { Supersample = ss };
-        byte[] px;
-        try { px = await Task.Run(() => _final.Render(s, pos, cam, opt, w, h)); }
-        catch (InvalidOperationException) { return; }
-        if (version == _version) Present(px, w, h);
-    }
+    private void RenderFinal() => RenderQuick();
 
 
     // ------------------------------------------------------------------ desempenho
@@ -556,12 +536,15 @@ public sealed class Viewer3DWindow : Window
     private DateTime? _lowSince, _okSince;
     private bool _frameHooked, _frameDirty;
 
-    /// <summary>Qualidade gráfica: resolução do rascunho em movimento, superamostragem e efeitos.</summary>
-    private (double MaxPixels, int DraftSs, bool DraftAo, bool DraftShadows, int FinalSs) Quality() => Settings.Current.View3DQuality switch
+    /// <summary>
+    /// Qualidade gráfica, a mesma girando e parado (a imagem não muda ao soltar o mouse): Alta com antisserrilhado 2×2,
+    /// sombras e oclusão; Média sem antisserrilhado e sem oclusão; Baixa em 60% da resolução, sem sombras nem oclusão.
+    /// </summary>
+    private (double Res, int Ss, bool Ao, bool Shadows) Quality() => Settings.Current.View3DQuality switch
     {
-        "low" => (160_000, 1, false, false, 1),
-        "medium" => (360_000, 1, false, true, 2),
-        _ => (600_000, 1, true, true, 3),
+        "low" => (0.6, 1, false, false),
+        "medium" => (1.0, 1, false, true),
+        _ => (1.0, 2, true, true),
     };
 
     private UIElement BuildPerformanceOverlay()
@@ -653,8 +636,8 @@ public sealed class Viewer3DWindow : Window
         ]));
         var note = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
         note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
-        note.SetBinding(TextBlock.TextProperty, Loc("Média e Baixa giram com menos resolução e sem sombras ou oclusão no movimento. A imagem parada continua nítida. O FPS aparece no canto do modelo.",
-                                                    "Medium and Low rotate at lower resolution, without shadows or occlusion while moving. The still image stays sharp. FPS shows in the corner of the model."));
+        note.SetBinding(TextBlock.TextProperty, Loc("A qualidade é a mesma girando e parado. Alta: antisserrilhado, sombras e oclusão. Média: sem antisserrilhado e sem oclusão. Baixa: menos resolução, sem sombras nem oclusão. O FPS aparece no canto do modelo.",
+                                                    "Quality is the same while rotating and at rest. High: anti-aliasing, shadows and occlusion. Medium: no anti-aliasing or occlusion. Low: lower resolution, no shadows or occlusion. FPS shows in the corner of the model."));
         body.Children.Add(note);
         return card;
     }
