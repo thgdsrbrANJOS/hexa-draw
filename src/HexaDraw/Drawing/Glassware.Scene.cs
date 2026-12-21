@@ -69,7 +69,9 @@ public static partial class Glassware
         bool Wet(Shape s) => s.Id is not null && watered.Contains(s.Id);
         var stands = list.Where(IsStand).ToList();
         var holders = list.Where(s => !IsStand(s) && Get(s.Part)!.Holder).ToList();
-        var glass = list.Where(s => !IsStand(s) && !Get(s.Part)!.Holder).OrderBy(Depth).ToList();
+        // Agulha antes do septo (ou da rolha): a borracha cobre a parte da agulha que a atravessa.
+        var glass = list.Where(s => !IsStand(s) && !Get(s.Part)!.Holder).OrderBy(Depth)
+            .ThenBy(s => Get(s.Part)!.Joints.Any(j => j.Kind == JointKind.Needle) ? 0 : 1).ToList();
 
         foreach (var s in stands) DrawMain(dc, s, Get(s.Part)!, k, look(s), darkPage, Wet(s));
         foreach (var s in list) DrawBodies(dc, s, Get(s.Part)!, Get(s.Part)!.BackBodies, k, look(s), darkPage);
@@ -198,6 +200,9 @@ public static partial class Glassware
         }
 
         dc.PushTransform(new MatrixTransform(m));
+        // Barra magnética deitada no fundo, dentro do líquido.
+        if (s.Stir && p.StirBar is { } bar)
+            dc.DrawGeometry(BrushFor(Tone.White, dark), thin, new RectangleGeometry(bar, bar.Height / 2, bar.Height / 2));
         if (paper)
         {
             dc.DrawGeometry(null, thin, p.Paper!);
@@ -209,9 +214,10 @@ public static partial class Glassware
         foreach (var (g, t) in p.Bodies)
             dc.DrawGeometry(p.Glass is null && look.Glass is not null && t is Tone.Body or Tone.White ? look.Glass : BrushFor(t, dark), t == Tone.Frost ? thin : pen, g);
         foreach (var l in p.Lines) dc.DrawGeometry(null, thin, l);
+        foreach (var (g, color) in p.Painted) dc.DrawGeometry(new SolidColorBrush(color), thin, g);
         foreach (var (c, horizontal) in p.Stopcocks)
         {
-            dc.DrawGeometry(BrushFor(Tone.White, dark), pen, StopcockHandle(c, horizontal, s.Open));
+            dc.DrawGeometry(BrushFor(Tone.White, dark), pen, StopcockHandle(c, horizontal, s.Open, s.Half));
             dc.DrawGeometry(BrushFor(Tone.White, dark), pen, Ci(c.X, c.Y, 0.1));
         }
         // Reflexo no vidro: um traço claro, como nos desenhos de vidraria.
@@ -287,12 +293,16 @@ public static partial class Glassware
             dc.Pop();
         }
         dc.Pop();
-        // O contorno do recipiente passa por cima da parte que entrou.
+        // O contorno do recipiente passa por cima da parte que entrou, mas claro: a borda de trás e a de cima do banho
+        // não podem parecer estar na frente do balão.
         var area = shape.Bounds;
         area.Inflate(look.LineWidth * 2, look.LineWidth * 2);
-        dc.PushClip(new RectangleGeometry(area));
-        dc.DrawGeometry(null, MakePen(look.Ink, look.LineWidth), glass);
-        foreach (var f in pc.FrostBands) dc.DrawGeometry(BrushFor(Tone.Frost, dark), MakePen(look.Ink, look.LineWidth * 0.7), World(f, mc));
+        var faint = look.Ink.Clone();
+        faint.Opacity = 0.3;
+        faint.Freeze();
+        dc.PushClip(Geometry.Combine(new RectangleGeometry(area), shape, GeometryCombineMode.Intersect, null));
+        dc.DrawGeometry(null, MakePen(faint, look.LineWidth), glass);
+        foreach (var f in pc.FrostBands) dc.DrawGeometry(null, MakePen(faint, look.LineWidth * 0.7), World(f, mc));
         dc.Pop();
     }
 

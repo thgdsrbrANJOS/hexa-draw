@@ -494,10 +494,11 @@ public static class MoleculeRenderer
             ShapeKind.RoundedRectangle => new RectangleGeometry(r, Math.Min(r.Width, r.Height) * 0.18, Math.Min(r.Width, r.Height) * 0.18),
             ShapeKind.Line => new LineGeometry(new Point(s.X1 * k, s.Y1 * k), new Point(s.X2 * k, s.Y2 * k)),
             ShapeKind.Triangle => Triangle(r),
+            ShapeKind.Brace => Brace(r),
             ShapeKind.Brackets or ShapeKind.Parens => Enclosure(r, s.Kind == ShapeKind.Parens, k),
             _ => new RectangleGeometry(r),
         };
-        var open = s.Kind is ShapeKind.Line or ShapeKind.Brackets or ShapeKind.Parens;
+        var open = s.Kind is ShapeKind.Line or ShapeKind.Brackets or ShapeKind.Parens or ShapeKind.Brace;
         if (highlight is not null) dc.DrawGeometry(null, new Pen(highlight, k * 0.3) { LineJoin = PenLineJoin.Round }, geometry);
         if (s.Shadow && s.ShadowStyle != ShadowStyle.Inner) DrawShadow(dc, s, geometry, stroke.Thickness, k);
         dc.DrawGeometry(open ? null : fill, stroke, geometry);
@@ -582,7 +583,30 @@ public static class MoleculeRenderer
     /// Sombra da forma no estilo escolhido: suave (degradê curto), sólida (deslocada, sem desfoque), longa (rastro em
     /// diagonal), brilho (halo em volta) e interna (por dentro da borda).
     /// </summary>
-    private static bool IsOpenShape(Shape s) => s.Kind is ShapeKind.Line or ShapeKind.Brackets or ShapeKind.Parens;
+    private static bool IsOpenShape(Shape s) => s.Kind is ShapeKind.Line or ShapeKind.Brackets or ShapeKind.Parens or ShapeKind.Brace;
+
+    /// <summary>Chave "}" na caixa da forma: as pontas à esquerda e o bico no meio da direita; arrastar muda altura e largura.</summary>
+    private static Geometry Brace(Rect r)
+    {
+        var g = new StreamGeometry();
+        var x0 = r.Left;
+        var x1 = r.Left + r.Width / 2;
+        var x2 = r.Right;
+        var cy = r.Top + r.Height / 2;
+        var a = Math.Min(r.Width * 0.6, r.Height * 0.12);
+        using (var c = g.Open())
+        {
+            c.BeginFigure(new Point(x0, r.Top), false, false);
+            c.BezierTo(new Point(x1, r.Top), new Point(x1, r.Top), new Point(x1, r.Top + a), true, true);
+            c.LineTo(new Point(x1, cy - a), true, true);
+            c.BezierTo(new Point(x1, cy), new Point(x1, cy), new Point(x2, cy), true, true);
+            c.BezierTo(new Point(x1, cy), new Point(x1, cy), new Point(x1, cy + a), true, true);
+            c.LineTo(new Point(x1, r.Bottom - a), true, true);
+            c.BezierTo(new Point(x1, r.Bottom), new Point(x1, r.Bottom), new Point(x0, r.Bottom), true, true);
+        }
+        g.Freeze();
+        return g;
+    }
 
     private static void DrawShadow(DrawingContext dc, Shape s, Geometry geometry, double strokeWidth, double k)
     {

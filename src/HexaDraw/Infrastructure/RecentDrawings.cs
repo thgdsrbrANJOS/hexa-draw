@@ -131,6 +131,14 @@ public static class RecentDrawings
         Changed?.Invoke();
     }
 
+    /// <summary>Limpa a lista inteira (os desenhos abertos voltam a aparecer quando forem guardados de novo).</summary>
+    public static void Clear()
+    {
+        foreach (var e in All.ToList()) Delete(e.Id);
+        _cache = [];
+        Changed?.Invoke();
+    }
+
     private static void Delete(string id)
     {
         foreach (var ext in new[] { DocumentFile.Extension, ".png", ".json" })

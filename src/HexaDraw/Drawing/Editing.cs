@@ -389,6 +389,13 @@ public static class Editing
                 if ((s.Filled && rho <= 1) || Math.Abs(rho - 1) * Math.Min(a, b) <= radius * 1.5) return s;
                 continue;
             }
+            if (s.Kind == ShapeKind.Brace)
+            {
+                var mid = r.X + r.Width / 2;
+                if (DistanceToSegment(p, new Point(mid, r.Top), new Point(mid, r.Bottom)) <= radius * 1.5 || DistanceToSegment(p, new Point(mid, r.Y + r.Height / 2), new Point(r.Right, r.Y + r.Height / 2)) <= radius * 1.5
+                    || DistanceToSegment(p, r.TopLeft, new Point(mid, r.Top)) <= radius * 1.5 || DistanceToSegment(p, r.BottomLeft, new Point(mid, r.Bottom)) <= radius * 1.5) return s;
+                continue;
+            }
             if (s.Kind == ShapeKind.Triangle)
             {
                 var t = new Point(r.X + r.Width / 2, r.Y);

@@ -22,6 +22,7 @@ public static partial class SelfTest
         Try(report, "Galeria das peças novas de vidraria e orbitais", () => NewGlassGalleryTest(main));
         Try(report, "Tamanho da biblioteca de vidraria e de modelos", () => LibrarySizeTest());
         Try(report, "Vidraria com profundidade, filtração, água, torneiras e gás", () => GlassDepthTest(main));
+        Try(report, "Encaixes de papel, barra e agulhas, gota a gota, CCD e rotavapor", () => GlassFixesTest(main));
         Try(report, "3D: FPS, aviso com folga e qualidade gráfica", () => Viewer3DPerformanceTest(main));
     }
 
@@ -329,6 +330,140 @@ public static partial class SelfTest
         Check(sepCopy.Open && sepCopy.Flow == 2 && solidCopy.Solid == "#3F86D6" && Math.Abs(solidCopy.SolidLevel - 0.5) < 1e-9
             && copy.Shapes.First(s => s.Part == "buchner").Paper, "torneira, escoamento, sólido e papel salvos no arquivo");
         return (ok, ok ? "banho, suportes de lado e de frente, argolas, papel de filtro, sólido, gotas e filete, água no condensador, torneiras e gás conferidos" : string.Join("; ", notes));
+    }
+
+    /// <summary>Encaixa a peça no que estiver mais perto (como ao soltar com o mouse); devolve se encaixou.</summary>
+    private static bool SnapInto(Molecule mol, Shape piece, IEnumerable<Shape> targets, double reach = 10)
+    {
+        var snap = Glassware.FindSnap([piece], targets, reach, true);
+        if (snap is { } sn)
+        {
+            if (sn.Rotated is not null) Glassware.SetRotation(piece, piece.Rotation + sn.Rotate);
+            Glassware.Place(piece, Glassware.Center(piece) + sn.Move);
+        }
+        mol.Shapes.Add(piece);
+        return snap is not null;
+    }
+
+    /// <summary>
+    /// Pedidos da 1.9.2: papel e barra magnética entram arrastando (e não encaixam na placa), agulhas atravessam o
+    /// septo e a rolha (no máximo quatro por encaixe), êmbolo, balão maior, torneira meio aberta, gota a gota em
+    /// pipetas, coluna, conta-gotas e pisseta, placa de CCD com manchas, rotavapor novo com o balão coletor e banho
+    /// de gelo com a borda clara sobre o balão.
+    /// </summary>
+    private static (bool Ok, string Note) GlassFixesTest(MainWindow main)
+    {
+        var notes = new List<string>();
+        var ok = true;
+        void Check(bool cond, string what) { if (!cond) { ok = false; notes.Add("falhou: " + what); } }
+        var w = main.NewDocument();
+        var c = w.Canvas;
+        var mol = c.Molecule;
+
+        // Papel no funil, barra no balão e no béquer: encaixam e entram na peça.
+        var funnel = Glassware.Create("funnel", new Point(3, 4));
+        var flask = Glassware.Create("rbf-1", new Point(6.5, 4.5));
+        var beaker = Glassware.Create("beaker", new Point(10, 4.5));
+        var plate = Glassware.Create("hotplate", new Point(14, 5));
+        mol.Shapes.AddRange([funnel, flask, beaker, plate]);
+        flask.Liquid = "#7CCB8A";
+        beaker.Liquid = "#8FC9EC";
+        funnel.Liquid = "#E0675F";
+        funnel.Flow = 1;
+        Check(Glassware.FindSnap([Glassware.Create("filter-paper", Glassware.Center(plate))], [plate], 3, true) is null, "papel não encaixa na placa");
+        Check(Glassware.FindSnap([Glassware.Create("stirbar", Glassware.Center(funnel))], [funnel], 3, true) is null, "barra não encaixa no funil");
+        Check(SnapInto(mol, Glassware.Create("filter-paper", Glassware.Center(funnel)), [funnel]), "papel encaixa no funil");
+        Check(SnapInto(mol, Glassware.Create("stirbar", Glassware.Center(flask)), [flask]), "barra encaixa no balão");
+        Check(SnapInto(mol, Glassware.Create("stirbar", Glassware.Center(beaker)), [beaker]), "barra encaixa no béquer");
+        var absorbed = Glassware.AbsorbInserts(mol);
+        Check(absorbed.Count == 3 && funnel.Paper && flask.Stir && beaker.Stir, $"papel e barras entram na peça ({absorbed.Count})");
+        var bar = Glassware.Get("rbf-1")!.StirBar;
+        Check(bar is { } r && r.Width < 0.7 && Glassware.Get("rbf-1")!.Inner!.FillContains(new Point(r.Left + 0.02, r.Bottom - 0.02)), "barra mais curta cabe no fundo redondo");
+
+        // Septo com balão maior e seringa; rolha com agulha; quinta agulha não entra.
+        var neck = Glassware.Create("rbf-2", new Point(19, 5));
+        neck.Liquid = "#F2E38C";
+        mol.Shapes.Add(neck);
+        var septum = Glassware.Create("septum", new Point(19, 1));
+        Check(SnapInto(mol, septum, [neck]), "septo na junta");
+        var balloon = Glassware.Create(Glassware.BalloonId(1.6), new Point(19, -1));
+        Check(SnapInto(mol, balloon, [septum]), "balão na tampa do septo");
+        var syringe = Glassware.Create(Glassware.SyringeId(0.5), new Point(19.5, -1));
+        syringe.Liquid = "#8FC9EC";
+        Check(SnapInto(mol, syringe, mol.Shapes.ToList()), "seringa na tampa do septo, ao lado do balão");
+        Check(Math.Abs(Glassware.Center(balloon).X - Glassware.Center(syringe).X) > 0.1, "agulhas lado a lado");
+        for (var i = 0; i < 2; i++) SnapInto(mol, Glassware.Create("hamilton", new Point(19, -1)), mol.Shapes.ToList());
+        Check(Glassware.FindSnap([Glassware.Create("hamilton", new Point(19, -1))], [septum, .. mol.Shapes.Where(s => s != septum)], 3, true) is not { } extra
+            || (extra.At - Glassware.SnapPoints(septum).First(j => j.Kind == JointKind.Port).P).Length > 0.5, "no máximo quatro agulhas no mesmo encaixe");
+        var erlen = Glassware.Create("rbf-1", new Point(25, 5));
+        mol.Shapes.Add(erlen);
+        var stopper = Glassware.Create("rubber-stopper", new Point(25, 1));
+        Check(SnapInto(mol, stopper, [erlen]), "rolha de borracha na junta");
+        var top = Glassware.SnapPoints(stopper).First(j => j.Kind == JointKind.Port).P;
+        var mouth = Glassware.SnapPoints(erlen).First(j => j.Kind == JointKind.Female).P;
+        Check(top.Y < mouth.Y - 0.05 && Glassware.LocalToModel(stopper, Glassware.Get(stopper.Part)!).Transform(new Point(0.39, 0.76)).Y > mouth.Y + 0.1, "rolha entra no gargalo");
+        Check(SnapInto(mol, Glassware.Create("balloon", new Point(25, -1)), [stopper]), "agulha na rolha");
+        var inside = Glassware.Containers(mol.Shapes.Where(Glassware.IsApparatus).ToList());
+        Check(inside.ContainsKey(balloon) || inside.ContainsKey(syringe), "ponta da agulha dentro do gargalo");
+
+        // Gota a gota e torneira meio aberta.
+        var pieces = new (string Id, double X, int Flow, string Liquid)[]
+        {
+            ("pasteur", 29, 1, "#5B8FE0"), ("pipette-grad", 30.5, 1, "#E0675F"), ("pipette-vol", 32, 1, "#7CCB8A"), ("dropper", 33.5, 1, "#A77BDB"),
+            ("burette", 35, 2, "#F39A4A"), ("column", 37, 1, "#F2E38C"), ("dropper-bottle", 39.5, 0, "#E6F2F7"),
+        };
+        foreach (var (id, x, fl, liq) in pieces)
+        {
+            var s = Glassware.Create(id, new Point(x, 4));
+            s.Flow = fl;
+            s.Liquid = liq;
+            mol.Shapes.Add(s);
+            if (fl > 0) Check(Glassware.Get(id)!.Outlet is not null, id + " tem saída");
+        }
+        var burette = mol.Shapes.First(s => s.Part == "burette");
+        burette.Open = true;
+        burette.Half = true;
+        var wash = Glassware.Create("wash-bottle", new Point(43, 4));
+        Glassware.SetRotation(wash, -60);
+        wash.Flow = 2;
+        mol.Shapes.Add(wash);
+        c.InvalidateVisual();
+        c.UpdateLayout();
+        SnapshotVisual(c, Path.Combine(_folder19!, "encaixes-e-gotas.png"));
+
+        // Página 2: CCD, rotavapor com o balão coletor, banho de gelo.
+        var w2 = main.NewDocument();
+        var c2 = w2.Canvas;
+        var mol2 = c2.Molecule;
+        var tlc = Glassware.Create("tlc-plate", new Point(3, 4));
+        mol2.Shapes.Add(tlc);
+        var spots = new List<(double, int)> { (0.15, 0), (0.35, 1), (0.5, 2), (0.62, 4), (0.8, 6), (0.9, 8) };
+        var widthBefore = Glassware.Get(tlc.Part)!.Bounds.Width;
+        Glassware.SetPart(tlc, Glassware.TlcId(spots));
+        Check(Glassware.TlcSpots(tlc).Count == 6 && Glassware.Get(tlc.Part)!.Bounds.Width > widthBefore, "placa de CCD alarga com mais manchas");
+        var tlc10 = Glassware.Create(Glassware.TlcId(Enumerable.Range(0, 12).Select(i => (0.1 + i * 0.07, i % 10))), new Point(8, 4));
+        mol2.Shapes.Add(tlc10);
+        Check(Glassware.TlcSpots(tlc10).Count == Glassware.MaxSpots, "no máximo dez manchas");
+        var rv = Glassware.Create("rotavap", new Point(20, 6));
+        mol2.Shapes.Add(rv);
+        var companions = Glassware.Companions(rv);
+        mol2.Shapes.AddRange(companions);
+        Check(companions.Count == 1, "rotavapor vem com o balão coletor");
+        var evap = Glassware.Create("rotavap-flask", new Point(25, 7));
+        evap.Liquid = "#F2E38C";
+        Check(SnapInto(mol2, evap, [rv]), "balão do rotavapor encaixa no duto");
+        var bath = Glassware.Create("ice-bath", new Point(33, 9));
+        mol2.Shapes.Add(bath);
+        var inBath = Glassware.Create("rbf-2", new Point(33, 6));
+        inBath.Liquid = "#F39A4A";
+        Check(SnapInto(mol2, inBath, [bath]), "balão no banho de gelo");
+        c2.InvalidateVisual();
+        c2.UpdateLayout();
+        SnapshotVisual(c2, Path.Combine(_folder19!, "ccd-rotavapor-banho.png"));
+
+        var copy = DocumentFile.Deserialize(DocumentFile.Serialize(mol), out string _);
+        Check(copy.Shapes.Any(s => s.Stir) && copy.Shapes.Any(s => s.Half) && copy.Shapes.Any(s => s.Part == Glassware.SyringeId(0.5)), "barra, meia abertura e êmbolo salvos no arquivo");
+        return (ok, ok ? "papel e barra entram arrastando, agulhas no septo e na rolha (máximo 4), êmbolo, balão, meia abertura, gota a gota, CCD, rotavapor e banho conferidos" : string.Join("; ", notes));
     }
     private static List<Atom> Ring(Molecule mol, Point c, double r, double turn)
     {

@@ -6,8 +6,8 @@ using System.Windows;
 namespace HexaDraw;
 
 /// <summary>
-/// Atualização automática: depois da abertura (nunca durante), procura versão nova no GitHub e baixa em segundo plano.
-/// Pronta, pergunta se reinicia agora; se não, ela entra sozinha ao fechar o programa.
+/// Atualização: depois da abertura (nunca durante), procura versão nova no GitHub. Achando, avisa e espera o clique para
+/// baixar; baixada, espera o clique para reiniciar e instalar. Um botão na barra de cima fica enquanto houver versão nova.
 /// </summary>
 public partial class MainWindow
 {
@@ -47,25 +47,15 @@ public partial class MainWindow
         CheckUpdatesButton.IsEnabled = false;
         UpdateStatus.Text = L.T("Procurando versão nova…", "Checking for a new version…");
         if (manual) { UpdateWin.SetChecking(); UpdateWin.Present(this); }
-        string? found = null;
-        var result = await Updater.CheckAndDownloadAsync(
-            p => Dispatcher.BeginInvoke(() =>
-            {
-                UpdateStatus.Text = L.T($"Baixando a versão nova… {p}%", $"Downloading the new version… {p}%");
-                if (found is not null) UpdateWin.SetDownloading(found, p);
-            }),
-            v => Dispatcher.Invoke(() =>
-            {
-                // Achou versão nova: a janela aparece (também na procura automática) com a barra do download.
-                found = v;
-                UpdateWin.SetDownloading(v, 0);
-                UpdateWin.Present(this);
-            }));
+        var result = await Updater.CheckAsync();
         CheckUpdatesButton.IsEnabled = true;
         RefreshUpdateStatus();
         var current = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
         switch (result)
         {
+            case Updater.Result.Available:
+                OfferDownload(manual);
+                break;
             case Updater.Result.Ready:
                 OfferRestart(manual);
                 break;
@@ -83,27 +73,89 @@ public partial class MainWindow
         }
     }
 
-    private void OfferRestart(bool manual)
+    /// <summary>Achou versão nova: o aviso aparece uma vez sozinho; o botão da barra de cima reabre quando quiser.</summary>
+    private void OfferDownload(bool manual)
     {
-        if (_updateAsked && !manual && !UpdateWin.IsVisible) return;
+        if (Updater.AvailableVersion is not { } v) return;
+        RefreshUpdateBadge();
+        if (_updateAsked && !manual) return;
         _updateAsked = true;
-        var v = Updater.ReadyVersion ?? "";
-        UpdateWin.SetReady(v, CanRestartForUpdate(), RestartForUpdate);
+        UpdateWin.SetAvailable(v, () => _ = DownloadUpdate());
         UpdateWin.Present(this);
     }
-    /// <summary>Sem desenho por salvar e sem objeto do Word aberto: reiniciar não perde nada.</summary>
-    private bool CanRestartForUpdate() =>
-        Workspace.Windows.All(w => !w.Document.IsDirty && w.Document.Embedded is null);
 
+    private bool _downloading;
+
+    private async Task DownloadUpdate()
+    {
+        if (_downloading || Updater.AvailableVersion is not { } v) return;
+        _downloading = true;
+        UpdateWin.SetDownloading(v, 0);
+        UpdateWin.Present(this);
+        var result = await Updater.DownloadAsync(p => Dispatcher.BeginInvoke(() =>
+        {
+            UpdateStatus.Text = L.T($"Baixando a versão nova… {p}%", $"Downloading the new version… {p}%");
+            UpdateWin.SetDownloading(v, p);
+        }));
+        _downloading = false;
+        RefreshUpdateStatus();
+        if (result == Updater.Result.Ready) OfferRestart(true);
+        else { UpdateWin.SetFailed(Updater.LastError ?? ""); UpdateWin.Present(this); }
+    }
+
+    private void OfferRestart(bool manual)
+    {
+        RefreshUpdateBadge();
+        if (_updateAsked && !manual && !UpdateWin.IsVisible) return;
+        _updateAsked = true;
+        UpdateWin.SetReady(Updater.ReadyVersion ?? "", RestartForUpdate);
+        UpdateWin.Present(this);
+    }
+
+    /// <summary>Botão largo entre a busca e o GitHub enquanto houver versão nova (baixada ou não).</summary>
+    private void RefreshUpdateBadge()
+    {
+        var ready = Updater.ReadyVersion;
+        var available = Updater.AvailableVersion;
+        UpdateBadge.Visibility = ready is null && available is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateBadgeText.Text = ready is not null
+            ? L.T($"Reiniciar e instalar o HexaDraw {ready}", $"Restart and install HexaDraw {ready}")
+            : L.T($"Atualização disponível: HexaDraw {available}", $"Update available: HexaDraw {available}");
+    }
+
+    private void OnUpdateBadge(object sender, RoutedEventArgs e)
+    {
+        if (_downloading) { UpdateWin.Present(this); return; }
+        if (Updater.ReadyVersion is not null) OfferRestart(true);
+        else OfferDownload(true);
+    }
+
+    private bool _installing;
+
+    /// <summary>
+    /// Desenhos não salvos não impedem a atualização: o aviso diz quais são e deixa salvar antes ou instalar sem salvar.
+    /// </summary>
     private void RestartForUpdate()
     {
-        if (!CanRestartForUpdate())
+        var dirty = Workspace.Windows.Where(w => (w.Document.IsDirty && !w.Document.Molecule.IsEmpty) || w.Document.Embedded is not null).ToList();
+        if (dirty.Count > 0)
         {
-            Dialog.Info(this, L.T("Atualizações", "Updates"),
-                L.T("Salve ou feche os desenhos abertos primeiro. A versão nova também entra sozinha quando você fechar o programa.",
-                    "Save or close the open drawings first. The new version is also installed when you close the program."));
-            return;
+            var names = string.Join("\n", dirty.Select(w => "• " + w.Document.DisplayName));
+            var choice = Dialog.Show(this, L.T("Desenhos não salvos", "Unsaved drawings"),
+                L.T($"Estes desenhos têm alterações não salvas:\n{names}\n\nSalve antes de instalar, ou instale sem salvar (as alterações se perdem).",
+                    $"These drawings have unsaved changes:\n{names}\n\nSave before installing, or install without saving (the changes are lost)."),
+                DialogKind.Warning,
+                [L.T("Salvar e instalar", "Save and install"), L.T("Instalar sem salvar", "Install without saving"), L.T("Cancelar", "Cancel")], 0, 2);
+            if (choice == 2) return;
+            if (choice == 0)
+                foreach (var w in dirty)
+                {
+                    Workspace.Activate(w);
+                    DrawTab.IsChecked = true;
+                    if (!Save(false)) return;   // cancelou a janela de salvar: não instala
+                }
         }
+        _installing = true;
         Settings.Save();
         try { Services.Ole.ClipboardDataObject.FlushIfOwner(); } catch { }
         UpdateWin.SetInstalling(Updater.ReadyVersion ?? "");
@@ -115,13 +167,15 @@ public partial class MainWindow
             try
             {
                 if (Updater.RestartNow()) Application.Current.Shutdown();
+                else _installing = false;
             }
-            catch (Exception ex) { App.LogError(ex); UpdateWin.SetFailed(ex.Message); }
+            catch (Exception ex) { _installing = false; App.LogError(ex); UpdateWin.SetFailed(ex.Message); }
         });
     }
 
     private void RefreshUpdateStatus()
     {
+        RefreshUpdateBadge();
         var current = typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
         var ready = Updater.ReadyVersion;
         RestartUpdateButton.Visibility = ready is null ? Visibility.Collapsed : Visibility.Visible;
@@ -134,7 +188,9 @@ public partial class MainWindow
         }
         CheckUpdatesButton.IsEnabled = true;
         UpdateStatus.Text = ready is not null
-            ? L.T($"Versão {current}. O HexaDraw {ready} está pronto: entra ao reiniciar ou ao fechar.", $"Version {current}. HexaDraw {ready} is ready: it is installed on restart or when you close.")
+            ? L.T($"Versão {current}. O HexaDraw {ready} está baixado: clique em Reiniciar e instalar.", $"Version {current}. HexaDraw {ready} is downloaded: click Restart and install.")
+            : Updater.AvailableVersion is { } avail
+                ? L.T($"Versão {current}. O HexaDraw {avail} está disponível para baixar.", $"Version {current}. HexaDraw {avail} is available to download.")
             : Updater.LastCheck is { } t
                 ? L.T($"Versão {current}, a mais recente (conferido às {t:HH:mm}).", $"Version {current}, the latest (checked at {t:HH:mm}).")
                 : L.T($"Versão {current}.", $"Version {current}.");

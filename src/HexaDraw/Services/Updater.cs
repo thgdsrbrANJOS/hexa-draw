@@ -14,10 +14,14 @@ public static class Updater
 {
     public const string RepoUrl = "https://github.com/thgdsrbrANJOS/hexa-draw";
 
-    public enum Result { NotInstalled, UpToDate, Ready, Failed }
+    public enum Result { NotInstalled, UpToDate, Available, Ready, Failed }
 
     private static UpdateManager? _manager;
     private static UpdateInfo? _ready;
+    private static UpdateInfo? _found;
+
+    /// <summary>Versão nova encontrada e ainda não baixada (o usuário decide quando baixar).</summary>
+    public static string? AvailableVersion => _found?.TargetFullRelease.Version.ToString();
     private static bool _busy;
 
     /// <summary>Criado no pré-carregamento (sem rede). HEXADRAW_UPDATE_SOURCE aponta para uma pasta local nos testes.</summary>
@@ -47,6 +51,53 @@ public static class Updater
 
     public static string? LastError { get; private set; }
     public static DateTime? LastCheck { get; private set; }
+
+    /// <summary>
+    /// Só procura: a partir da 1.9.2 nada é baixado sem o usuário clicar. Sempre aponta a versão mais nova publicada,
+    /// então não há como pular uma versão.
+    /// </summary>
+    public static async Task<Result> CheckAsync()
+    {
+        if (!IsInstalled) return Result.NotInstalled;
+        if (ReadyVersion is not null) return Result.Ready;
+        if (_busy) return _found is null ? Result.UpToDate : Result.Available;
+        _busy = true;
+        try
+        {
+            var info = await Manager.CheckForUpdatesAsync();
+            LastCheck = DateTime.Now;
+            _found = info;
+            return info is null ? Result.UpToDate : Result.Available;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            App.LogError(ex);
+            return Result.Failed;
+        }
+        finally { _busy = false; }
+    }
+
+    /// <summary>Baixa a versão encontrada (com o andamento em porcentagem). Não instala.</summary>
+    public static async Task<Result> DownloadAsync(Action<int>? progress = null)
+    {
+        if (ReadyVersion is not null) return Result.Ready;
+        if (_found is null || _busy) return Result.Failed;
+        _busy = true;
+        try
+        {
+            await Manager.DownloadUpdatesAsync(_found, progress);
+            _ready = _found;
+            return Result.Ready;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            App.LogError(ex);
+            return Result.Failed;
+        }
+        finally { _busy = false; }
+    }
 
     /// <summary>Procura e, se houver versão nova, baixa em segundo plano. Não instala: isso fica para reiniciar ou fechar.</summary>
     public static async Task<Result> CheckAndDownloadAsync(Action<int>? progress = null, Action<string>? found = null)

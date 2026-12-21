@@ -310,7 +310,7 @@ public sealed class SetupWindow : Window
             ("Ctrl+K busca e desenha pelo nome em inglês, CAS ou SMILES.", "Ctrl+K searches and draws by English name, CAS or SMILES."),
             ("\"Copiar para o Word\" cola um desenho que abre de novo no HexaDraw com clique duplo.", "\"Copy to Word\" pastes a drawing that opens again in HexaDraw with a double-click."),
             ("Passe o mouse sobre as ferramentas da esquerda para ver o que cada uma faz.", "Hover over the tools on the left to see what each one does."));
-        _autoUpdate.SetBinding(ContentControl.ContentProperty, Loc("Atualizar sozinho quando sair uma versão nova", "Update automatically when a new version is out"));
+        _autoUpdate.SetBinding(ContentControl.ContentProperty, Loc("Avisar quando sair uma versão nova", "Let me know when a new version is out"));
         _openNow.SetBinding(ContentControl.ContentProperty, Loc("Abrir o HexaDraw agora", "Open HexaDraw now"));
         _openSite.SetBinding(ContentControl.ContentProperty, Loc("Abrir a página do HexaDraw no GitHub", "Open the HexaDraw page on GitHub"));
         foreach (var c in new[] { _autoUpdate, _openNow, _openSite })

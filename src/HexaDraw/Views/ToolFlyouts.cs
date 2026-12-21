@@ -247,6 +247,7 @@ public sealed class ShapePicker : ToolFlyout
         AddKind(ShapeKind.Ellipse, "Elipse (Shift: círculo)", "Ellipse (Shift: circle)", "M3,11 A8,6 0 1 1 19,11 A8,6 0 1 1 3,11 Z");
         AddKind(ShapeKind.Triangle, "Triângulo", "Triangle", "M11,4 L19,18 L3,18 Z");
         AddKind(ShapeKind.Line, "Linha", "Line", "M3,18 L19,4");
+        AddKind(ShapeKind.Brace, "Chave } (arraste para dar o tamanho)", "Brace } (drag to size it)", "M7,3 C11,3 11,3 11,6 L11,9 C11,11 11,11 15,11 C11,11 11,11 11,13 L11,16 C11,19 11,19 7,19");
         AddKind(ShapeKind.Brackets, "Colchetes grandes (arraste para moldar)", "Large brackets (drag to shape)", "M7,3 L4,3 L4,19 L7,19 M15,3 L18,3 L18,19 L15,19");
         AddKind(ShapeKind.Parens, "Parênteses grandes", "Large parentheses", "M8,3 C3,8 3,14 8,19 M14,3 C19,8 19,14 14,19");
         AddKind(ShapeKind.Brackets, "Colchetes de polímero (n embaixo)", "Polymer brackets (n below)", "M6,4 L4,4 L4,16 L6,16 M14,4 L16,4 L16,16 L14,16 M17.5,15 L17.5,20 M17.5,17 Q20,15 20.5,17 L20.5,20", below: "n");

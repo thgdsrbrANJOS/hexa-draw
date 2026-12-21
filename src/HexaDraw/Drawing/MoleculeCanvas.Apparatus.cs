@@ -219,4 +219,31 @@ public sealed partial class MoleculeCanvas
         });
         return note ?? AdjustText(targets[0]);
     }
+
+    /// <summary>Papel solto no funil e barra solta no frasco entram na peça; a seleção passa para quem recebeu.</summary>
+    private void AbsorbInserts()
+    {
+        var done = Glassware.AbsorbInserts(Molecule);
+        if (done.Count == 0) return;
+        foreach (var (insert, host) in done)
+            if (_selectedShapes.Remove(insert)) _selectedShapes.Add(host);
+        _document.RaiseChanged();
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>Tira o papel de filtro ou a barra magnética das peças selecionadas e devolve a peça solta ao lado.</summary>
+    public void TakeOut(bool paper)
+    {
+        var hosts = _selectedShapes.Where(s => Glassware.IsApparatus(s) && (paper ? s.Paper : s.Stir)).ToList();
+        if (hosts.Count == 0) return;
+        _document.Checkpoint();
+        foreach (var h in hosts)
+        {
+            if (paper) h.Paper = false; else h.Stir = false;
+            var c = Glassware.Center(h);
+            Molecule.Shapes.Add(Glassware.Create(paper ? "filter-paper" : "stirbar", c + new Vector(Math.Abs(h.X2 - h.X1) / 2 + 1.2, 0), h.Scale));
+        }
+        _document.RaiseChanged();
+        InvalidateVisual();
+    }
 }

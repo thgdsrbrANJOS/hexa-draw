@@ -19,6 +19,9 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Nenhum elemento da interface mostra o retângulo tracejado de foco (ao clicar ou ao usar o teclado).
+        EventManager.RegisterClassHandler(typeof(FrameworkElement), UIElement.PreviewGotKeyboardFocusEvent,
+            new System.Windows.Input.KeyboardFocusChangedEventHandler((s, _) => { if (s is FrameworkElement fe && fe.FocusVisualStyle is not null) fe.FocusVisualStyle = null; }));
         Services.Ole.Native.OleInitialize(IntPtr.Zero);   // área de transferência do OLE e servidor de objetos (o WPF também chama; repetir é inofensivo)
         // --ole-inspect <arquivo>: lista o armazenamento composto de um objeto OLE (diagnóstico), grava ao lado e sai.
         // --cdx-check <arquivo.cdx> e --cdx-write <pasta>: diagnóstico do CDX (ida e volta).

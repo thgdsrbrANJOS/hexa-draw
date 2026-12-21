@@ -502,7 +502,7 @@ public sealed partial class MoleculeCanvas : Canvas
         _pressed = false;
         UnlockCursor();
         var before = (Molecule.Atoms.Count, Molecule.Arrows.Count, Molecule.Shapes.Count, _document.Revision);
-        try { if (!EndArrowHandle() && !EndAdjustHandle()) Apply(); WarnBlockedHoses(); RememberEdited(before); }
+        try { if (!EndArrowHandle() && !EndAdjustHandle()) Apply(); AbsorbInserts(); WarnBlockedHoses(); RememberEdited(before); }
         finally
         {
             _moving = false;
@@ -717,6 +717,7 @@ public sealed partial class MoleculeCanvas : Canvas
                     _document.Checkpoint();
                     var piece = Ghost(_current) ?? Glassware.Create(ApparatusPart, _current);
                     mol.Shapes.Add(piece);
+                    mol.Shapes.AddRange(Glassware.Companions(piece));
                     _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear();
                     _selectedShapes.Add(piece);
                     _document.RaiseChanged();
@@ -1394,7 +1395,7 @@ public sealed partial class MoleculeCanvas : Canvas
             var side = Math.Max(Math.Abs(end.X - _down.X), Math.Abs(end.Y - _down.Y));
             end = new Point(_down.X + Math.Sign(end.X - _down.X + 1e-9) * side, _down.Y + Math.Sign(end.Y - _down.Y + 1e-9) * side);
         }
-        var open = ShapeKind is ShapeKind.Brackets or ShapeKind.Parens;
+        var open = ShapeKind is ShapeKind.Brackets or ShapeKind.Parens or ShapeKind.Brace;
         return new Shape { Kind = ShapeKind, X1 = _down.X, Y1 = _down.Y, X2 = end.X, Y2 = end.Y, Shadow = ShapeShadow && !open, Filled = ShapeFilled && !open, Below = open ? ShapeBelow : null, Above = open ? ShapeAbove : null };
     }
 

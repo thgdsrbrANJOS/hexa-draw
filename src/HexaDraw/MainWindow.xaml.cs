@@ -789,9 +789,49 @@ public partial class MainWindow : Window
         return root;
     }
 
+    private MenuItem? _tlcMenu;
+    private Func<string, string, string, RoutedEventHandler, string, MenuItem>? _menuItem;
+
+    private static System.Windows.Shapes.Ellipse Dot(string? hex)
+    {
+        var dot = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, StrokeThickness = 1 };
+        dot.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "B.Border");
+        if (hex is not null) dot.Fill = (Brush)new BrushConverter().ConvertFromString(hex)!;
+        return dot;
+    }
+
+    /// <summary>
+    /// O que dá para mudar nas peças selecionadas. O menu só mostra o que vale para elas: o funil de sólidos não tem
+    /// líquido, a pipeta não tem sólido, só a seringa tem êmbolo, e assim por diante.
+    /// </summary>
+    private static HashSet<string> PieceOptions(IEnumerable<Shape> shapes)
+    {
+        var caps = new HashSet<string>();
+        foreach (var s in shapes)
+        {
+            if (Hoses.IsHose(s)) { caps.Add("hose"); continue; }
+            if (Glassware.Get(s.Part) is not { } p) continue;
+            caps.Add("piece");
+            if (p.Inner is not null && !p.SolidOnly) caps.Add("liquid");
+            if (p.Inner is not null && !p.LiquidOnly) caps.Add("solid");
+            if (s.Paper && p.Paper is not null) caps.Add("paper");
+            if (s.Stir) caps.Add("stir");
+            if (p.Outlet is not null) caps.Add("flow");
+            if (p.Stopcocks.Count > 0) caps.Add("stopcock");
+            if (Glassware.IsAdjustable(s)) caps.Add("stand");
+            var id = Glassware.BaseId(s.Part);
+            if (id == "syringe") caps.Add("plunger");
+            if (id == "balloon") caps.Add("balloon");
+            if (id == "tlc-plate") caps.Add("tlc");
+        }
+        return caps;
+    }
+
     private MenuItem GlasswareSubmenu(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
     {
-        var root = item("Vidraria", "Glassware", "", (_, _) => { }, "\uE9A1");
+        _menuItem = item;
+        var root = item("Personalizar peça", "Customize piece", "", (_, _) => { }, "\uE771");
+        MenuItem Add(MenuItem m, string tag) { m.Tag = tag; root.Items.Add(m); return m; }
         var liquid = item("Líquido", "Liquid", "", (_, _) => { }, "\uEB42");
         foreach (var (pt, en, color) in new (string, string, string?)[]
         {
@@ -801,18 +841,14 @@ public partial class MainWindow : Window
         })
         {
             var entry = item(pt, en, "", (_, _) => Canvas.SetLiquid(color), "");
-            // Amostra da cor ao lado do nome, para não ter que adivinhar o tom.
-            var dot = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, StrokeThickness = 1 };
-            dot.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "B.Border");
-            if (color is not null) dot.Fill = (Brush)new BrushConverter().ConvertFromString(color)!;
-            entry.Icon = dot;
+            entry.Icon = Dot(color);
             liquid.Items.Add(entry);
         }
-        root.Items.Add(liquid);
+        Add(liquid, "liquid");
         var level = item("Nível do líquido", "Liquid level", "", (_, _) => { }, "");
         foreach (var l in new[] { 0.15, 0.3, 0.45, 0.6, 0.75, 0.9 })
             level.Items.Add(item($"{l * 100:0}%", $"{l * 100:0}%", "", (_, _) => Canvas.SetLiquid(Canvas.SelectedShapes.FirstOrDefault(Glassware.IsApparatus)?.Liquid ?? "#8FC9EC", l), ""));
-        root.Items.Add(level);
+        Add(level, "liquid");
         // Sólido (pó ou cristais), como o líquido: tipo e quantidade. Os nomes das substâncias ficam em inglês.
         var solid = item("Sólido", "Solid", "", (_, _) => { }, "\uE7B8");
         foreach (var (pt, en, color) in new (string, string, string?)[]
@@ -824,31 +860,36 @@ public partial class MainWindow : Window
             ("Bege (sand)", "Beige (sand)", "#D2B47A"), ("Branco (silica gel)", "White (silica gel)", "#F7F7F4"), ("Vermelho", "Red", "#C8453A"),
         })
         {
-            var entry = item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.IsApparatus(s)) s.Solid = color; }), "");
-            var dot = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, StrokeThickness = 1 };
-            dot.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "B.Border");
-            if (color is not null) dot.Fill = (Brush)new BrushConverter().ConvertFromString(color)!;
-            entry.Icon = dot;
+            var entry = item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part) is { Inner: not null, LiquidOnly: false }) s.Solid = color; }), "");
+            entry.Icon = Dot(color);
             solid.Items.Add(entry);
         }
-        root.Items.Add(solid);
+        Add(solid, "solid");
         var amount = item("Quantidade de sólido", "Amount of solid", "", (_, _) => { }, "");
         foreach (var l in new[] { 0.1, 0.2, 0.3, 0.45, 0.6, 0.8 })
-            amount.Items.Add(item($"{l * 100:0}%", $"{l * 100:0}%", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.IsApparatus(s)) { s.Solid ??= "#F1ECE0"; s.SolidLevel = l; } }), ""));
-        root.Items.Add(amount);
-        // Filtração: papel de filtro no funil, líquido escorrendo e torneiras.
-        var paper = item("Papel de filtro", "Filter paper", "", (_, _) => { }, "\uE7C3");
-        paper.Items.Add(item("Colocar no funil", "Put in the funnel", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Paper is not null) s.Paper = true; }), ""));
-        paper.Items.Add(item("Tirar do funil", "Remove from the funnel", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.IsApparatus(s)) s.Paper = false; }), ""));
-        root.Items.Add(paper);
+            amount.Items.Add(item($"{l * 100:0}%", $"{l * 100:0}%", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part) is { Inner: not null, LiquidOnly: false }) { s.Solid ??= "#F1ECE0"; s.SolidLevel = l; } }), ""));
+        Add(amount, "solid");
+        // O papel e a barra entram arrastando; aqui só se tiram.
+        Add(item("Tirar o papel de filtro", "Remove the filter paper", "", (_, _) => Canvas.TakeOut(paper: true), "\uE7C3"), "paper");
+        Add(item("Tirar a barra magnética", "Remove the stir bar", "", (_, _) => Canvas.TakeOut(paper: false), "\uE738"), "stir");
         var flow = item("Líquido escorrendo", "Dripping liquid", "", (_, _) => { }, "\uEB42");
-        foreach (var (pt, en, kind) in new[] { ("Nada", "None", 0), ("Em gotas", "Drops", 1), ("Em filete", "Stream", 2) })
-            flow.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Outlet is not null) { s.Flow = kind; s.Liquid ??= "#8FC9EC"; } }), ""));
-        root.Items.Add(flow);
+        foreach (var (pt, en, kind) in new[] { ("Nada", "None", 0), ("Gota a gota", "Drop by drop", 1), ("Em filete", "Stream", 2) })
+            flow.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Outlet is not null) { s.Flow = kind; if (kind > 0) s.Liquid ??= "#8FC9EC"; } }), ""));
+        Add(flow, "flow");
         var stopcock = item("Torneiras", "Stopcocks", "", (_, _) => { }, "\uE7E8");
-        stopcock.Items.Add(item("Abrir", "Open", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Stopcocks.Count > 0) s.Open = true; }), ""));
-        stopcock.Items.Add(item("Fechar", "Close", "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Stopcocks.Count > 0) s.Open = false; }), ""));
-        root.Items.Add(stopcock);
+        foreach (var (pt, en, open, half) in new[] { ("Abrir", "Open", true, false), ("Meio aberta", "Half open", true, true), ("Fechar", "Close", false, false) })
+            stopcock.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Stopcocks.Count > 0) { s.Open = open; s.Half = half; } }), ""));
+        Add(stopcock, "stopcock");
+        var plunger = item("Êmbolo da seringa", "Syringe plunger", "", (_, _) => { }, "\uE7AC");
+        foreach (var (pt, en, v) in new[] { ("Todo puxado", "Fully drawn", 0.0), ("Puxado 3/4", "Drawn 3/4", 0.25), ("Na metade", "Halfway", 0.5), ("Puxado 1/4", "Drawn 1/4", 0.75), ("Todo empurrado", "Fully pushed", 1.0) })
+            plunger.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.BaseId(s.Part) == "syringe") Glassware.SetPart(s, Glassware.SyringeId(v)); }), ""));
+        Add(plunger, "plunger");
+        var balloon = item("Tamanho do balão de gás", "Gas balloon size", "", (_, _) => { }, "\uE740");
+        foreach (var (pt, en, v) in new[] { ("Murcho", "Deflated", 0.6), ("Médio", "Medium", 1.0), ("Cheio", "Full", 1.4), ("Bem cheio", "Very full", 1.8), ("Máximo", "Maximum", 2.2) })
+            balloon.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.BaseId(s.Part) == "balloon") Glassware.SetPart(s, Glassware.BalloonId(v)); }), ""));
+        Add(balloon, "balloon");
+        _tlcMenu = Add(item("Manchas da placa de CCD", "TLC plate spots", "", (_, _) => { }, "\uE91F"), "tlc");
+        _tlcMenu.Items.Add(new MenuItem());   // é montado ao abrir, com as manchas da placa selecionada
         // Cores do desenho: o vidro (ou o corpo do equipamento), o contorno e a mangueira.
         MenuItem Colors(string pt, string en, string glyph, Action<Shape, string?> set, (string Pt, string En, string? Hex)[] swatches)
         {
@@ -856,35 +897,26 @@ public partial class MainWindow : Window
             foreach (var (spt, sen, hex) in swatches)
             {
                 var entry = item(spt, sen, "", (_, _) => Canvas.ApplyFormat(shape: s => set(s, hex)), "");
-                var dot = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, StrokeThickness = 1 };
-                dot.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "B.Border");
-                if (hex is not null) dot.Fill = (Brush)new BrushConverter().ConvertFromString(hex)!;
-                entry.Icon = dot;
+                entry.Icon = Dot(hex);
                 menu.Items.Add(entry);
             }
             return menu;
         }
-        root.Items.Add(Colors("Cor do vidro ou do corpo", "Glass or body color", "\uE790", (s, hex) => { if (Glassware.IsApparatus(s)) s.Fill = hex; },
+        Add(Colors("Cor do vidro ou do corpo", "Glass or body color", "\uE790", (s, hex) => { if (Glassware.IsApparatus(s)) s.Fill = hex; },
         [
             ("Padrão", "Default", null), ("Âmbar", "Amber", "#F3D9A4"), ("Azul-claro", "Light blue", "#CFE6F7"), ("Verde-claro", "Light green", "#D5EEDB"),
             ("Rosa", "Pink", "#F6D4DF"), ("Lilás", "Lilac", "#E2D6F3"), ("Cinza", "Gray", "#DADFE3"), ("Branco", "White", "#FFFFFF"),
-        ]));
-        root.Items.Add(Colors("Cor do contorno", "Outline color", "\uE76D", (s, hex) => { if (Glassware.IsApparatus(s)) s.Color = hex; },
+        ]), "piece");
+        Add(Colors("Cor do contorno", "Outline color", "\uE76D", (s, hex) => { if (Glassware.IsApparatus(s)) s.Color = hex; },
         [
             ("Padrão (preto)", "Default (black)", null), ("Cinza-escuro", "Dark gray", "#4A5258"), ("Azul-escuro", "Dark blue", "#1F3F8F"),
             ("Verde-escuro", "Dark green", "#16653A"), ("Vinho", "Burgundy", "#7A1F2B"),
-        ]));
-        var hoseColor = Colors("Cor da mangueira", "Hose color", "\uE7C9", (s, hex) => { if (Hoses.IsHose(s)) s.Color = hex; },
+        ]), "piece");
+        Add(Colors("Cor da mangueira", "Hose color", "\uE7C9", (s, hex) => { if (Hoses.IsHose(s)) s.Color = hex; },
         [
             ("Âmbar (látex)", "Amber (latex)", null), ("Vermelha", "Red", "#C8442F"), ("Preta", "Black", "#2E2E2E"), ("Azul (água fria)", "Blue (cold water)", "#3D7DD8"),
             ("Transparente (Tygon)", "Clear (Tygon)", "#DCEBF0"), ("Verde", "Green", "#3E9B5A"), ("Amarela (gás)", "Yellow (gas)", "#E8C33A"),
-        ]);
-        hoseColor.Tag = "hose";
-        root.Items.Add(hoseColor);
-        root.Items.Add(new Separator());
-        var drawHose = item("Desenhar mangueira", "Draw hose", "", (_, _) => ChooseApparatus(Glassware.Get("hose")!), "\uE7C9");
-        drawHose.Tag = "always";
-        root.Items.Add(drawHose);
+        ]), "hose");
         // Suporte universal e macaco: garras, anéis e altura (a alça na peça selecionada faz o mesmo arrastando).
         var adjust = item("Suporte universal e macaco", "Ring stand and lab jack", "", (_, _) => { }, "\uE7F4");
         void Adjust(string pt, string en, int clamps, int rings, double grow, string glyph) =>
@@ -896,14 +928,54 @@ public partial class MainWindow : Window
         adjust.Items.Add(new Separator());
         Adjust("Mais alto (haste ou macaco)", "Taller (rod or jack)", 0, 0, 1, "\uE74A");
         Adjust("Mais baixo (haste ou macaco)", "Lower (rod or jack)", 0, 0, -1, "\uE74B");
-        root.Items.Add(adjust);
-        root.Items.Add(item("Aumentar a peça", "Enlarge piece", "", (_, _) => Canvas.ScaleApparatus(1.15), "\uE8A3"));
-        root.Items.Add(item("Diminuir a peça", "Shrink piece", "", (_, _) => Canvas.ScaleApparatus(1 / 1.15), "\uE71F"));
-        root.Items.Add(item("Selecionar a montagem inteira", "Select the whole setup", "", (_, _) => Canvas.SelectAssembly(), "\uE8B3"));
-        var openLibrary = item("Abrir a biblioteca de vidraria", "Open the glassware library", "", (_, _) => _glassware.Open(_toolButtons[Tool.Apparatus]), "\uE8F1");
-        openLibrary.Tag = "always";
-        root.Items.Add(openLibrary);
+        Add(adjust, "stand");
+        Add(item("Aumentar a peça", "Enlarge piece", "", (_, _) => Canvas.ScaleApparatus(1.15), "\uE8A3"), "piece");
+        Add(item("Diminuir a peça", "Shrink piece", "", (_, _) => Canvas.ScaleApparatus(1 / 1.15), "\uE71F"), "piece");
+        Add(item("Selecionar a montagem inteira", "Select the whole setup", "", (_, _) => Canvas.SelectAssembly(), "\uE8B3"), "piece");
+        // Em destaque: negrito e ícone verde no item de cima; o que está dentro volta ao peso normal.
+        root.FontWeight = FontWeights.SemiBold;
+        if (root.Icon is TextBlock icon) icon.SetResourceReference(TextBlock.ForegroundProperty, "B.Accent");
+        foreach (var child in root.Items.OfType<MenuItem>()) child.FontWeight = FontWeights.Normal;
         return root;
+    }
+
+    /// <summary>Mostra só as opções que valem para a seleção e monta as manchas da placa de CCD.</summary>
+    private void UpdatePieceMenu(MenuItem root)
+    {
+        var caps = PieceOptions(Canvas.SelectedShapes);
+        foreach (var child in root.Items.OfType<MenuItem>())
+            child.Visibility = child.Tag is string tag && caps.Contains(tag) ? Visibility.Visible : Visibility.Collapsed;
+        if (_tlcMenu is null || _menuItem is not { } item) return;
+        _tlcMenu.Items.Clear();
+        if (Canvas.SelectedShapes.FirstOrDefault(s => Glassware.BaseId(s.Part) == "tlc-plate") is not { } plate) return;
+        var spots = Glassware.TlcSpots(plate);
+        void Set(List<(double Rf, int Color)> next) => Canvas.ApplyFormat(shape: s => { if (s == plate) Glassware.SetPart(s, Glassware.TlcId(next)); });
+        var add = item("Adicionar mancha", "Add a spot", "", (_, _) => Set([.. spots, (0.5, spots.Count > 0 ? spots[^1].Color : 0)]), "\uE710");
+        add.IsEnabled = spots.Count < Glassware.MaxSpots;
+        _tlcMenu.Items.Add(add);
+        var remove = item("Tirar a última mancha", "Remove the last spot", "", (_, _) => Set([.. spots.Take(spots.Count - 1)]), "\uE738");
+        remove.IsEnabled = spots.Count > 0;
+        _tlcMenu.Items.Add(remove);
+        if (spots.Count > 0) _tlcMenu.Items.Add(new Separator());
+        for (var i = 0; i < spots.Count; i++)
+        {
+            var n = i;
+            var spot = item($"Mancha {n + 1} (Rf {spots[n].Rf:0.00})", $"Spot {n + 1} (Rf {spots[n].Rf:0.00})", "", (_, _) => { }, "");
+            spot.Icon = Dot(Glassware.SpotColors[spots[n].Color].Hex);
+            List<(double, int)> With(double rf, int color) { var next = spots.ToList(); next[n] = (Math.Clamp(rf, 0, 1), color); return next; }
+            spot.Items.Add(item("Subir", "Move up", "", (_, _) => Set(With(spots[n].Rf + 0.05, spots[n].Color)), "\uE74A"));
+            spot.Items.Add(item("Descer", "Move down", "", (_, _) => Set(With(spots[n].Rf - 0.05, spots[n].Color)), "\uE74B"));
+            spot.Items.Add(item("Tirar esta mancha", "Remove this spot", "", (_, _) => Set([.. spots.Where((_, k) => k != n)]), "\uE738"));
+            spot.Items.Add(new Separator());
+            for (var c = 0; c < Glassware.SpotColors.Length; c++)
+            {
+                var color = c;
+                var entry = item(Glassware.SpotColors[c].Pt, Glassware.SpotColors[c].En, "", (_, _) => Set(With(spots[n].Rf, color)), "");
+                entry.Icon = Dot(Glassware.SpotColors[c].Hex);
+                spot.Items.Add(entry);
+            }
+            _tlcMenu.Items.Add(spot);
+        }
     }
 
     private void BuildCanvasMenu()
@@ -917,11 +989,16 @@ public partial class MainWindow : Window
         }
         var transform = TransformSubmenu(Item);
         var glass = GlasswareSubmenu(Item);
+        var glassSep = new Separator();
+        var drawHose = Item("Desenhar mangueira", "Draw hose", "", (_, _) => ChooseApparatus(Glassware.Get("hose")!), "\uE7C9");
+        var openLibrary = Item("Abrir a biblioteca de vidraria", "Open the glassware library", "", (_, _) => _glassware.Open(_toolButtons[Tool.Apparatus]), "\uE8F1");
         BuildSelectionMenus(Item);
         _canvasMenu = new ContextMenu
         {
             Items =
             {
+                glass,
+                glassSep,
                 Item("Copiar para o Word", "Copy to Word", "Ctrl+C", OnCopy, "\uE8C8"),
                 Item("Copiar como SMILES", "Copy as SMILES", "", (_, _) => { var m = CurrentSelectionOrAll(); if (m.Atoms.Count > 0) { try { Clipboard.SetText(Smiles.Write(m)); StatusText.Text = L.T("SMILES copiado.", "SMILES copied."); } catch { } } }, ""),
                 Item("Colar", "Paste", "Ctrl+V", OnPaste, "\uE77F"),
@@ -944,7 +1021,8 @@ public partial class MainWindow : Window
                 _highlightMenu!,
                 ArrangeSubmenu(),
                 transform,
-                glass,
+                drawHose,
+                openLibrary,
                 new Separator(),
                 Item("Mostrar ou ocultar a régua", "Show or hide the ruler", "Ctrl+R", (_, _) => ToggleRuler(), "\uED5E"),
                 Item("Mostrar ou ocultar a grade", "Show or hide the grid", "Ctrl+Alt+G", (_, _) => ToggleGrid(), "\uE80A"),
@@ -955,10 +1033,9 @@ public partial class MainWindow : Window
         {
             transform.IsEnabled = Canvas.HasSelection;
             UpdateSelectionMenus(Item, glass);
-            var hasGlass = Canvas.SelectionHasApparatus;
-            var hasHose = Canvas.SelectedShapes.Any(Hoses.IsHose);
-            foreach (var child in glass.Items.OfType<MenuItem>())
-                child.IsEnabled = hasGlass || (child.Tag as string) == "always" || ((child.Tag as string) == "hose" && hasHose);
+            UpdatePieceMenu(glass);
+            glassSep.Visibility = glass.Visibility;
+            drawHose.Visibility = openLibrary.Visibility = Canvas.HasSelection ? Visibility.Collapsed : Visibility.Visible;
         };
     }
 
@@ -983,7 +1060,7 @@ public partial class MainWindow : Window
         {
             // Substituinte de posição variável: não há como montar o 3D, então o botão fica desligado.
             var variable = MoleculeCanvas.HasVariableBonds(CurrentSelectionOrAll());
-            View3DButton.IsEnabled = !variable;
+            View3DButton.IsEnabled = !variable && StartTab?.IsChecked != true;
             View3DButton.ToolTip = variable
                 ? L.T("Sem 3D: a molécula tem substituinte de posição variável (R cruzando o anel).", "No 3D: the molecule has a variable-position substituent (R across the ring).")
                 : L.T("Ver em 3D, otimizar a geometria e exportar MOL2 ou PDBQT (Ctrl+3)", "View in 3D, optimize the geometry and export MOL2 or PDBQT (Ctrl+3)");
@@ -1818,6 +1895,9 @@ public partial class MainWindow : Window
         foreach (var b in new[] { TitleSaveButton, SaveAsButton, ExportButton }) if (b is not null) b.IsEnabled = !web && !start;
         if (Clean2DButton is not null) UpdateCleanButton();
         if (NameButton is not null) NameButton.IsEnabled = !web && !start;
+        // Na tela de início não há desenho: verificar, identificar, 3D, organizar, copiar e colar ficam desligados.
+        foreach (var b in new Button?[] { CheckButton, IdentifyButton, View3DButton, ArrangeButton, CopyWordButton, PasteButton }) if (b is not null) b.IsEnabled = !start;
+        if (!start) UpdateProperties();
         if (Start is not null) Start.Visibility = start ? Visibility.Visible : Visibility.Collapsed;
         if (start) { Browser.Visibility = Visibility.Collapsed; Workspace.Visibility = Visibility.Collapsed; CascadeButton.Visibility = Visibility.Collapsed; Toolbox.IsEnabled = false; return; }
         Browser.Visibility = web ? Visibility.Visible : Visibility.Collapsed;
@@ -1913,7 +1993,7 @@ public partial class MainWindow : Window
         CloseAllEmbedded();
         // Uma pergunta por documento alterado; cancelar em qualquer uma mantém o programa aberto.
         foreach (var w in Workspace.Windows.ToList())
-            if (w.Document.IsDirty && !w.Document.Molecule.IsEmpty && !CloseDocument(w)) { e.Cancel = true; return; }
+            if (!_installing && w.Document.IsDirty && !w.Document.Molecule.IsEmpty && !CloseDocument(w)) { e.Cancel = true; return; }
         var s = Settings.Current;
         var r = RestoreBounds;
         if (!r.IsEmpty)

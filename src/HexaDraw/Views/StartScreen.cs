@@ -16,6 +16,7 @@ namespace HexaDraw.Views;
 public sealed class StartScreen : Border, IPreloadable
 {
     private readonly WrapPanel _tiles = new();
+    private readonly Button _clear = new();
     private readonly TextBlock _empty = new() { FontSize = 13, Margin = new Thickness(2, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
     private bool _dirty = true;
 
@@ -46,7 +47,20 @@ public sealed class StartScreen : Border, IPreloadable
         actions.Children.Add(newButton);
         actions.Children.Add(openButton);
 
-        var recentTitle = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 28, 0, 2) };
+        var recentTitle = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 28, 0, 2), VerticalAlignment = VerticalAlignment.Bottom };
+        // Limpar os recentes, com aviso antes (não dá para desfazer).
+        _clear.SetResourceReference(StyleProperty, "SecondaryButton");
+        _clear.Content = IconText("\uE74D", "Limpar recentes", "Clear recent");
+        _clear.HorizontalAlignment = HorizontalAlignment.Right;
+        _clear.VerticalAlignment = VerticalAlignment.Bottom;
+        _clear.Click += (_, _) =>
+        {
+            var answer = Dialog.Show(Window.GetWindow(this), L.T("Limpar desenhos recentes", "Clear recent drawings"),
+                L.T("Tirar todos os desenhos da lista de recentes? Os que não foram salvos em arquivo se perdem, e isso não pode ser desfeito.",
+                    "Remove all drawings from the recent list? Those not saved to a file are lost, and this cannot be undone."),
+                DialogKind.Warning, [L.T("Limpar", "Clear"), L.T("Cancelar", "Cancel")], 1, 1);
+            if (answer == 0) RecentDrawings.Clear();
+        };
         recentTitle.SetBinding(TextBlock.TextProperty, Loc("Desenhos recentes", "Recent drawings"));
         var recentNote = Muted("Guardados automaticamente enquanto você desenha, mesmo se fechar sem salvar.",
             "Saved automatically while you draw, even if you close without saving.", 12);
@@ -59,7 +73,10 @@ public sealed class StartScreen : Border, IPreloadable
         stack.Children.Add(title);
         stack.Children.Add(subtitle);
         stack.Children.Add(actions);
-        stack.Children.Add(recentTitle);
+        var recentHeader = new Grid();
+        recentHeader.Children.Add(recentTitle);
+        recentHeader.Children.Add(_clear);
+        stack.Children.Add(recentHeader);
         stack.Children.Add(recentNote);
         stack.Children.Add(_tiles);
         stack.Children.Add(_empty);
@@ -99,6 +116,7 @@ public sealed class StartScreen : Border, IPreloadable
         _tiles.Children.Clear();
         foreach (var entry in RecentDrawings.All) _tiles.Children.Add(Tile(entry));
         _empty.Visibility = _tiles.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _clear.Visibility = _tiles.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     internal int TileCount => _tiles.Children.Count;
@@ -136,6 +154,9 @@ public sealed class StartScreen : Border, IPreloadable
         remove.SetBinding(HeaderedItemsControl.HeaderProperty, Loc("Remover da lista", "Remove from list"));
         remove.Click += (_, _) => RecentDrawings.Remove(entry.Id);
         b.ContextMenu = new ContextMenu { Items = { remove } };
+        // O cartão continua marcado enquanto o menu "Remover da lista" está aberto (o mouse saiu dele para o menu).
+        b.ContextMenuOpening += (_, _) => b.Tag = "held";
+        b.ContextMenu.Closed += (_, _) => b.Tag = null;
         return b;
     }
 

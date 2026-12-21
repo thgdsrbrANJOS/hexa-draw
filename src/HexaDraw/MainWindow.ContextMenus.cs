@@ -216,8 +216,8 @@ public partial class MainWindow
         _bracketMenu!.Visibility = V(c.SelectedShapes.Any(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens));
         _cycleMenu!.Visibility = V(c.SelectedShapes.Count == 1 && c.SelectedShapes.First().Kind == ShapeKind.Ellipse);
         _highlightMenu!.Visibility = V(c.SelectedAtoms.Count > 0);
-        // Vidraria só com vidraria selecionada, ou sem nada selecionado (para "Desenhar mangueira").
-        glass.Visibility = V(glassware || !c.HasSelection);
+        // Personalizar peça: só com vidraria ou mangueira selecionada.
+        glass.Visibility = V(glassware);
         _cleanItem!.Visibility = V(c.SelectedAtoms.Count > 1);
         _variableItem!.Visibility = V(bonds.Count == 1 && c.SelectedAtoms.Count == 2 && c.Molecule.SmallestRing(bonds[0]) is not null);
         _expandItem!.Visibility = V(c.SelectedAbbreviations.Any());

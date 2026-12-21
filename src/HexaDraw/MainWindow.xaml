@@ -55,6 +55,15 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch">
+                    <!-- Atualização disponível ou baixada: fica aqui mesmo depois de fechar o aviso -->
+                    <Button x:Name="UpdateBadge" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Margin="0,0,10,0" VerticalAlignment="Center"
+                            MinWidth="260" Height="28" Padding="12,0" Click="OnUpdateBadge" WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="{l:T 'Ver a atualização do HexaDraw', 'See the HexaDraw update'}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE896;" FontFamily="{StaticResource F.Icons}" FontSize="13" Foreground="{DynamicResource B.Accent}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock x:Name="UpdateBadgeText" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                     <!-- Página do projeto no GitHub (abre no navegador padrão) -->
                     <Button x:Name="GitHubButton" Style="{StaticResource TitleButton}" Margin="0,0,2,0" VerticalAlignment="Center" Click="OnGitHub"
                             WindowChrome.IsHitTestVisibleInChrome="True"
@@ -155,7 +164,7 @@
                                 <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,14,0,10" />
                                 <TextBlock Text="{l:T 'Atualizações', 'Updates'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
                                 <CheckBox x:Name="AutoUpdateSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnAutoUpdateChanged"
-                                          Content="{l:T 'Atualizar automaticamente', 'Update automatically'}" />
+                                          Content="{l:T 'Procurar atualizações ao abrir', 'Check for updates on startup'}" />
                                 <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,0,8" />
                                 <StackPanel Orientation="Horizontal">
                                     <Button x:Name="CheckUpdatesButton" Style="{StaticResource SecondaryButton}" Click="OnCheckUpdates">
@@ -231,14 +240,14 @@
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE792;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Salvar como', 'Save as'}" /></StackPanel>
                 </Button>
                 <Border Style="{StaticResource Separator}" />
-                <Button Style="{StaticResource AccentButton}" Click="OnCopy" ToolTip="{l:T 'Copia o desenho (ou a seleção) para colar no Word, PowerPoint ou outro programa (Ctrl+C)', 'Copies the drawing (or the selection) to paste in Word, PowerPoint or another program (Ctrl+C)'}">
+                <Button x:Name="CopyWordButton" Style="{StaticResource AccentButton}" Click="OnCopy" ToolTip="{l:T 'Copia o desenho (ou a seleção) para colar no Word, PowerPoint ou outro programa (Ctrl+C)', 'Copies the drawing (or the selection) to paste in Word, PowerPoint or another program (Ctrl+C)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Copiar para o Word', 'Copy to Word'}" /></StackPanel>
                 </Button>
-                <Button Style="{StaticResource CmdButton}" Click="OnPaste" Margin="4,0,0,0" ToolTip="{l:T 'Cola um desenho, MOL, SMILES, CAS ou nome em inglês (Ctrl+V)', 'Pastes a drawing, MOL, SMILES, CAS or English name (Ctrl+V)'}">
+                <Button x:Name="PasteButton" Style="{StaticResource CmdButton}" Click="OnPaste" Margin="4,0,0,0" ToolTip="{l:T 'Cola um desenho, MOL, SMILES, CAS ou nome em inglês (Ctrl+V)', 'Pastes a drawing, MOL, SMILES, CAS or English name (Ctrl+V)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE77F;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Colar', 'Paste'}" /></StackPanel>
                 </Button>
                 <Border Style="{StaticResource Separator}" />
-                <Button Style="{StaticResource CmdButton}" Click="OnCheck" ToolTip="{l:T 'Procura átomos com valência impossível', 'Looks for atoms with impossible valence'}">
+                <Button x:Name="CheckButton" Style="{StaticResource CmdButton}" Click="OnCheck" ToolTip="{l:T 'Procura átomos com valência impossível', 'Looks for atoms with impossible valence'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Verificar', 'Check'}" /></StackPanel>
                 </Button>
                 <Button x:Name="Clean2DButton" Style="{StaticResource CmdButton}" Click="OnClean2D" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
@@ -249,7 +258,7 @@
                         ToolTip="{l:T 'Dá o nome IUPAC (em inglês) da seleção ou do desenho, calculado aqui mesmo, sem internet', 'Gives the IUPAC name (in English) of the selection or drawing, computed locally, without internet'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8EC;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Nomear', 'Name'}" /></StackPanel>
                 </Button>
-                <Button Style="{StaticResource CmdButton}" Click="OnIdentify" ToolTip="{l:T 'Identifica o desenho no PubChem (nome IUPAC em inglês, CAS)', 'Identifies the drawing on PubChem (English IUPAC name, CAS)'}">
+                <Button x:Name="IdentifyButton" Style="{StaticResource CmdButton}" Click="OnIdentify" ToolTip="{l:T 'Identifica o desenho no PubChem (nome IUPAC em inglês, CAS)', 'Identifies the drawing on PubChem (English IUPAC name, CAS)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Identificar', 'Identify'}" /></StackPanel>
                 </Button>
                 <Button x:Name="ExportButton" Style="{StaticResource CmdButton}" Click="OnExport">

@@ -753,6 +753,9 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource B.Hover}" />
                         </Trigger>
+                        <Trigger Property="Tag" Value="held">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource B.Hover}" />
+                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource B.AccentSoft}" />
                         </Trigger>

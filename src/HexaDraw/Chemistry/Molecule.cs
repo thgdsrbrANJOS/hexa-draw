@@ -115,7 +115,7 @@ public sealed class RingFill(IEnumerable<Atom> atoms, string color)
     public string Color { get; set; } = color;
 }
 
-public enum ShapeKind { Rectangle, RoundedRectangle, Ellipse, Line, Triangle, Apparatus, Hose, Brackets, Parens, Text }
+public enum ShapeKind { Rectangle, RoundedRectangle, Ellipse, Line, Triangle, Apparatus, Hose, Brackets, Parens, Text, Brace }
 
 /// <summary>Estilo da sombra de uma forma: suave, sólida, longa, brilho em volta ou interna.</summary>
 public enum ShadowStyle { Soft, Hard, Long, Glow, Inner }
@@ -167,6 +167,10 @@ public sealed class Shape
     public int Flow { get; set; }
     /// <summary>Torneiras abertas (manípulo na direção do tubo); fechadas por padrão.</summary>
     public bool Open { get; set; }
+    /// <summary>Torneiras meio abertas (manípulo a 45°).</summary>
+    public bool Half { get; set; }
+    /// <summary>Barra magnética no fundo.</summary>
+    public bool Stir { get; set; }
 
     // Mangueira (Kind = Hose): X1,Y1 e X2,Y2 são as pontas; cada ponta pode estar presa a uma espiga ("id#junta").
     /// <summary>Identificador estável da peça (as mangueiras apontam para ele).</summary>
@@ -435,7 +439,7 @@ public sealed class Molecule
         new()
         {
             Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, ShadowStyle = s.ShadowStyle, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width, Below = s.Below, Above = s.Above, Text = s.Text, Font = s.Font, FontSize = s.FontSize, Align = s.Align,
-            Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level, Solid = s.Solid, SolidLevel = s.SolidLevel, Paper = s.Paper, Flow = s.Flow, Open = s.Open,
+            Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level, Solid = s.Solid, SolidLevel = s.SolidLevel, Paper = s.Paper, Flow = s.Flow, Open = s.Open, Half = s.Half, Stir = s.Stir,
             Id = s.Id, LinkA = s.LinkA, LinkB = s.LinkB, DirA = s.DirA, DirB = s.DirB,
         };
 

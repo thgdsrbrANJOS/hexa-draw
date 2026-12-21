@@ -17,7 +17,7 @@ public enum Tone { Glass, Frost, Body, Dark, Metal, Red, Heat, Water, Ice, White
 /// (<see cref="Neck"/>) logo abaixo de uma boca esmerilhada virada para cima. O pescoço não é guardado na peça: é
 /// calculado a partir das bocas.
 /// </summary>
-public enum JointKind { Male, Female, Base, Seat, Barb, Boss, Ring, Cone, Grip, Neck }
+public enum JointKind { Male, Female, Base, Seat, Barb, Boss, Ring, Cone, Grip, Neck, PaperSlot, PaperFit, StirSlot, StirFit, Port, Needle }
 
 /// <summary>Ponto de conexão no sistema da peça: posição e direção para fora (graus; 0 = direita, 90 = para baixo).</summary>
 public sealed record GlassJoint(Point P, double Dir, JointKind Kind);
@@ -57,6 +57,12 @@ public sealed class GlassPart
     public List<(Point C, bool Horizontal)> Stopcocks { get; init; } = [];
     /// <summary>Garra ou argola: presa na haste do suporte (desenhada depois da vidraria).</summary>
     public bool Holder => Joints.Any(j => j.Kind == JointKind.Boss);
+    /// <summary>Barra magnética no fundo (encaixada arrastando a barra para dentro): onde fica e com que largura.</summary>
+    public Rect? StirBar { get; init; }
+    public List<(Geometry G, Color C)> Painted { get; init; } = [];
+    /// <summary>Só sólido (funil de sólidos) ou só líquido (pipetas, banhos, seringas): o menu mostra só o que faz sentido.</summary>
+    public bool SolidOnly { get; init; }
+    public bool LiquidOnly { get; init; }
     private Geometry? _silhouette;
     /// <summary>Contorno cheio da peça (vidro e corpos), para pintar a parte que fica dentro de outra.</summary>
     public Geometry Silhouette => _silhouette ??= BuildSilhouette();
@@ -111,6 +117,9 @@ public static partial class Glassware
         var built = id[..at] switch
         {
             "lab-jack" when args.Length >= 1 => Jack(id, args[0]),
+            "syringe" when args.Length >= 1 && double.IsFinite(args[0]) => Syringe(id, args[0]),
+            "balloon" when args.Length >= 1 && double.IsFinite(args[0]) => Balloon(id, args[0]),
+            "tlc-plate" => Tlc(id, args),
             "stand" when args.Length >= 3 => Stand(id, args[0], (int)args[1], (int)args[2], args.Length >= 4 && double.IsFinite(args[3]) ? (int)args[3] : 0),
             _ => null,
         };
@@ -129,6 +138,14 @@ public static partial class Glassware
     private static Geometry RR(double x, double y, double w, double h, double r) => new RectangleGeometry(new Rect(x, y, w, h), r, r);
     private static Geometry Ci(double cx, double cy, double r) => new EllipseGeometry(new Point(cx, cy), r, r);
     private static Geometry El(double cx, double cy, double rx, double ry) => new EllipseGeometry(new Point(cx, cy), rx, ry);
+    /// <summary>Geometria girada em volta de um ponto (motor e painel inclinados).</summary>
+    private static Geometry Rot(Geometry g, double degrees, Point c)
+    {
+        var r = g.Clone();
+        r.Transform = new RotateTransform(degrees, c.X, c.Y);
+        return PathGeometry.CreateFromGeometry(r);
+    }
+
     private static Geometry P(string data) => Geometry.Parse(data);
 
     private static Geometry Po(params double[] xy)
@@ -192,6 +209,9 @@ public static partial class Glassware
         public B FrontBody(Geometry g, Tone t) { _front.Add((g, t)); return this; }
         public B Jacket(Geometry g) { _jacket = g; return this; }
         public B Stem(Geometry g) { _stem = g; return this; }
+        private readonly List<(Geometry G, Color C)> _painted = [];
+        /// <summary>Parte com cor própria (manchas da placa de CCD).</summary>
+        public B Paint(Geometry g, string hex) { _painted.Add((g, (Color)ColorConverter.ConvertFromString(hex))); return this; }
         public B Outlet(double x, double y) { _outlet = new Point(x, y); return this; }
 
         /// <summary>Papel de filtro (cone ou disco), a região de dentro dele e as dobras.</summary>
@@ -285,6 +305,25 @@ public static partial class Glassware
             Geometry? glass = _glass.Count > 0 ? Union(_glass) : null;
             glass?.Freeze();
             if (_seatX is { } sx && glass is not null && SeatHeight(glass, sx) is { } sy) _joints.Add(new GlassJoint(new Point(sx, sy), 90, JointKind.Cone));
+            var baseId = BaseId(id);
+            var solidOnly = baseId is "solid-funnel" or "solid-tube";
+            var liquidOnly = !solidOnly && (category == 5 || LiquidOnlyIds.Contains(baseId));
+            // Papel de filtro: arrastar o papel até o funil encaixa no meio do cone (ou do disco).
+            if (_paper is not null) _joints.Add(new GlassJoint(new Point(_paper.Bounds.X + _paper.Bounds.Width / 2, _paper.Bounds.Y + _paper.Bounds.Height * 0.45), 270, JointKind.PaperSlot));
+            // Barra magnética: no fundo dos frascos; nos redondos ela fica mais curta, para caber na curva do fundo.
+            Rect? stir = null;
+            if (_inner is not null && glass is not null && _outlet is null && _paper is null && !liquidOnly && category is 0 or 3 or 4 && _inner.Bounds.Width >= 0.4)
+            {
+                var ib = _inner.Bounds;
+                var cy = ib.Bottom - 0.16;
+                var chord = Geometry.Combine(_inner, Rc(ib.X - 1, ib.Bottom - 0.08, ib.Width + 2, 0.02), GeometryCombineMode.Intersect, null).Bounds;
+                if (!chord.IsEmpty)
+                {
+                    var w = Math.Clamp(chord.Width - 0.1, 0.24, 0.7);
+                    stir = new Rect(chord.X + chord.Width / 2 - w / 2, cy - 0.08, w, 0.16);
+                    _joints.Add(new GlassJoint(new Point(chord.X + chord.Width / 2, cy), 270, JointKind.StirSlot));
+                }
+            }
             var everything = new List<Geometry>();
             if (glass is not null) everything.Add(glass);
             everything.AddRange(_frost);
@@ -296,6 +335,7 @@ public static partial class Glassware
             foreach (var (g, _) in _bodies) g.Freeze();
             foreach (var (g, _) in _back) { g.Freeze(); all.Children.Add(g); }
             foreach (var (g, _) in _front) { g.Freeze(); all.Children.Add(g); }
+            foreach (var (g, _) in _painted) { g.Freeze(); all.Children.Add(g); }
             // A caixa da peça conta o manípulo fechado (o mesmo de antes), para os desenhos salvos não mudarem de lugar.
             foreach (var (c, horizontal) in _stopcocks) all.Children.Add(StopcockHandle(c, horizontal, false));
             all.Freeze();
@@ -308,15 +348,28 @@ public static partial class Glassware
                 Id = id, Pt = pt, En = en, Category = category, Glass = glass, FrostBands = _frost, Bodies = _bodies, Lines = _lines,
                 BackBodies = _back, FrontBodies = _front, Jacket = _jacket, Paper = _paper, PaperInner = _paperInner, PaperFolds = _folds, Stem = _stem,
                 Outlet = _outlet, Stopcocks = _stopcocks, DefaultSolid = Solid, DefaultSolidLevel = SolidLevel,
-                Inner = _inner, Joints = [.. _joints.Where(j => j.Kind != JointKind.Barb), .. _joints.Where(j => j.Kind == JointKind.Barb)], DefaultLiquid = Liquid, DefaultLevel = Level, All = all,
+                Inner = _inner, Joints = [.. _joints.Where(j => j.Kind < JointKind.Barb || (j.Kind > JointKind.Barb && j.Kind < JointKind.PaperSlot)), .. _joints.Where(j => j.Kind == JointKind.Barb), .. _joints.Where(j => j.Kind >= JointKind.PaperSlot)],
+                DefaultLiquid = Liquid, DefaultLevel = Level, All = all, StirBar = stir, Painted = _painted, SolidOnly = solidOnly, LiquidOnly = liquidOnly,
             };
         }
     }
 
 
-    /// <summary>Manípulo da torneira: fechado fica atravessado no tubo; aberto, na direção dele.</summary>
-    private static Geometry StopcockHandle(Point c, bool horizontalTube, bool open) =>
-        horizontalTube != open ? Rc(c.X - 0.08, c.Y - 0.42, 0.16, 0.84) : Rc(c.X - 0.42, c.Y - 0.08, 0.84, 0.16);
+    /// <summary>Peças que só levam líquido (sem a opção de sólido no menu).</summary>
+    private static readonly HashSet<string> LiquidOnlyIds =
+    [
+        "burette", "pipette-vol", "pipette-grad", "pasteur", "syringe", "hamilton", "dropper", "dropper-bottle", "wash-bottle", "sep-funnel", "sep-funnel-cyl",
+        "addition-funnel", "dropping", "cuvette", "bubbler", "ostwald", "pycnometer", "tlc-chamber", "liebig", "allihn", "dimroth", "liebig-h",
+    ];
+
+    /// <summary>Manípulo da torneira: fechado fica atravessado no tubo; aberto, na direção dele; meio aberto, a 45°.</summary>
+    private static Geometry StopcockHandle(Point c, bool horizontalTube, bool open, bool half = false)
+    {
+        if (!half) return horizontalTube != open ? Rc(c.X - 0.08, c.Y - 0.42, 0.16, 0.84) : Rc(c.X - 0.42, c.Y - 0.08, 0.84, 0.16);
+        var g = Rc(c.X - 0.42, c.Y - 0.08, 0.84, 0.16).Clone();
+        g.Transform = new RotateTransform(45, c.X, c.Y);
+        return g;
+    }
 
     /// <summary>Largura de apoio da argola do suporte (entre o aro de dentro, 1,40, e o de fora, 1,56).</summary>
     public const double RingSeat = 1.48;
@@ -485,7 +538,7 @@ public static partial class Glassware
         {
             var b = new B("septum", "Septo de borracha", "Rubber septum", 1);
             b.Body(RR(0.08, 0, 0.84, 0.3, 0.1), Tone.Rubber).Body(Taper(0.5, 0.28, 0.5, 0.85, J + 0.04, J - 0.06), Tone.Rubber)
-             .Joint(0.5, 0.3, 90, JointKind.Male);
+             .Joint(0.5, 0.3, 90, JointKind.Male).Joint(0.5, 0, 270, JointKind.Port);
             Add(b);
         }
         {
@@ -587,7 +640,7 @@ public static partial class Glassware
         }
         {
             var b = new B("filter-paper", "Papel de filtro dobrado", "Folded filter paper", 2);
-            b.Body(Po(0, 0, 1.6, 0, 0.8, 1.3), Tone.White).Line("M0.8,0 L0.8,1.3 M0.4,0 L0.8,1.3 M1.2,0 L0.8,1.3");
+            b.Body(Po(0, 0, 1.6, 0, 0.8, 1.3), Tone.White).Line("M0.8,0 L0.8,1.3 M0.4,0 L0.8,1.3 M1.2,0 L0.8,1.3").Joint(0.8, 0.45, 90, JointKind.PaperFit);
             Add(b);
         }
 
@@ -611,28 +664,27 @@ public static partial class Glassware
         {
             var b = new B("pipette-vol", "Pipeta volumétrica", "Volumetric pipette", 3);
             b.G(Tube(0.3, 0, 0.3, 1.7, 0.14), El(0.3, 2.35, 0.24, 0.7), Tube(0.3, 3.0, 0.3, 4.4, 0.12), Taper(0.3, 4.4, 0.3, 4.8, 0.12, 0.04))
-             .Line("M0.18,0.8 L0.42,0.8");
+             .Line("M0.18,0.8 L0.42,0.8").Inner(Geometry.Combine(El(0.3, 2.35, 0.24, 0.7), Rc(0.24, 2.9, 0.12, 1.5), GeometryCombineMode.Union, null))
+             .Stem(Tube(0.3, 4.3, 0.3, 4.75, 0.04)).Outlet(0.3, 4.8);
+            b.Level = 0.6;
             Add(b);
         }
         {
             var b = new B("pipette-grad", "Pipeta graduada", "Graduated pipette", 3);
             var tube = Tube(0.25, 0, 0.25, 4.2, 0.18);
-            b.G(tube, Taper(0.25, 4.2, 0.25, 4.7, 0.18, 0.04)).Graduations(0.16, 0.5, 4.0, 0.25, 0.14, 0.07).Inner(tube);
+            b.G(tube, Taper(0.25, 4.2, 0.25, 4.7, 0.18, 0.04)).Graduations(0.16, 0.5, 4.0, 0.25, 0.14, 0.07).Inner(tube)
+             .Stem(Tube(0.25, 4.2, 0.25, 4.65, 0.04)).Outlet(0.25, 4.7);
             Add(b);
         }
         {
             var b = new B("pasteur", "Pipeta de Pasteur", "Pasteur pipette", 3);
-            b.G(Tube(0.25, 0.8, 0.25, 2.1, 0.24), Taper(0.25, 2.1, 0.25, 3.9, 0.2, 0.05)).Body(RR(0.03, 0, 0.44, 0.95, 0.22), Tone.Red);
+            b.G(Tube(0.25, 0.8, 0.25, 2.1, 0.24), Taper(0.25, 2.1, 0.25, 3.9, 0.2, 0.05)).Body(RR(0.03, 0, 0.44, 0.95, 0.22), Tone.Red)
+             .Inner(Rc(0.15, 1.0, 0.2, 1.1)).Stem(Tube(0.25, 2.1, 0.25, 3.85, 0.04)).Outlet(0.25, 3.9);
+            b.Level = 0.5;
             Add(b);
         }
         {
-            var b = new B("syringe", "Seringa com agulha", "Syringe with needle", 3);
-            var barrel = Rc(0.3, 0.7, 0.5, 2.2);
-            b.G(barrel, Rc(0.15, 0.62, 0.8, 0.1)).Body(Rc(0.45, 0.05, 0.2, 1.4), Tone.White).Body(Rc(0.25, 0, 0.6, 0.1), Tone.White)
-             .Body(Rc(0.36, 1.3, 0.38, 0.14), Tone.Rubber).Body(Rc(0.47, 2.9, 0.16, 0.18), Tone.Metal).Body(Tube(0.55, 3.05, 0.55, 4.4, 0.04), Tone.Metal)
-             .Graduations(0.32, 1.6, 2.7, 0.22, 0.16, 0.08).Inner(Rc(0.3, 1.44, 0.5, 1.46));
-            b.Level = 1;
-            Add(b);
+            Add(Syringe("syringe", 0));
         }
         {
             var b = new B("micropipette", "Micropipeta", "Micropipette", 3);
@@ -645,15 +697,12 @@ public static partial class Glassware
             var tube = Tube(0.45, 0.6, 0.45, 5.0, 0.5);
             b.G(tube, El(0.45, 0.6, 0.45, 0.6), Tube(0.45, 4.95, 0.45, 5.4, 0.14), Taper(0.45, 5.4, 0.45, 5.8, 0.14, 0.06)).Female(0.45, 0.4, 0.45, -0.3)
              .Body(Rc(0.22, 2.2, 0.46, 2.4), Tone.White).Body(Rc(0.22, 1.95, 0.46, 0.25), Tone.Yellow).Body(Rc(0.22, 4.6, 0.46, 0.2), Tone.Yellow)
-             .Body(Rc(0.22, 2.2, 0.46, 0.35), Tone.Violet).Stopcock(0.45, 5.2).Inner(tube);
+             .Body(Rc(0.22, 2.2, 0.46, 0.35), Tone.Violet).Stopcock(0.45, 5.2).Inner(tube).Stem(Tube(0.45, 5.0, 0.45, 5.75, 0.05)).Outlet(0.45, 5.8);
             b.Level = 0.75;
             Add(b);
         }
         {
-            var b = new B("tlc-plate", "Placa de CCD", "TLC plate", 3);
-            b.Body(Rc(0, 0, 0.9, 1.8), Tone.White).Line("M0.08,1.5 L0.82,1.5 M0.08,0.25 L0.82,0.25").Body(El(0.28, 1.0, 0.09, 0.06), Tone.Violet)
-             .Body(El(0.62, 0.7, 0.09, 0.06), Tone.Violet).Body(El(0.62, 1.2, 0.08, 0.05), Tone.Violet);
-            Add(b);
+            Add(Tlc("tlc-plate", null));
         }
         {
             var b = new B("tlc-chamber", "Cuba de CCD", "TLC chamber", 3);
@@ -753,14 +802,11 @@ public static partial class Glassware
         }
         {
             var b = new B("stirbar", "Barra magnética", "Stir bar", 4);
-            b.Body(RR(0, 0, 0.7, 0.18, 0.09), Tone.White);
+            b.Body(RR(0, 0, 0.7, 0.18, 0.09), Tone.White).Joint(0.35, 0.09, 90, JointKind.StirFit);
             Add(b);
         }
         {
-            var b = new B("balloon", "Balão de gás (bexiga) com agulha", "Gas balloon with needle", 4);
-            b.Body(El(0.6, 0.65, 0.6, 0.65), Tone.Red).Body(Po(0.5, 1.25, 0.7, 1.25, 0.66, 1.45, 0.54, 1.45), Tone.Red)
-             .Body(Rc(0.45, 1.45, 0.3, 0.5), Tone.Blue).Body(Rc(0.53, 1.95, 0.14, 0.2), Tone.Metal).Body(Tube(0.6, 2.1, 0.6, 3.2, 0.04), Tone.Metal);
-            Add(b);
+            Add(Balloon("balloon", 1));
         }
 
         // ---------- 5: equipamentos de bancada
@@ -1039,17 +1085,33 @@ public static partial class Glassware
             Add(b);
         }
         {
+            // Rotavapor: condensador vertical com serpentina (água entra e sai pela esquerda, vácuo em cima) e o balão
+            // coletor embaixo; o motor inclinado gira o duto de vapor, que desce até o balão mergulhado no banho. A parede
+            // da frente do banho e o painel ficam na frente do balão.
             var b = new B("rotavap", "Evaporador rotativo (rotavapor)", "Rotary evaporator", 5);
-            var bath = P("M3.4,4.8 L6.8,4.8 L6.8,6.6 Q6.8,6.8 6.6,6.8 L3.6,6.8 Q3.4,6.8 3.4,6.6 Z");
-            var coil = new System.Text.StringBuilder("M2.4,-1.5 ");
+            var coil = new System.Text.StringBuilder("M1.2,0.35 ");
             var left = true;
-            for (var y = -1.3; y <= 1.6; y += 0.2, left = !left) coil.Append(string.Format(Inv, "L{0:0.##},{1:0.##} ", left ? 2.1 : 2.7, y));
-            b.Body(RR(0, 7.2, 7.0, 0.6, 0.12), Tone.Body).Body(RR(0.3, 7.35, 0.9, 0.3, 0.04), Tone.Green).Body(Rc(1.7, 0.6, 0.3, 6.6), Tone.Metal)
-             .G(RR(2.0, -1.8, 0.8, 3.8, 0.3), Tube(2.0, 1.6, 0.8, 1.6, 0.3), Tube(0.8, 1.6, 0.8, 3.0, 0.3), Tube(3.1, 2.45, 3.7, 3.15, 0.3), bath)
-             .Line(coil.ToString()).Hose(2.8, -1.3, 3.4, -1.3).Hose(2.8, -0.7, 3.4, -0.7).Hose(2.4, -1.8, 2.4, -2.4)
-             .Body(RR(1.3, 2.0, 1.8, 0.9, 0.15), Tone.Body).Body(Ci(1.6, 2.45, 0.14), Tone.Dark).Body(RR(3.3, 6.8, 3.6, 0.4, 0.08), Tone.Body)
-             .Male(0.8, 3.0, 0.8, 3.6).Male(3.7, 3.15, 4.09, 3.605).Inner(bath).Jacket(P(coil.ToString()).GetWidenedPathGeometry(new Pen(Brushes.Black, 0.1)));
-            b.Liquid = "#8FC9EC"; b.Level = 0.6;
+            for (var y = 0.55; y <= 3.25; y += 0.18, left = !left) coil.Append(string.Format(Inv, "L{0:0.##},{1:0.##} ", left ? 0.82 : 1.58, y));
+            coil.Append("L1.2,3.45");
+            var motor = new Point(3.36, 4.69);
+            var panel = new Point(3.99, 3.79);
+            b.Body(Rc(3.9, 1.0, 0.22, 7.9), Tone.Metal).Body(RR(3.68, 8.68, 0.66, 0.24, 0.06), Tone.Metal)
+             .Body(Rc(1.8, 1.5, 2.1, 0.14), Tone.Metal).Body(RR(3.82, 1.38, 0.38, 0.38, 0.06), Tone.Dark).Body(Ci(4.4, 1.57, 0.12), Tone.Dark)
+             .G(RR(0.6, 0, 1.2, 4.3, 0.55), Tube(1.2, 4.1, 1.2, 5.0, 0.36), Tube(1.2, 0.1, 1.2, -0.5, 0.4), Tube(1.7, 3.55, 2.46, 4.06, 0.4), Tube(4.1, 5.2, 4.67, 5.61, 0.4))
+             .Line(coil.ToString()).Hose(0.6, 0.7, 0.0, 0.7).Hose(0.6, 3.0, 0.0, 3.0).Hose(1.2, -0.5, 1.2, -1.1)
+             .Body(Rot(RR(motor.X - 1.0, motor.Y - 0.7, 2.0, 1.4, 0.28), 35, motor), Tone.Body)
+             .Body(Rot(RR(2.42, 3.65, 0.32, 1.0, 0.08), 35, new Point(2.58, 4.15)), Tone.Blue)
+             .Body(Rot(RR(3.97, 4.74, 0.32, 1.0, 0.08), 35, new Point(4.13, 5.24)), Tone.Blue)
+             .Body(Rot(RR(panel.X - 0.75, panel.Y - 0.5, 1.5, 1.0, 0.2), 35, panel), Tone.Body)
+             .Body(Ci(3.78, 3.66, 0.2), Tone.White).Body(Rot(Rc(4.22, 3.62, 0.2, 0.2), 35, new Point(4.32, 3.72)), Tone.Dark)
+             .Body(Rot(Rc(4.42, 3.92, 0.16, 0.16), 35, new Point(4.5, 4.0)), Tone.Dark)
+             .Body(El(6.5, 6.9, 1.8, 0.3), Tone.Metal).Body(El(6.5, 6.92, 1.62, 0.22), Tone.Water)
+             .FrontBody(P("M4.7,6.9 A1.8,0.3 0 0 0 8.3,6.9 L8.3,8.65 Q8.3,8.9 8.05,8.9 L4.95,8.9 Q4.7,8.9 4.7,8.65 Z"), Tone.Body)
+             .FrontBody(RR(5.55, 7.55, 2.0, 1.05, 0.12), Tone.White).FrontBody(RR(5.72, 7.7, 1.0, 0.45, 0.04), Tone.Green)
+             .FrontBody(Ci(7.15, 7.92, 0.2), Tone.Dark).FrontBody(Rc(5.75, 8.3, 0.24, 0.16), Tone.Dark).FrontBody(Rc(6.1, 8.3, 0.24, 0.16), Tone.Dark)
+             .FrontBody(Rc(6.45, 8.3, 0.24, 0.16), Tone.Dark)
+             .Body(RR(-0.2, 8.9, 8.8, 0.4, 0.1), Tone.Body).Body(Rc(0.1, 9.3, 0.4, 0.12), Tone.Dark).Body(Rc(7.9, 9.3, 0.4, 0.12), Tone.Dark)
+             .Male(1.2, 5.0, 1.2, 5.6).Male(4.67, 5.61, 5.16, 5.95).Jacket(P(coil.ToString()).GetWidenedPathGeometry(new Pen(Brushes.Black, 0.1)));
             Add(b);
         }
         {
@@ -1091,6 +1153,143 @@ public static partial class Glassware
     /// braços ficam mais em pé e as pontas se aproximam, como no aparelho de verdade; as placas e o fuso não mudam de
     /// largura.
     /// </summary>
+    // ------------------------------------------------------------------ peças que entram em outras
+
+    /// <summary>
+    /// Peças que já saem da biblioteca montadas com esta: o rotavapor vem com o balão coletor encaixado embaixo do
+    /// condensador (é uma peça à parte, dá para tirar ou trocar).
+    /// </summary>
+    public static List<Shape> Companions(Shape s)
+    {
+        var list = new List<Shape>();
+        if (BaseId(s.Part) == "rotavap" && WorldJoints(s).FirstOrDefault(j => j.Kind == JointKind.Male) is { } male)
+        {
+            var flask = Create("rbf-1", Center(s), s.Scale);
+            if (WorldJoints(flask).FirstOrDefault(j => j.Kind == JointKind.Female) is { } mouth)
+            {
+                Place(flask, Center(flask) + (male.P - mouth.P));
+                list.Add(flask);
+            }
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Papel de filtro solto em cima de um funil e barra magnética solta no fundo de um frasco passam a fazer parte
+    /// da peça (o funil fica com papel, o frasco com a barra). Devolve o que saiu do desenho e a peça que recebeu.
+    /// </summary>
+    public static List<(Shape Insert, Shape Host)> AbsorbInserts(Molecule mol)
+    {
+        var done = new List<(Shape, Shape)>();
+        foreach (var ins in mol.Shapes.Where(IsApparatus).ToList())
+        {
+            var fit = SnapPoints(ins).FirstOrDefault(j => j.Kind is JointKind.PaperFit or JointKind.StirFit);
+            if (fit is null) continue;
+            var host = mol.Shapes.FirstOrDefault(o => o != ins && IsApparatus(o) && SnapPoints(o).Any(j => Joined(j, fit)));
+            if (host is null) continue;
+            if (fit.Kind == JointKind.PaperFit) host.Paper = true; else host.Stir = true;
+            mol.Shapes.Remove(ins);
+            done.Add((ins, host));
+        }
+        return done;
+    }
+
+    // ------------------------------------------------------------------ peças ajustáveis pelo menu
+
+    /// <summary>Seringa com o êmbolo puxado (0) até todo empurrado (1). A agulha atravessa o septo ou a rolha.</summary>
+    private static B Syringe(string id, double pushed)
+    {
+        var r = 1.3 + Math.Clamp(pushed, 0, 1) * 1.42;   // topo da borracha do êmbolo
+        var b = new B(id, "Seringa com agulha", "Syringe with needle", 3);
+        b.G(Rc(0.3, 0.7, 0.5, 2.2), Rc(0.15, 0.62, 0.8, 0.1)).Body(Rc(0.45, r - 1.25, 0.2, 1.4), Tone.White).Body(Rc(0.25, r - 1.3, 0.6, 0.1), Tone.White)
+         .Body(Rc(0.36, r, 0.38, 0.14), Tone.Rubber).Body(Rc(0.47, 2.9, 0.16, 0.18), Tone.Metal).Body(Tube(0.55, 3.05, 0.55, 4.4, 0.04), Tone.Metal)
+         .Graduations(0.32, 1.6, 2.7, 0.22, 0.16, 0.08).Inner(Rc(0.3, r + 0.14, 0.5, Math.Max(0.02, 2.76 - r)))
+         .Joint(0.55, 3.1, 90, JointKind.Needle);
+        b.Level = 1;
+        return b;
+    }
+
+    public static string SyringeId(double pushed) => string.Format(Inv, "syringe@{0:0.##}", Math.Clamp(pushed, 0, 1));
+
+    /// <summary>Bexiga com agulha; <paramref name="size"/> aumenta só a bexiga (a agulha continua igual).</summary>
+    private static B Balloon(string id, double size)
+    {
+        var k = Math.Clamp(size, 0.5, 2.2);
+        var b = new B(id, "Balão de gás (bexiga) com agulha", "Gas balloon with needle", 4);
+        b.Body(El(0.6, 1.3 - 0.65 * k, 0.6 * k, 0.65 * k), Tone.Red).Body(Po(0.5, 1.25, 0.7, 1.25, 0.66, 1.45, 0.54, 1.45), Tone.Red)
+         .Body(Rc(0.45, 1.45, 0.3, 0.5), Tone.Blue).Body(Rc(0.53, 1.95, 0.14, 0.2), Tone.Metal).Body(Tube(0.6, 2.1, 0.6, 3.2, 0.04), Tone.Metal)
+         .Joint(0.6, 2.05, 90, JointKind.Needle);
+        return b;
+    }
+
+    public static string BalloonId(double size) => string.Format(Inv, "balloon@{0:0.##}", Math.Clamp(size, 0.5, 2.2));
+
+    public static double BalloonSize(Shape s) =>
+        BaseId(s.Part) == "balloon" && s.Part!.Contains('@') && double.TryParse(s.Part[(s.Part.IndexOf('@') + 1)..], NumberStyles.Float, Inv, out var v) ? v : 1;
+
+    public static double SyringePush(Shape s) =>
+        BaseId(s.Part) == "syringe" && s.Part!.Contains('@') && double.TryParse(s.Part[(s.Part.IndexOf('@') + 1)..], NumberStyles.Float, Inv, out var v) ? v : 0;
+
+    /// <summary>Cores de revelação de CCD (nomes dos reveladores em inglês).</summary>
+    public static readonly (string Hex, string Pt, string En)[] SpotColors =
+    [
+        ("#5B3F8C", "Roxo-escuro (UV 254 nm)", "Dark purple (UV 254 nm)"),
+        ("#8B5A2B", "Marrom (iodine)", "Brown (iodine)"),
+        ("#E2B93B", "Amarelo (potassium permanganate)", "Yellow (potassium permanganate)"),
+        ("#24408E", "Azul-escuro (phosphomolybdic acid)", "Dark blue (phosphomolybdic acid)"),
+        ("#A23E8C", "Púrpura (ninhydrin)", "Purple (ninhydrin)"),
+        ("#D9668A", "Rosa (vanillin)", "Pink (vanillin)"),
+        ("#3E8E5A", "Verde (p-anisaldehyde)", "Green (p-anisaldehyde)"),
+        ("#E0703A", "Laranja (2,4-dinitrophenylhydrazine)", "Orange (2,4-dinitrophenylhydrazine)"),
+        ("#3FA8E0", "Azul fluorescente (UV 365 nm)", "Fluorescent blue (UV 365 nm)"),
+        ("#2F2F2F", "Preto (sulfuric acid, carbonização)", "Black (sulfuric acid charring)"),
+    ];
+
+    public const int MaxSpots = 10;
+    private static readonly List<(double Rf, int Color)> DefaultSpots = [(0.7, 0), (0.45, 0), (0.25, 0)];
+
+    /// <summary>Manchas da placa de CCD: Rf (0 na linha de base, 1 na frente do solvente) e a cor.</summary>
+    public static List<(double Rf, int Color)> TlcSpots(Shape s)
+    {
+        var id = s.Part ?? "";
+        var at = id.IndexOf('@');
+        if (BaseId(id) != "tlc-plate" || at < 0) return [.. DefaultSpots];
+        var args = id[(at + 1)..].Split(';', StringSplitOptions.RemoveEmptyEntries).Select(t => double.TryParse(t, NumberStyles.Float, Inv, out var v) ? v : double.NaN).ToArray();
+        return ParseSpots(args);
+    }
+
+    private static List<(double Rf, int Color)> ParseSpots(double[]? args)
+    {
+        if (args is null || args.Length == 0) return [.. DefaultSpots];
+        var list = new List<(double, int)>();
+        for (var i = 0; i + 1 < args.Length && list.Count < MaxSpots; i += 2)
+            if (double.IsFinite(args[i]) && double.IsFinite(args[i + 1]))
+                list.Add((Math.Clamp(args[i], 0, 1), Math.Clamp((int)args[i + 1], 0, SpotColors.Length - 1)));
+        return list;
+    }
+
+    public static string TlcId(IEnumerable<(double Rf, int Color)> spots)
+    {
+        var parts = spots.Take(MaxSpots).Select(p => string.Format(Inv, "{0:0.##};{1}", Math.Clamp(p.Rf, 0, 1), p.Color)).ToList();
+        return parts.Count == 0 ? "tlc-plate@" : "tlc-plate@" + string.Join(";", parts);
+    }
+
+    /// <summary>Placa de CCD: uma mancha por raia; a placa alarga conforme o número de manchas.</summary>
+    private static B Tlc(string id, double[]? args)
+    {
+        var spots = id.Contains('@') ? ParseSpots(args) : [.. DefaultSpots];
+        var n = spots.Count;
+        var w = Math.Max(0.9, 0.25 * n + 0.3);
+        var b = new B(id, "Placa de CCD", "TLC plate", 3);
+        b.Body(Rc(0, 0, w, 1.8), Tone.White).Line(string.Format(Inv, "M0.08,1.5 L{0:0.###},1.5 M0.08,0.25 L{0:0.###},0.25", w - 0.08));
+        for (var i = 0; i < n; i++)
+        {
+            var x = w / 2 + (i - (n - 1) / 2.0) * 0.25;
+            b.Paint(El(x, 1.5 - spots[i].Rf * 1.25, 0.1, 0.065), SpotColors[spots[i].Color].Hex);
+        }
+        return b;
+    }
+
     private static B Jack(string id, double h)
     {
         if (!double.IsFinite(h)) h = JackDefault;
@@ -1444,10 +1643,20 @@ public static partial class Glassware
     private static double Norm(double a) => ((a % 360) + 540) % 360 - 180;
 
     public static bool Compatible(JointKind a, JointKind b) =>
+        Pair(a, b, JointKind.PaperSlot, JointKind.PaperFit) || Pair(a, b, JointKind.StirSlot, JointKind.StirFit) || Pair(a, b, JointKind.Port, JointKind.Needle) ||
         (a == JointKind.Male && b == JointKind.Female) || (a == JointKind.Female && b == JointKind.Male)
         || (a == JointKind.Base && b == JointKind.Seat) || (a == JointKind.Seat && b == JointKind.Base)
         || (a == JointKind.Ring && b == JointKind.Cone) || (a == JointKind.Cone && b == JointKind.Ring)
         || (a == JointKind.Grip && b == JointKind.Neck) || (a == JointKind.Neck && b == JointKind.Grip);
+
+    private static bool Pair(JointKind a, JointKind b, JointKind x, JointKind y) => (a == x && b == y) || (a == y && b == x);
+
+    /// <summary>Distância em que duas juntas contam como encaixadas (o septo aceita agulhas espalhadas pela tampa).</summary>
+    public static bool Joined(GlassJoint a, GlassJoint b) =>
+        Compatible(a.Kind, b.Kind) && (a.P - b.P).Length < (a.Kind is JointKind.Port or JointKind.Needle ? 0.36 : 0.08);
+
+    /// <summary>Quantas peças cabem no mesmo encaixe.</summary>
+    public const int MaxPerJoint = 4;
 
     /// <summary>Resultado do encaixe: quanto girar a peça que se move (graus) e quanto deslocar, e onde fica a junta.</summary>
     public readonly record struct Snap(Shape? Rotated, double Rotate, Vector Move, Point At);
@@ -1460,7 +1669,10 @@ public static partial class Glassware
     public static Snap? FindSnap(IReadOnlyCollection<Shape> moving, IEnumerable<Shape> fixedShapes, double tolerance, bool allowRotate)
     {
         var fixedList = fixedShapes.Where(IsApparatus).ToList();
-        var targets = fixedList.SelectMany(SnapPoints).ToList();
+        var targets = fixedList.SelectMany(o => SnapPoints(o).Select(j => (Owner: o, J: j))).ToList();
+        var others = fixedList.Select(o => (Shape: o, Points: SnapPoints(o).ToList())).ToList();
+        // Quantas peças já estão em cada encaixe: no máximo quatro; as agulhas vão lado a lado no septo.
+        int Used((Shape Owner, GlassJoint J) t) => others.Count(o => o.Shape != t.Owner && o.Points.Any(p => Joined(p, t.J)));
         var stands = fixedList.Where(IsStand).ToList();
         if (targets.Count == 0 && stands.Count == 0) return null;
         Snap? best = null;
@@ -1480,9 +1692,18 @@ public static partial class Glassware
                         bestDist = dist;
                         best = new Snap(null, 0, q - j.P, q);
                     }
-                foreach (var t in targets)
+                foreach (var (owner, t0) in targets)
                 {
-                    if (!Compatible(j.Kind, t.Kind)) continue;
+                    if (!Compatible(j.Kind, t0.Kind)) continue;
+                    if ((t0.P - j.P).Length >= bestDist + 0.4) continue;
+                    var used = Used((owner, t0));
+                    if (used >= MaxPerJoint) continue;
+                    var t = t0;
+                    if (t0.Kind == JointKind.Port && used > 0)
+                    {
+                        var side = DirVec(t0.Dir + 90) * (new[] { 0.0, -0.2, 0.2, -0.1 }[used] * owner.Scale);
+                        t = t0 with { P = t0.P + side };
+                    }
                     var dist = (t.P - j.P).Length;
                     if (dist >= bestDist) continue;
                     // Garra e pescoço: só desliza, sem girar a peça.
@@ -1623,8 +1844,8 @@ public static class GlasswareAssembly
         foreach (var x in pa)
             foreach (var y in pb)
             {
-                if (!Glassware.Compatible(x.Kind, y.Kind) || (x.P - y.P).Length >= 0.08) continue;
-                var kind = x.Kind is JointKind.Male or JointKind.Female ? GlassLinks.Glass
+                if (!Glassware.Joined(x, y)) continue;
+                var kind = x.Kind is JointKind.Male or JointKind.Female or JointKind.Port or JointKind.Needle ? GlassLinks.Glass
                     : x.Kind is JointKind.Base or JointKind.Seat ? GlassLinks.Seat : GlassLinks.Support;
                 if (links.HasFlag(kind)) return true;
             }

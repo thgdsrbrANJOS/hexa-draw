@@ -168,17 +168,26 @@ public sealed class UpdateWindow : Window
         Footer();
     }
 
-    public void SetReady(string version, bool canRestart, Action restart)
+    /// <summary>Versão nova encontrada: nada é baixado sem o clique.</summary>
+    public void SetAvailable(string version, Action download)
+    {
+        State("\uE896", L.T($"HexaDraw {version} disponível", $"HexaDraw {version} available"),
+            L.T("Há uma versão nova. Clique em Baixar para trazer a atualização; depois é só reiniciar para instalar. Se fechar este aviso, o botão de atualização fica na barra de cima.",
+                "A new version is out. Click Download to get the update; then restart to install it. If you close this notice, the update button stays in the top bar."));
+        Progress(false, null);
+        AddButton(L.T("Agora não", "Not now"), false, Hide);
+        AddButton(L.T("Baixar", "Download"), true, download);
+        Footer();
+    }
+
+    public void SetReady(string version, Action restart)
     {
         State("\uE930", L.T($"HexaDraw {version} pronto para instalar", $"HexaDraw {version} ready to install"),
-            canRestart
-                ? L.T("Reiniciar agora instala e abre o HexaDraw de novo em poucos segundos. Se preferir, a versão nova entra sozinha quando você fechar o programa.",
-                      "Restarting now installs it and reopens HexaDraw in a few seconds. Otherwise the new version is installed when you close the program.")
-                : L.T("Há desenhos por salvar. A versão nova entra sozinha quando você fechar o programa (ou salve e reinicie).",
-                      "There are unsaved drawings. The new version is installed when you close the program (or save and restart)."));
+            L.T("Reiniciar e instalar fecha o HexaDraw, instala a versão nova e abre de novo em poucos segundos. Desenhos não salvos são avisados antes.",
+                "Restart and install closes HexaDraw, installs the new version and reopens it in a few seconds. You are warned about unsaved drawings first."));
         Progress(false, null);
-        AddButton(L.T("Ao fechar", "When I close"), false, Hide);
-        AddButton(L.T("Reiniciar agora", "Restart now"), true, restart);
+        AddButton(L.T("Depois", "Later"), false, Hide);
+        AddButton(L.T("Reiniciar e instalar", "Restart and install"), true, restart);
         Footer();
     }
 

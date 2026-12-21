@@ -123,12 +123,16 @@ public static partial class Glassware
             Add(b);
         }
         {
-            // Pisseta: o tubo sobe da tampa, faz uma curva suave e termina num bico levemente inclinado para baixo.
+            // Pisseta: frasco de plástico translúcido com tampa de rosca; o bico sobe da tampa, faz um arco e desce em
+            // diagonal até a ponta afinada. Por dentro, o tubo vai até o fundo. Girada, o líquido sai pela ponta.
             var b = new B("wash-bottle", "Pisseta (frasco lavador)", "Wash bottle", Flask);
-            var body = RR(0.2, 0.9, 1.5, 2.3, 0.3);
-            var nozzle = P("M0.95,0.62 L0.95,0.34 Q0.95,0.08 1.22,0.08 L1.72,0.16").GetWidenedPathGeometry(new Pen(Brushes.Black, 0.11) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round });
-            b.Body(body, Tone.Body).Body(Rc(0.6, 0.6, 0.7, 0.35), Tone.Red).Body(nozzle, Tone.Body).Body(Taper(1.68, 0.155, 1.86, 0.185, 0.09, 0.04), Tone.Body)
-             .Inner(body).Joint(0.95, 3.2, 90, JointKind.Base);
+            var body = P("M0.35,1.95 Q0.35,1.55 0.75,1.47 L1.45,1.47 Q1.85,1.55 1.85,1.95 L1.85,4.05 Q1.85,4.35 1.55,4.35 L0.65,4.35 Q0.35,4.35 0.35,4.05 Z");
+            var nozzle = P("M1.1,0.72 L1.1,0.42 C1.1,0.0 0.68,-0.06 0.44,0.22 L-0.02,0.76").GetWidenedPathGeometry(new Pen(Brushes.Black, 0.13) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round });
+            b.G(body, Rc(0.74, 1.32, 0.72, 0.17), nozzle, Taper(-0.02, 0.76, -0.17, 0.94, 0.13, 0.04))
+             .Body(RR(0.64, 0.86, 0.92, 0.48, 0.06), Tone.Blue).Body(Rc(0.98, 0.68, 0.24, 0.2), Tone.Blue)
+             .Line("M0.76,0.92 L0.76,1.28 M0.88,0.92 L0.88,1.28 M1.0,0.92 L1.0,1.28 M1.12,0.92 L1.12,1.28 M1.24,0.92 L1.24,1.28 M1.36,0.92 L1.36,1.28 M1.48,0.92 L1.48,1.28")
+             .Line("M1.04,1.5 L1.04,4.08 L1.16,4.0 L1.16,1.5").Graduations(1.55, 2.3, 4.0, 0.17, 0.22, 0.12)
+             .Inner(body).Outlet(-0.19, 0.97).Joint(1.1, 4.35, 90, JointKind.Base);
             b.Liquid = "#CFE8F7"; b.Level = 0.55;
             Add(b);
         }
@@ -141,11 +145,26 @@ public static partial class Glassware
             Add(b);
         }
         {
+            // Frasco conta-gotas: tampa de rosca, pera de borracha e a pipeta de vidro mergulhada no líquido.
             var b = new B("dropper-bottle", "Frasco conta-gotas", "Dropper bottle", Flask);
-            var body = RR(0.1, 1.3, 1.3, 1.6, 0.2);
-            b.G(body, Rc(0.45, 1.0, 0.5, 0.35)).Body(Rc(0.38, 0.75, 0.64, 0.3), Tone.Black).Body(RR(0.47, 0, 0.46, 0.8, 0.2), Tone.Rubber)
-             .Inner(body).Joint(0.75, 2.9, 90, JointKind.Base);
-            b.Level = 0.5;
+            var body = P("M0.3,1.9 Q0.3,1.56 0.62,1.47 L1.38,1.47 Q1.7,1.56 1.7,1.9 L1.7,3.75 Q1.7,4.0 1.45,4.0 L0.55,4.0 Q0.3,4.0 0.3,3.75 Z");
+            b.G(body, Rc(0.6, 1.25, 0.8, 0.24))
+             .Body(P("M0.78,0.78 L0.78,0.5 Q0.72,0.42 0.72,0.3 Q0.72,0 1.0,0 Q1.28,0 1.28,0.3 Q1.28,0.42 1.22,0.5 L1.22,0.78 Z"), Tone.Blue)
+             .Body(RR(0.48, 0.74, 1.04, 0.44, 0.06), Tone.Blue)
+             .Line("M0.6,0.8 L0.6,1.12 M0.72,0.8 L0.72,1.12 M0.84,0.8 L0.84,1.12 M0.96,0.8 L0.96,1.12 M1.08,0.8 L1.08,1.12 M1.2,0.8 L1.2,1.12 M1.32,0.8 L1.32,1.12 M1.44,0.8 L1.44,1.12")
+             .Line("M0.9,1.2 L0.9,2.95 Q0.9,3.05 0.97,3.3 L1.03,3.3 Q1.1,3.05 1.1,2.95 L1.1,1.2").Graduations(1.42, 2.2, 3.7, 0.15, 0.2, 0.11)
+             .Inner(body).Joint(1.0, 4.0, 90, JointKind.Base);
+            b.Liquid = "#CFE8F7"; b.Level = 0.5;
+            Add(b);
+        }
+        {
+            // Conta-gotas sozinho: pera, gargalo e tubo afinado; o líquido pinga da ponta.
+            var b = new B("dropper", "Conta-gotas", "Dropper", Measure);
+            var tube = Rc(0.24, 1.0, 0.22, 1.6);
+            b.G(Tube(0.35, 0.9, 0.35, 2.6, 0.24), Taper(0.35, 2.6, 0.35, 3.3, 0.24, 0.06))
+             .Body(P("M0.13,0.8 L0.13,0.5 Q0.07,0.42 0.07,0.3 Q0.07,0 0.35,0 Q0.63,0 0.63,0.3 Q0.63,0.42 0.57,0.5 L0.57,0.8 Z"), Tone.Blue)
+             .Body(RR(0.05, 0.74, 0.6, 0.2, 0.05), Tone.Blue).Inner(tube).Stem(Tube(0.35, 2.55, 0.35, 3.25, 0.04)).Outlet(0.35, 3.3);
+            b.Level = 0.55;
             Add(b);
         }
         {
@@ -196,14 +215,17 @@ public static partial class Glassware
         {
             var b = new B("hamilton", "Seringa de vidro de microlitro", "Microliter glass syringe", Measure);
             b.G(Rc(0.3, 0.6, 0.24, 2.8)).Body(Rc(0.38, 0, 0.08, 2.0), Tone.Metal).Body(Rc(0.2, 0, 0.44, 0.1), Tone.Metal)
-             .Body(Rc(0.32, 3.35, 0.2, 0.25), Tone.Metal).Body(Tube(0.42, 3.55, 0.42, 4.8, 0.03), Tone.Metal).Graduations(0.31, 1.0, 3.2, 0.2, 0.12, 0.06);
+             .Body(Rc(0.32, 3.35, 0.2, 0.25), Tone.Metal).Body(Tube(0.42, 3.55, 0.42, 4.8, 0.03), Tone.Metal).Graduations(0.31, 1.0, 3.2, 0.2, 0.12, 0.06).Joint(0.42, 3.6, 90, JointKind.Needle);
             Add(b);
         }
 
         // ---------- 4: tubos e pequenos itens
         {
             var b = new B("rubber-stopper", "Rolha de borracha", "Rubber stopper", Small);
-            b.Body(Po(0, 0, 1.2, 0, 1.0, 0.8, 0.2, 0.8), Tone.Rubber).Joint(0.6, 0.8, 90, JointKind.Male);
+            // Larga em cima e fina embaixo: o encaixe fica onde ela tem a largura da boca, e a ponta entra no gargalo.
+            // Aceita agulhas por cima, como o septo.
+            b.Body(P("M0.02,0.06 Q0.02,0 0.1,0 L0.7,0 Q0.78,0 0.78,0.06 L0.63,0.72 Q0.62,0.76 0.57,0.76 L0.21,0.76 Q0.16,0.76 0.15,0.72 Z"), Tone.Rubber)
+             .Line("M0.08,0.12 L0.7,0.12").Joint(0.39, 0.36, 90, JointKind.Male).Joint(0.39, 0, 270, JointKind.Port);
             Add(b);
         }
         {

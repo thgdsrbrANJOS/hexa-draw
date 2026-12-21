@@ -111,7 +111,8 @@ public static partial class SelfTest
             var states = new (string Name, Action<Views.UpdateWindow> Set)[]
             {
                 ("baixando", w => w.SetDownloading("1.8.2", 64)),
-                ("pronta", w => w.SetReady("1.8.2", true, () => { })),
+                ("disponivel", w => w.SetAvailable("1.9.2", () => { })),
+                ("pronta", w => w.SetReady("1.8.2", () => { })),
                 ("atual", w => w.SetUpToDate("1.8.2")),
             };
             foreach (var (name, set) in states)
@@ -131,7 +132,7 @@ public static partial class SelfTest
             }
         }
         Infrastructure.ThemeManager.Apply(Infrastructure.Settings.Current.Theme);
-        return (files.Count == 6, $"{files.Count} prints da janela de atualização (claro e escuro)");
+        return (files.Count == 8, $"{files.Count} prints da janela de atualização (claro e escuro)");
     }
 
     /// <summary>

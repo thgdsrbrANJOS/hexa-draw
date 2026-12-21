@@ -282,7 +282,7 @@ public sealed class LicensesWindow : Window
         updHead.Children.Add(updTitle);
         _autoUpdate.SetResourceReference(StyleProperty, "Switch");
         _autoUpdate.SetResourceReference(ForegroundProperty, "B.Text");
-        _autoUpdate.SetBinding(ContentControl.ContentProperty, new Binding(nameof(LocText.Value)) { Source = new LocText("Atualizar automaticamente", "Update automatically") });
+        _autoUpdate.SetBinding(ContentControl.ContentProperty, new Binding(nameof(LocText.Value)) { Source = new LocText("Procurar atualizações ao abrir", "Check for updates on startup") });
         _autoUpdate.Click += (_, _) => _setAuto?.Invoke(_autoUpdate.IsChecked == true);
         DockPanel.SetDock(_autoUpdate, Dock.Right);
         updHead.Children.Add(_autoUpdate);
