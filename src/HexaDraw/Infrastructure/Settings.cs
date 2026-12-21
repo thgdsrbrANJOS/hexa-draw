@@ -7,7 +7,8 @@ namespace HexaDraw.Infrastructure;
 public sealed class Settings
 {
     public string? Language { get; set; }
-    public string Theme { get; set; } = "system";
+    /// <summary>"light" (padrão, mesmo com o Windows escuro) ou "dark", que fica até o usuário trocar.</summary>
+    public string Theme { get; set; } = "light";
     public double Left { get; set; } = double.NaN;
     public double Top { get; set; } = double.NaN;
     public double Width { get; set; } = 1360;
@@ -19,6 +20,8 @@ public sealed class Settings
     public bool AtomColors { get; set; }
     public bool AngleSnap { get; set; } = true;
     public bool SmartGuides { get; set; } = true;
+    /// <summary>Ligações do tamanho do arraste do mouse, em vez do comprimento fixo do estilo. Desligado de início.</summary>
+    public bool BondLengthFromDrag { get; set; }
     /// <summary>Ao exportar imagem com a página escura: "ask" (pergunta), "screen" (como na tela) ou "light".</summary>
     public string ExportLook { get; set; } = "ask";
     /// <summary>Formato padrão de "Salvar": "cdx" (abre nos outros editores de estruturas) ou "hxd" (formato do HexaDraw).</summary>

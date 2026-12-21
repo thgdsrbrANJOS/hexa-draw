@@ -175,6 +175,7 @@ public sealed partial class MoleculeCanvas : Canvas
 
     private Point ToModel(Point screen) => new(screen.X / Unit, screen.Y / Unit);
     private Point ToScreen(Point model) => new(model.X * Unit, model.Y * Unit);
+    internal Point ScreenPointForTest(Point model) => ToScreen(model);
 
     /// <summary>Centro da página em coordenadas do modelo (onde entram as moléculas importadas).</summary>
     public Point PageCenter => new(PageWidth / 2, PageHeight / 2);
@@ -646,9 +647,7 @@ public sealed partial class MoleculeCanvas : Canvas
                     // Arraste do meio de um anel (Cp, areno) até o metal: ligação háptica ηⁿ.
                     if (_downRing is null) { Hint?.Invoke(L.T("Comece o arraste no meio de um anel (Cp, benzeno…) e solte sobre o metal.", "Start the drag in the middle of a ring (Cp, benzene…) and release over the metal.")); return; }
                     // O rótulo do metal (Fe, Rh…) é largo: soltar em cima das letras vale, mesmo longe do centro do átomo.
-                    var metal = Editing.AtomNear(mol, _current, 0.4)
-                        ?? mol.Atoms.Where(a => a.Element != "C" && !_downRing.Contains(a) && (a.Position - _current).Length < 0.9)
-                              .OrderBy(a => (a.Position - _current).Length).FirstOrDefault();
+                    var metal = HaptoTarget(_downRing, _current);
                     if (metal is not null && _downRing.Contains(metal)) return;
                     _document.Checkpoint();
                     if (metal is null)
@@ -704,7 +703,7 @@ public sealed partial class MoleculeCanvas : Canvas
 
             case Tool.Template:
                 if (Template is null) return;
-                Insert(Template.Clone(), _down);
+                Insert(Template.Clone(), _dragging ? _current : _down);
                 return;
 
             case Tool.Chain:
@@ -870,7 +869,7 @@ public sealed partial class MoleculeCanvas : Canvas
         if (_dragging)
         {
             endAtom = Editing.AtomNear(mol, _current, 0.35, start);
-            endPoint = endAtom?.Position ?? start.Position + Editing.BondDirection(mol, _downAtom is null ? null : start, _current - start.Position);
+            endPoint = endAtom?.Position ?? start.Position + DragBond(_downAtom is null ? null : start, start.Position);
         }
         else endPoint = start.Position + Editing.BestDirection(mol, start);
         // Tripla saindo de um átomo com um vizinho só: em linha reta com ele (sp, 180°), no clique e no arraste perto disso.
@@ -1172,7 +1171,7 @@ public sealed partial class MoleculeCanvas : Canvas
                     // A ligação de verdade (dupla, cunha, ondulada…), meio transparente, como nas formas.
                     var start = _downAtom?.Position ?? _down;
                     var target = Editing.AtomNear(Molecule, _current, 0.35, _downAtom);
-                    var end = target?.Position ?? start + Editing.BondDirection(Molecule, _downAtom, _current - start);
+                    var end = target?.Position ?? start + DragBond(_downAtom, start);
                     var ghost = new Molecule();
                     var a = ghost.AddAtom(start.X, start.Y, _downAtom?.Element ?? "C");
                     var b = ghost.AddAtom(end.X, end.Y, target?.Element ?? "C");
@@ -1189,7 +1188,11 @@ public sealed partial class MoleculeCanvas : Canvas
                 {
                     var start = _downAtom?.Position ?? _down;
                     var pts = Editing.ChainPoints(start, _current - start, 1, _document.Style.ChainAngle);
-                    for (var i = 1; i < pts.Count; i++) dc.DrawLine(pen, S(pts[i - 1]), S(pts[i]));
+                    // A cadeia de verdade, meio transparente, como as ligações e as formas.
+                    var chain = new Molecule();
+                    var prev = chain.AddAtom(pts[0].X, pts[0].Y, _downAtom?.Element ?? "C");
+                    for (var i = 1; i < pts.Count; i++) { var next = chain.AddAtom(pts[i].X, pts[i].Y); chain.AddBond(prev, next); prev = next; }
+                    DrawGhost(dc, chain, ppd);
                     var label = new FormattedText((pts.Count - 1).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
                         FlowDirection.LeftToRight, new Typeface("Segoe UI Variable Text"), 12, new SolidColorBrush(accent), ppd);
                     dc.DrawText(label, S(pts[^1]) + new Vector(8, -18));
@@ -1251,10 +1254,84 @@ public sealed partial class MoleculeCanvas : Canvas
                     DrawAngleLabel(dc, size, S(_current), accent, ppd);
                     break;
                 }
+            case Tool.Template when Template is not null:
+                {
+                    // O modelo de verdade onde vai ficar (acompanha o arraste).
+                    var ghost = Template.Clone();
+                    Editing.CenterAt(ghost, _dragging ? _current : _down);
+                    DrawGhost(dc, ghost, ppd);
+                    break;
+                }
+            case Tool.Benzene or Tool.Cyclohexane or Tool.Cyclopentane or Tool.Cyclopropane or Tool.Cyclobutane or Tool.Cycloheptane:
+                {
+                    // O anel de verdade, no lugar onde o soltar vai colocá-lo.
+                    var size = _tool switch { Tool.Cyclopropane => 3, Tool.Cyclobutane => 4, Tool.Cyclopentane => 5, Tool.Cycloheptane => 7, _ => 6 };
+                    DrawEditGhost(dc, ppd, (clone, map) =>
+                        Editing.AddRing(clone, size, _tool == Tool.Benzene, _down, _downAtom is null ? null : map[_downAtom],
+                            _downBond is null ? null : clone.FindBond(map[_downBond.A], map[_downBond.B])));
+                    break;
+                }
             case Tool.Hapto when _downRing is not null:
-                dc.DrawLine(pen, S(new Point(_downRing.Average(a => a.X), _downRing.Average(a => a.Y))), S(_current));
-                break;
+                {
+                    // A ligação háptica de verdade, já presa no metal que vai pegar (ou com o metal novo no cursor).
+                    var ghost = new Molecule();
+                    var map = _downRing.ToDictionary(a => a, a => ghost.AddAtom(a.X, a.Y, a.Element));
+                    foreach (var b in Molecule.Bonds.Where(b => map.ContainsKey(b.A) && map.ContainsKey(b.B)))
+                    {
+                        var nb = ghost.AddBond(map[b.A], map[b.B], b.Order);
+                        nb.Stereo = b.Stereo;
+                    }
+                    var target = HaptoTarget(_downRing, _current);
+                    var at = target?.Position ?? _current;
+                    var metal = ghost.AddAtom(at.X, at.Y, target?.Element ?? HaptoMetal);
+                    ghost.Haptos.Add(new HaptoBond(map.Values.ToList(), metal));
+                    DrawGhost(dc, ghost, ppd);
+                    if (target is not null)
+                        dc.DrawEllipse(null, new Pen(new SolidColorBrush(accent), 1.5), S(target.Position), (S(target.Position + new Vector(0.5, 0)) - S(target.Position)).Length, (S(target.Position + new Vector(0.5, 0)) - S(target.Position)).Length);
+                    break;
+                }
         }
+    }
+
+    /// <summary>Vetor da ligação arrastada a partir de <paramref name="start"/>: direção com encaixe e, se a opção estiver
+    /// ligada, o comprimento do arraste (senão, uma ligação do estilo).</summary>
+    private Vector DragBond(Atom? from, Point start)
+    {
+        var drag = _current - start;
+        var dir = Editing.BondDirection(Molecule, from, drag);
+        if (!BondLengthFromDrag || drag.Length < 0.45) return dir;
+        dir.Normalize();
+        return dir * Math.Clamp(drag.Length, 0.45, 6);
+    }
+
+    /// <summary>
+    /// Metal que a ligação háptica pega ao soltar em <paramref name="p"/>: um metal perto (até 1,5 ligação, o rótulo
+    /// inteiro conta), senão qualquer heteroátomo fora do anel bem perto. O mesmo alvo trava a prévia durante o arraste.
+    /// </summary>
+    private Atom? HaptoTarget(List<Atom> ring, Point p)
+    {
+        var candidates = Molecule.Atoms.Where(a => !ring.Contains(a) && a.Element is not "C" and not "H").ToList();
+        return candidates.Where(a => Elements.IsMetal(a.Element) && (a.Position - p).Length < 1.5).OrderBy(a => (a.Position - p).Length).FirstOrDefault()
+            ?? candidates.Where(a => (a.Position - p).Length < 0.6).OrderBy(a => (a.Position - p).Length).FirstOrDefault();
+    }
+
+    /// <summary>Faz a edição numa cópia do desenho e mostra, meio transparente, só o que ela acrescentaria.</summary>
+    private void DrawEditGhost(DrawingContext dc, double ppd, Action<Molecule, Dictionary<Atom, Atom>> edit)
+    {
+        var clone = Molecule.Clone(out var map);
+        var oldAtoms = new HashSet<Atom>(map.Values);
+        var oldBonds = new HashSet<Bond>(clone.Bonds);
+        try { edit(clone, map); } catch { return; }
+        var ghost = new Molecule();
+        var g = new Dictionary<Atom, Atom>();
+        Atom G(Atom a) => g.TryGetValue(a, out var x) ? x : g[a] = ghost.AddAtom(a.X, a.Y, a.Element);
+        foreach (var b in clone.Bonds.Where(b => !oldBonds.Contains(b)))
+        {
+            var nb = ghost.AddBond(G(b.A), G(b.B), b.Order);
+            nb.Stereo = b.Stereo;
+        }
+        foreach (var a in clone.Atoms.Where(a => !oldAtoms.Contains(a))) G(a);
+        DrawGhost(dc, ghost, ppd);
     }
 
     /// <summary>Desenha um objeto ainda não inserido como ele vai ficar, meio transparente (prévia ao arrastar).</summary>
@@ -1463,6 +1540,9 @@ public sealed partial class MoleculeCanvas : Canvas
 
     /// <summary>Guias inteligentes ao mover (Ctrl+; liga e desliga). Alt segurado desliga na hora.</summary>
     public static bool SmartGuides { get; set; } = true;
+
+    /// <summary>Ligação desenhada com o tamanho do arraste (Configurações). Desligado: comprimento fixo do estilo.</summary>
+    public static bool BondLengthFromDrag { get; set; }
 
     private Rect _moveStart = Rect.Empty;
     private Vector _applied;

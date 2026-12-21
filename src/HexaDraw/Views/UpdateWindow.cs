@@ -1,0 +1,232 @@
+using HexaDraw.Infrastructure;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shell;
+
+namespace HexaDraw.Views;
+
+/// <summary>
+/// Janela própria da atualização, no visual do HexaDraw (tema claro ou escuro): procurar, baixar com a barra de
+/// progresso, versão pronta para instalar, instalando, já na versão mais atual e atualizado. A instalação em si corre em
+/// silêncio por baixo, sem a janela genérica do instalador. É montada na abertura e só se esconde ao fechar, para abrir
+/// na hora (pré-carregamento).
+/// </summary>
+public sealed class UpdateWindow : Window
+{
+    private readonly TextBlock _icon = new() { FontSize = 26, Margin = new Thickness(0, 2, 16, 0), VerticalAlignment = VerticalAlignment.Top };
+    private readonly TextBlock _title = new() { FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _message = new() { FontSize = 13.5, TextWrapping = TextWrapping.Wrap, LineHeight = 20 };
+    private readonly Border _track = new() { Height = 6, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 14, 0, 2) };
+    private readonly Border _fill = new() { Height = 6, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+    private readonly TextBlock _percent = new() { FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
+    private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly Border _footer = new() { Padding = new Thickness(24, 14, 24, 14), BorderThickness = new Thickness(0, 1, 0, 0) };
+    private bool _indeterminate;
+
+    public UpdateWindow()
+    {
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        Topmost = false;
+        Width = 460;
+        SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        UseLayoutRounding = true;
+        Title = L.T("Atualização do HexaDraw", "HexaDraw update");
+        SetResourceReference(BackgroundProperty, "B.Window");
+        SetResourceReference(ForegroundProperty, "B.Text");
+        SetResourceReference(FontFamilyProperty, "F.Text");
+        WindowChrome.SetWindowChrome(this, new WindowChrome
+        {
+            CaptionHeight = 40, ResizeBorderThickness = new Thickness(0), CornerRadius = new CornerRadius(0),
+            GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false,
+        });
+
+        _icon.SetResourceReference(TextBlock.FontFamilyProperty, "F.Icons");
+        _icon.SetResourceReference(TextBlock.ForegroundProperty, "B.Accent");
+        _title.SetResourceReference(TextBlock.FontFamilyProperty, "F.Display");
+        _track.SetResourceReference(Border.BackgroundProperty, "B.Border");
+        _fill.SetResourceReference(Border.BackgroundProperty, "B.Accent");
+        _percent.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        _track.Child = _fill;
+        _track.SizeChanged += (_, _) => { if (!_indeterminate) SetFill(_lastFraction); };
+
+        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/logo-64.png")), Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0) };
+        var brand = new TextBlock { Text = "HexaDraw", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        brand.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(24, 14, 24, 0) };
+        header.Children.Add(logo);
+        header.Children.Add(brand);
+
+        var texts = new StackPanel();
+        texts.Children.Add(_title);
+        texts.Children.Add(_message);
+        texts.Children.Add(_track);
+        texts.Children.Add(_percent);
+        var top = new DockPanel { Margin = new Thickness(24, 12, 24, 22) };
+        top.Children.Add(_icon);
+        top.Children.Add(texts);
+
+        _footer.Child = _buttons;
+        _footer.SetResourceReference(Border.BackgroundProperty, "B.Surface");
+        _footer.SetResourceReference(Border.BorderBrushProperty, "B.Border");
+        WindowChrome.SetIsHitTestVisibleInChrome(_buttons, true);
+
+        var layout = new DockPanel();
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(_footer, Dock.Bottom);
+        layout.Children.Add(header);
+        layout.Children.Add(_footer);
+        layout.Children.Add(top);
+        Content = layout;
+
+        KeyDown += (_, e) => { if (e.Key == Key.Escape && _buttons.Children.Count > 0) Hide(); };
+        // Fechar só esconde: a janela fica pronta para a próxima vez.
+        Closing += (_, e) => { if (!_reallyClose && !Dispatcher.HasShutdownStarted && Application.Current?.MainWindow is { IsVisible: true }) { e.Cancel = true; Hide(); } };
+        SourceInitialized += (_, _) => WindowFit.PaintFrame(this);
+        WindowFit.KeepOwnerVisible(this);
+        SetChecking();
+    }
+
+    private bool _reallyClose;
+    private double _lastFraction;
+
+    internal void CloseForGood() { _reallyClose = true; Close(); }
+
+    /// <summary>Mostra (sem bloquear) por cima da janela principal.</summary>
+    public void Present(Window? owner)
+    {
+        if (owner is { IsVisible: true } && !ReferenceEquals(Owner, owner)) { try { Owner = owner; } catch { } }
+        if (!IsVisible) { if (Owner is null) WindowStartupLocation = WindowStartupLocation.CenterScreen; Show(); }
+        Activate();
+    }
+
+    private void SetFill(double fraction)
+    {
+        _lastFraction = Math.Clamp(fraction, 0, 1);
+        _fill.BeginAnimation(WidthProperty, null);
+        _fill.HorizontalAlignment = HorizontalAlignment.Left;
+        _fill.RenderTransform = null;
+        var width = Math.Max(0, _track.ActualWidth) * _lastFraction;
+        _fill.BeginAnimation(WidthProperty, new DoubleAnimation(width, TimeSpan.FromMilliseconds(160)));
+    }
+
+    private void Progress(bool show, double? fraction)
+    {
+        _track.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _percent.Visibility = show && fraction is not null ? Visibility.Visible : Visibility.Collapsed;
+        _indeterminate = show && fraction is null;
+        if (!show) return;
+        if (fraction is { } f) { SetFill(f); return; }
+        // Sem porcentagem: um trecho verde corre pela barra.
+        _fill.BeginAnimation(WidthProperty, null);
+        _fill.Width = 90;
+        var move = new TranslateTransform();
+        _fill.RenderTransform = move;
+        move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-90, 412, TimeSpan.FromSeconds(1.2)) { RepeatBehavior = RepeatBehavior.Forever });
+    }
+
+    private void State(string glyph, string title, string message, string accent = "B.Accent")
+    {
+        _icon.Text = glyph;
+        _icon.SetResourceReference(TextBlock.ForegroundProperty, accent);
+        _title.Text = title;
+        _message.Text = message;
+        _buttons.Children.Clear();
+    }
+
+    private Button AddButton(string text, bool primary, Action click)
+    {
+        var b = new Button { Content = text, MinWidth = 108, Margin = new Thickness(8, 0, 0, 0), IsDefault = primary };
+        b.SetResourceReference(StyleProperty, primary ? "AccentButton" : "SecondaryButton");
+        b.Click += (_, _) => click();
+        _buttons.Children.Add(b);
+        return b;
+    }
+
+    private void Footer() => _footer.Visibility = _buttons.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public void SetChecking()
+    {
+        State("\uE895", L.T("Procurando atualizações", "Checking for updates"), L.T("Conferindo no GitHub se há uma versão nova do HexaDraw…", "Checking GitHub for a new version of HexaDraw…"));
+        Progress(true, null);
+        AddButton(L.T("Ocultar", "Hide"), false, Hide);
+        Footer();
+    }
+
+    public void SetDownloading(string version, int percent)
+    {
+        State("\uE896", L.T($"Baixando o HexaDraw {version}", $"Downloading HexaDraw {version}"),
+            L.T("Você pode continuar desenhando enquanto a versão nova é baixada.", "You can keep drawing while the new version downloads."));
+        Progress(true, percent / 100.0);
+        _percent.Text = L.T($"{percent}% baixado", $"{percent}% downloaded");
+        AddButton(L.T("Ocultar", "Hide"), false, Hide);
+        Footer();
+    }
+
+    public void SetReady(string version, bool canRestart, Action restart)
+    {
+        State("\uE930", L.T($"HexaDraw {version} pronto para instalar", $"HexaDraw {version} ready to install"),
+            canRestart
+                ? L.T("Reiniciar agora instala e abre o HexaDraw de novo em poucos segundos. Se preferir, a versão nova entra sozinha quando você fechar o programa.",
+                      "Restarting now installs it and reopens HexaDraw in a few seconds. Otherwise the new version is installed when you close the program.")
+                : L.T("Há desenhos por salvar. A versão nova entra sozinha quando você fechar o programa (ou salve e reinicie).",
+                      "There are unsaved drawings. The new version is installed when you close the program (or save and restart)."));
+        Progress(false, null);
+        AddButton(L.T("Ao fechar", "When I close"), false, Hide);
+        AddButton(L.T("Reiniciar agora", "Restart now"), true, restart);
+        Footer();
+    }
+
+    public void SetInstalling(string version)
+    {
+        State("\uE777", L.T($"Instalando o HexaDraw {version}", $"Installing HexaDraw {version}"),
+            L.T("O HexaDraw fecha, instala a versão nova e abre de novo sozinho em poucos segundos.", "HexaDraw closes, installs the new version and reopens by itself in a few seconds."));
+        Progress(true, null);
+        Footer();
+    }
+
+    public void SetUpToDate(string version)
+    {
+        State("\uE73E", L.T("Você já está na versão mais atual", "You already have the latest version"),
+            L.T($"O HexaDraw {version} é a versão mais recente.", $"HexaDraw {version} is the newest version."));
+        Progress(false, null);
+        AddButton("OK", true, Hide);
+        Footer();
+    }
+
+    public void SetUpdated(string version)
+    {
+        State("\uE73E", L.T($"HexaDraw atualizado para a {version}", $"HexaDraw updated to {version}"),
+            L.T("A versão nova já está instalada. As novidades estão nas notas da versão, no site.", "The new version is installed. What's new is in the release notes on the website."));
+        Progress(false, null);
+        AddButton("OK", true, Hide);
+        Footer();
+    }
+
+    public void SetFailed(string detail)
+    {
+        State("\uE7BA", L.T("Não deu para procurar atualizações", "Could not check for updates"),
+            L.T($"Confira a internet e tente de novo.\n\n{detail}", $"Check your internet connection and try again.\n\n{detail}"), "B.Danger");
+        Progress(false, null);
+        AddButton("OK", true, Hide);
+        Footer();
+    }
+
+    /// <summary>Para o autoteste: o conteúdo da janela num quadro, sem abrir.</summary>
+    internal FrameworkElement TakeContentForTest()
+    {
+        var content = (FrameworkElement)Content;
+        Content = null;
+        var frame = new Border { Width = 460, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = content, ClipToBounds = true };
+        frame.SetResourceReference(Border.BackgroundProperty, "B.Window");
+        frame.SetResourceReference(Border.BorderBrushProperty, "B.BorderStrong");
+        System.Windows.Documents.TextElement.SetForeground(frame, (Brush)Application.Current.FindResource("B.Text"));
+        System.Windows.Documents.TextElement.SetFontFamily(frame, (FontFamily)Application.Current.FindResource("F.Text"));
+        return frame;
+    }
+}

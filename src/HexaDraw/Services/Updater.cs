@@ -49,7 +49,7 @@ public static class Updater
     public static DateTime? LastCheck { get; private set; }
 
     /// <summary>Procura e, se houver versão nova, baixa em segundo plano. Não instala: isso fica para reiniciar ou fechar.</summary>
-    public static async Task<Result> CheckAndDownloadAsync(Action<int>? progress = null)
+    public static async Task<Result> CheckAndDownloadAsync(Action<int>? progress = null, Action<string>? found = null)
     {
         if (!IsInstalled) return Result.NotInstalled;
         if (ReadyVersion is not null) return Result.Ready;
@@ -60,6 +60,7 @@ public static class Updater
             var info = await Manager.CheckForUpdatesAsync();
             LastCheck = DateTime.Now;
             if (info is null) return Result.UpToDate;
+            found?.Invoke(info.TargetFullRelease.Version.ToString());
             await Manager.DownloadUpdatesAsync(info, progress);
             _ready = info;
             return Result.Ready;
@@ -73,16 +74,25 @@ public static class Updater
         finally { _busy = false; }
     }
 
-    /// <summary>Instala a versão baixada e abre o HexaDraw de novo.</summary>
-    public static void RestartNow()
+    /// <summary>
+    /// Instala a versão baixada em silêncio (sem a janela genérica do instalador) e abre o HexaDraw de novo, que mostra
+    /// a janela própria "atualizado para…". Quem chama fecha o programa logo depois.
+    /// </summary>
+    public static bool RestartNow()
     {
         var asset = _ready?.TargetFullRelease ?? SafePending();
-        if (asset is not null) Manager.ApplyUpdatesAndRestart(asset);
+        if (asset is null) return false;
+        _handedOver = true;
+        Manager.WaitExitThenApplyUpdates(asset, silent: true, restart: true, restartArgs: ["--updated", asset.Version.ToString()]);
+        return true;
     }
 
     /// <summary>Ao fechar o programa: a versão baixada entra sem perguntar e sem reabrir.</summary>
+    private static bool _handedOver;
+
     public static void ApplyOnExit()
     {
+        if (_handedOver) return;
         try
         {
             var asset = _ready?.TargetFullRelease;

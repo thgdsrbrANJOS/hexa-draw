@@ -22,7 +22,7 @@ public abstract class ToolFlyout
             AllowsTransparency = true,
             Placement = PlacementMode.Right,
             HorizontalOffset = 6,
-            PopupAnimation = PopupAnimation.Fade,
+            PopupAnimation = PopupAnimation.None,
         };
     }
 

@@ -626,7 +626,7 @@
                             </Grid>
                         </Border>
                         <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-6" VerticalOffset="-11" AllowsTransparency="True" Focusable="False"
-                               PopupAnimation="Fade" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                               PopupAnimation="None" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
                             <Border Margin="10,6,10,14" Background="{DynamicResource B.Menu}" BorderBrush="{DynamicResource B.MenuBorder}"
                                     BorderThickness="1" CornerRadius="8" Padding="4" MinWidth="200" Grid.IsSharedSizeScope="True"
                                     TextElement.Foreground="{DynamicResource B.Text}">

@@ -23,11 +23,22 @@ public partial class MainWindow
         RefreshUpdateStatus();
     }
 
-    /// <summary>Chamado ao revelar a janela. Espera a abertura assentar antes de acessar a rede.</summary>
+    /// <summary>Janela própria da atualização, montada na abertura (pré-carregada) e só escondida ao fechar.</summary>
+    private Views.UpdateWindow? _updateWindow;
+    internal Views.UpdateWindow UpdateWin => _updateWindow ??= new Views.UpdateWindow();
+
+    /// <summary>Chamado ao revelar a janela: procura versão nova toda vez que o programa abre (depois da abertura).</summary>
     internal async void StartAutoUpdate()
     {
+        // Abriu depois de uma atualização: mostra a janela "atualizado para…".
+        var args = Environment.GetCommandLineArgs();
+        if (Array.IndexOf(args, "--updated") is var u and >= 0 && u + 1 < args.Length)
+        {
+            UpdateWin.SetUpdated(args[u + 1]);
+            UpdateWin.Present(this);
+        }
         if (!Settings.Current.AutoUpdate || !Updater.IsInstalled) return;
-        await Task.Delay(TimeSpan.FromSeconds(12));
+        await Task.Delay(TimeSpan.FromSeconds(3));
         await CheckUpdates(manual: false);
     }
 
@@ -35,35 +46,51 @@ public partial class MainWindow
     {
         CheckUpdatesButton.IsEnabled = false;
         UpdateStatus.Text = L.T("Procurando versão nova…", "Checking for a new version…");
-        var result = await Updater.CheckAndDownloadAsync(p => Dispatcher.BeginInvoke(() =>
-            UpdateStatus.Text = L.T($"Baixando a versão nova… {p}%", $"Downloading the new version… {p}%")));
+        if (manual) { UpdateWin.SetChecking(); UpdateWin.Present(this); }
+        string? found = null;
+        var result = await Updater.CheckAndDownloadAsync(
+            p => Dispatcher.BeginInvoke(() =>
+            {
+                UpdateStatus.Text = L.T($"Baixando a versão nova… {p}%", $"Downloading the new version… {p}%");
+                if (found is not null) UpdateWin.SetDownloading(found, p);
+            }),
+            v => Dispatcher.Invoke(() =>
+            {
+                // Achou versão nova: a janela aparece (também na procura automática) com a barra do download.
+                found = v;
+                UpdateWin.SetDownloading(v, 0);
+                UpdateWin.Present(this);
+            }));
         CheckUpdatesButton.IsEnabled = true;
         RefreshUpdateStatus();
-        if (result == Updater.Result.Ready) OfferRestart(manual);
-        else if (manual && result == Updater.Result.Failed)
-            Dialog.Warn(this, L.T("Atualizações", "Updates"),
-                L.T($"Não deu para procurar atualizações agora. Confira a internet e tente de novo.\n\n{Updater.LastError}",
-                    $"Could not check for updates right now. Check your internet connection and try again.\n\n{Updater.LastError}"));
+        var current = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+        switch (result)
+        {
+            case Updater.Result.Ready:
+                OfferRestart(manual);
+                break;
+            case Updater.Result.UpToDate when manual:
+                UpdateWin.SetUpToDate(current);
+                UpdateWin.Present(this);
+                break;
+            case Updater.Result.Failed when manual:
+                UpdateWin.SetFailed(Updater.LastError ?? "");
+                UpdateWin.Present(this);
+                break;
+            case Updater.Result.NotInstalled when manual:
+                UpdateWin.Hide();
+                break;
+        }
     }
 
     private void OfferRestart(bool manual)
     {
-        if (_updateAsked && !manual) return;
+        if (_updateAsked && !manual && !UpdateWin.IsVisible) return;
         _updateAsked = true;
-        var v = Updater.ReadyVersion;
-        if (!CanRestartForUpdate())
-        {
-            StatusText.Text = L.T($"HexaDraw {v} baixado. Ele será instalado quando você fechar o programa.",
-                $"HexaDraw {v} downloaded. It will be installed when you close the program.");
-            return;
-        }
-        var choice = Dialog.Show(this, L.T("Versão nova pronta", "New version ready"),
-            L.T($"O HexaDraw {v} já foi baixado.\n\nReiniciar agora instala e abre de novo em poucos segundos. Se preferir, ele entra sozinho quando você fechar o programa.",
-                $"HexaDraw {v} has been downloaded.\n\nRestarting now installs it and reopens in a few seconds. Otherwise it is installed when you close the program."),
-            DialogKind.Info, [L.T("Reiniciar agora", "Restart now"), L.T("Ao fechar", "When I close")], 0, 1);
-        if (choice == 0) RestartForUpdate();
+        var v = Updater.ReadyVersion ?? "";
+        UpdateWin.SetReady(v, CanRestartForUpdate(), RestartForUpdate);
+        UpdateWin.Present(this);
     }
-
     /// <summary>Sem desenho por salvar e sem objeto do Word aberto: reiniciar não perde nada.</summary>
     private bool CanRestartForUpdate() =>
         Workspace.Windows.All(w => !w.Document.IsDirty && w.Document.Embedded is null);
@@ -79,7 +106,18 @@ public partial class MainWindow
         }
         Settings.Save();
         try { Services.Ole.ClipboardDataObject.FlushIfOwner(); } catch { }
-        Updater.RestartNow();
+        UpdateWin.SetInstalling(Updater.ReadyVersion ?? "");
+        UpdateWin.Present(this);
+        // Deixa a janela "instalando" aparecer, entrega a instalação silenciosa e fecha; a versão nova abre sozinha.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, async () =>
+        {
+            await Task.Delay(400);
+            try
+            {
+                if (Updater.RestartNow()) Application.Current.Shutdown();
+            }
+            catch (Exception ex) { App.LogError(ex); UpdateWin.SetFailed(ex.Message); }
+        });
     }
 
     private void RefreshUpdateStatus()

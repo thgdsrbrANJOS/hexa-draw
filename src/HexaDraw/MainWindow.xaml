@@ -68,7 +68,7 @@
                         <TextBlock Text="&#xE713;" FontFamily="{StaticResource F.Icons}" FontSize="15" />
                     </ToggleButton>
                     <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom"
-                           HorizontalOffset="-340" VerticalOffset="4" AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade"
+                           HorizontalOffset="-340" VerticalOffset="4" AllowsTransparency="True" StaysOpen="False" PopupAnimation="None"
                            >
                         <Border Margin="12,4,12,16" Width="380" Background="{DynamicResource B.Menu}" BorderBrush="{DynamicResource B.MenuBorder}"
                                 BorderThickness="1" CornerRadius="8" Padding="18,14,18,16" TextElement.Foreground="{DynamicResource B.Text}">
@@ -104,6 +104,8 @@
                                           Content="{l:T 'Encaixar ângulos ao desenhar (Ctrl+Shift+E)', 'Snap angles while drawing (Ctrl+Shift+E)'}" />
                                 <CheckBox x:Name="GuidesSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnViewSettingChanged"
                                           Content="{l:T 'Guias inteligentes ao mover (Ctrl+H)', 'Smart guides while moving (Ctrl+H)'}" />
+                                <CheckBox x:Name="DragLengthSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnViewSettingChanged"
+                                          Content="{l:T 'Ligações do tamanho do arraste do mouse', 'Bonds as long as the mouse drag'}" />
                                 <TextBlock Text="{l:T 'Segure Alt para desenhar ou mover livre, sem encaixe.', 'Hold Alt to draw or move freely, without snapping.'}"
                                            FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,0,4" />
                                 <DockPanel Margin="0,8,0,4">

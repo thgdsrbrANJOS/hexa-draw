@@ -24,6 +24,8 @@ public static partial class SelfTest
         Try(report, "Substituintes de posição variável e vitrine 1.8", () => Showcase18Test(folder));
         Try(report, "Salvar em CDX (padrão) e reabrir", () => CdxSaveTest(folder));
         Try(report, "1.8.1: aviso do Office e cadeira axial/equatorial", () => Release181Test(main));
+        Try(report, "Ligação háptica até um metal já colocado", () => HaptoUserTest(main));
+        Try(report, "Janela própria de atualização", () => UpdateWindowTest(main));
     }
 
     /// <summary>
@@ -47,6 +49,88 @@ public static partial class SelfTest
         var second = Drawing.Editing.BestDirection(chair, atom);
         if (Math.Abs(second.X) > 0.05) throw new Exception($"2ª ligação não é axial ({second.X:0.00}, {second.Y:0.00})");
         return (true, $"faixa {(shouldShow ? "visível (não é o padrão)" : "oculta (já é o padrão)")}; cadeira: 1ª equatorial, 2ª axial");
+    }
+
+    /// <summary>
+    /// Ligação háptica como o usuário faz: benzeno desenhado, Fe colocado com a tabela periódica (T), arraste do meio do
+    /// anel até o rótulo do Fe. Tem que ligar ao Fe que já existe, sem criar outro.
+    /// </summary>
+    private static (bool Ok, string Note) HaptoUserTest(MainWindow main)
+    {
+        var notes = new List<string>();
+        var allOk = true;
+        foreach (var offset in new[] { new Vector(0, 0), new Vector(0.35, 0.1), new Vector(0.7, -0.2), new Vector(-0.3, 0.3), new Vector(1.2, 0.3) })
+        {
+            var w = main.NewDocument();
+            var c = w.Canvas;
+            var mol = c.Molecule;
+            var ring = Enumerable.Range(0, 6).Select(i => mol.AddAtom(10 + Math.Cos(i * Math.PI / 3), 8 + Math.Sin(i * Math.PI / 3))).ToList();
+            for (var i = 0; i < 6; i++) mol.AddBond(ring[i], ring[(i + 1) % 6], i % 2 == 0 ? 2 : 1);
+            main.SelectToolForTest(Tool.Text);
+            c.PendingElement = "Fe";
+            c.PressAt(new Point(10, 10.4));
+            c.Release();
+            main.SelectToolForTest(Tool.Hapto);
+            var target = new Point(10, 10.4) + offset;
+            c.PressAt(new Point(10, 8));
+            for (var k = 1; k <= 6; k++) c.MoveTo(new Point(10, 8) + (target - new Point(10, 8)) * k / 6);
+            if (offset.X > 1) SnapCanvas(c, c.ScreenPointForTest(new Point(10, 9.2)), Path.Combine(_folder18!, "hapto-arrastando.png"));
+            c.Release();
+            var fe = c.Molecule.Atoms.Count(a => a.Element == "Fe");
+            var linked = c.Molecule.Haptos.Count;
+            var ok = fe == 1 && linked == 1;
+            allOk &= ok;
+            notes.Add($"solto a ({offset.X:0.0},{offset.Y:0.0}): Fe={fe}, hapto={linked}");
+        }
+        return (allOk, string.Join("; ", notes));
+    }
+
+    /// <summary>Recorte de 500 × 400 do canvas em volta de <paramref name="center"/> (pontos de tela do canvas).</summary>
+    private static void SnapCanvas(Drawing.MoleculeCanvas c, Point center, string path)
+    {
+        c.UpdateLayout();
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Max(1, c.ActualWidth), (int)Math.Max(1, c.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(c);
+        var x = (int)Math.Clamp(center.X - 250, 0, Math.Max(0, bmp.PixelWidth - 500));
+        var y = (int)Math.Clamp(center.Y - 200, 0, Math.Max(0, bmp.PixelHeight - 400));
+        var crop = new System.Windows.Media.Imaging.CroppedBitmap(bmp, new Int32Rect(x, y, Math.Min(500, bmp.PixelWidth - x), Math.Min(400, bmp.PixelHeight - y)));
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(crop));
+        using var fs = File.Create(path);
+        enc.Save(fs);
+    }
+
+    /// <summary>Prints da janela própria de atualização nos dois temas (baixando, pronta e já na versão mais atual).</summary>
+    private static (bool Ok, string Note) UpdateWindowTest(MainWindow main)
+    {
+        var files = new List<string>();
+        foreach (var dark in new[] { false, true })
+        {
+            Infrastructure.ThemeManager.Apply(dark ? "dark" : "light");
+            var states = new (string Name, Action<Views.UpdateWindow> Set)[]
+            {
+                ("baixando", w => w.SetDownloading("1.8.2", 64)),
+                ("pronta", w => w.SetReady("1.8.2", true, () => { })),
+                ("atual", w => w.SetUpToDate("1.8.2")),
+            };
+            foreach (var (name, set) in states)
+            {
+                var w = new Views.UpdateWindow();
+                set(w);
+                var frame = w.TakeContentForTest();
+                w.CloseForGood();
+                frame.Measure(new Size(460, double.PositiveInfinity));
+                frame.Arrange(new Rect(frame.DesiredSize));
+                frame.UpdateLayout();
+                var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(frame.ActualWidth) * 2, (int)Math.Ceiling(frame.ActualHeight) * 2, 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+                rtb.Render(frame);
+                var file = $"atualizacao-{name}-{(dark ? "escuro" : "claro")}.png";
+                File.WriteAllBytes(Path.Combine(_folder18!, file), Services.ClipboardService.EncodePng(rtb));
+                files.Add(file);
+            }
+        }
+        Infrastructure.ThemeManager.Apply(Infrastructure.Settings.Current.Theme);
+        return (files.Count == 6, $"{files.Count} prints da janela de atualização (claro e escuro)");
     }
 
     private static readonly (string Smiles, string Name)[] NameCases =

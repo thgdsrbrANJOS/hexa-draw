@@ -133,7 +133,7 @@ public sealed class PeriodicTablePopup
         card.SetResourceReference(Border.BackgroundProperty, "B.Menu");
         card.SetResourceReference(Border.BorderBrushProperty, "B.MenuBorder");
         card.SetResourceReference(TextElement.ForegroundProperty, "B.Text");
-        _popup = new Popup { Child = card, AllowsTransparency = true, StaysOpen = false, Placement = PlacementMode.MousePoint, PopupAnimation = PopupAnimation.Fade };
+        _popup = new Popup { Child = card, AllowsTransparency = true, StaysOpen = false, Placement = PlacementMode.MousePoint, PopupAnimation = PopupAnimation.None };
         _popup.Closed += (_, _) => _pick = null;
     }
 
@@ -194,7 +194,7 @@ public sealed class PeriodicTablePopup
         _popup.Child.UpdateLayout();
         _popup.IsOpen = false;
         _popup.HorizontalOffset = _popup.VerticalOffset = 0;
-        _popup.PopupAnimation = PopupAnimation.Fade;
+        _popup.PopupAnimation = PopupAnimation.None;
     }
 
     internal int ElementCountForTest { get { Build(); return _buttons.Count; } }

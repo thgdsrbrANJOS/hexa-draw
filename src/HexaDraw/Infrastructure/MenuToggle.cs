@@ -2,14 +2,17 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 namespace HexaDraw.Infrastructure;
 
 /// <summary>
-/// Regra de todos os botões de menu suspenso: o primeiro clique abre, o segundo fecha. Sem isto, o clique no botão com
-/// o menu aberto fecha o menu (clique fora) e logo em seguida o reabre (clique no botão), e o menu pisca.
-/// Uso: <c>MenuToggle.Watch(botao, menuOuPopup)</c> ao criar o menu, e no clique do botão
-/// <c>if (MenuToggle.JustClosed(botao)) return;</c>. Botões de alternância ligados ao popup já são tratados no Watch.
+/// Regra de todos os botões de menu suspenso: o primeiro clique abre, o segundo fecha, sem esperar animação nenhuma.
+/// Enquanto o menu está aberto o botão não recebe o clique (IsHitTestVisible desligado): o clique nele é um clique
+/// fora do menu, que só o fecha, e nunca o reabre. Nada depende de tempo, então clicar rápido sempre funciona.
+/// O menu aparece com um esmaecer curto feito na opacidade do conteúdo, que não bloqueia o mouse; ao fechar, some na hora.
+/// Uso: <c>MenuToggle.Watch(botao, menuOuPopup)</c> ao criar o menu; <c>MenuToggle.Bind</c> para botões de alternância.
 /// </summary>
 public static class MenuToggle
 {
@@ -21,59 +24,58 @@ public static class MenuToggle
     }
 
     private static readonly ConditionalWeakTable<UIElement, State> States = new();
+    private static readonly ConditionalWeakTable<object, object> Hooked = new();
 
     private static State Of(UIElement button)
     {
         var s = States.GetOrCreateValue(button);
         if (s.Hooked) return s;
         s.Hooked = true;
-        // Tunelamento: vem antes do clique, e o horário serve para saber se o menu fechou por causa deste mesmo clique.
         button.PreviewMouseLeftButtonDown += (_, _) => s.PressedAt = Environment.TickCount64;
-        if (button is ToggleButton toggle)
-            toggle.Checked += (_, _) => { if (JustClosed(toggle)) toggle.IsChecked = false; };
         return s;
+    }
+
+    /// <summary>Esmaecer de entrada que não segura o mouse (o do Popup do WPF engole cliques no meio da animação).</summary>
+    public static void FadeIn(Popup popup)
+    {
+        popup.PopupAnimation = PopupAnimation.None;
+        if (popup.Child is not UIElement child) return;
+        child.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(110)) { EasingFunction = new QuadraticEase() });
+    }
+
+    private static void Lock(UIElement button, bool open)
+    {
+        if (open) { button.IsHitTestVisible = false; return; }
+        // Devolve o clique depois que o aperto que fechou o menu terminou de ser tratado.
+        button.Dispatcher.BeginInvoke(DispatcherPriority.Input, () => button.IsHitTestVisible = true);
     }
 
     public static void Watch(UIElement button, Popup popup)
     {
         Of(button);
-        popup.Closed += (_, _) => Closed(button);
+        if (Hooked.TryGetValue(popup, out var b) && ReferenceEquals(b, button)) return;
+        Hooked.AddOrUpdate(popup, button);
+        popup.PopupAnimation = PopupAnimation.None;
+        popup.Opened += (_, _) => { Lock(button, true); FadeIn(popup); };
+        popup.Closed += (_, _) => { Lock(button, false); Closed(button); };
     }
 
     public static void Watch(UIElement button, ContextMenu menu)
     {
         Of(button);
-        menu.Closed += (_, _) => Closed(button);
+        if (Hooked.TryGetValue(menu, out var b) && ReferenceEquals(b, button)) return;
+        Hooked.AddOrUpdate(menu, button);
+        menu.Opened += (_, _) => Lock(button, true);
+        menu.Closed += (_, _) => { Lock(button, false); Closed(button); };
     }
 
-    /// <summary>
-    /// Liga um botão de alternância a um popup sem depender do clique do próprio botão: o aperto abre se estiver fechado
-    /// e fecha se estiver aberto. Se o popup acabou de fechar por causa deste mesmo aperto (clique fora dele, que é o
-    /// botão), fica fechado. O botão só mostra o estado do popup.
-    /// </summary>
+    /// <summary>Botão de alternância ligado a um popup: o clique alterna; com o popup aberto, o clique no botão só fecha.</summary>
     public static void Bind(ToggleButton button, Popup popup)
     {
-        long closedAt = long.MinValue;
-        popup.Opened += (_, _) => button.IsChecked = true;
-        popup.Closed += (_, _) => { closedAt = Environment.TickCount64; button.IsChecked = false; };
-        // Abre ao soltar o botão do mouse: abrir no aperto faz o próprio soltar (fora do popup, na barra de título)
-        // fechá-lo na hora, e o menu pisca e some.
-        var openOnUp = false;
-        button.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            e.Handled = true;
-            openOnUp = !popup.IsOpen && Environment.TickCount64 - closedAt > 350;
-            if (popup.IsOpen) popup.IsOpen = false;
-        };
-        button.PreviewMouseLeftButtonUp += (_, e) =>
-        {
-            e.Handled = true;
-            if (!openOnUp) return;
-            openOnUp = false;
-            popup.IsOpen = true;
-        };
-        // Teclado (Enter/Espaço) também alterna.
-        button.Click += (_, _) => { popup.IsOpen = !popup.IsOpen; button.IsChecked = popup.IsOpen; };
+        popup.PopupAnimation = PopupAnimation.None;
+        popup.Opened += (_, _) => { button.IsChecked = true; Lock(button, true); FadeIn(popup); };
+        popup.Closed += (_, _) => { button.IsChecked = false; Lock(button, false); };
+        button.Click += (_, _) => popup.IsOpen = button.IsChecked == true;
     }
 
     private static void Closed(UIElement button)
@@ -92,8 +94,9 @@ public static class MenuToggle
     }
 
     /// <summary>
-    /// Verdadeiro quando o menu deste botão acabou de fechar por causa do clique atual (fechou depois de o botão ser
-    /// apertado, ou até 250 ms antes). Fechar por escolher um item do menu não conta. Consome o aviso.
+    /// Verdadeiro só quando o menu fechou por causa deste mesmo aperto do botão (até 250 ms antes ou 400 ms depois dele).
+    /// Com o botão sem clique enquanto o menu está aberto, isso quase nunca acontece; fica como segunda proteção.
+    /// Consome o aviso.
     /// </summary>
     public static bool JustClosed(UIElement button)
     {
@@ -101,8 +104,6 @@ public static class MenuToggle
         var now = Environment.TickCount64;
         var hit = s.ClosedAt != long.MinValue && s.PressedAt != long.MinValue
                   && s.ClosedAt >= s.PressedAt - 250 && s.ClosedAt <= s.PressedAt + 400 && now - s.ClosedAt < 3000;
-        // O menu de contexto engole o aperto que o fecha: aí vale ter fechado agora há pouco com o mouse sobre o botão.
-        hit |= s.ClosedAt != long.MinValue && now - s.ClosedAt < 600 && button.IsMouseOver;
         if (hit) s.ClosedAt = long.MinValue;
         return hit;
     }

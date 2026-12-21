@@ -52,7 +52,8 @@ public partial class MainWindow : Window
         _format = new FormatPanel(() => Workspace.Active?.Canvas, text => StatusText.Text = text);
         RightPanel.Children.Insert(0, _format);
         LoadViewSettings();
-        NewDocument();
+        // Ao abrir, aparece o Início: o usuário é quem pede um desenho novo (o autoteste ainda começa com um).
+        if (Environment.GetCommandLineArgs().Contains("--selftest")) NewDocument();
         SetupStartScreen();
 
         var english = L.IsEnglish;
@@ -60,7 +61,7 @@ public partial class MainWindow : Window
         (ThemeManager.IsDark ? DarkButton : LightButton).IsChecked = true;
 
         StateChanged += (_, _) => { UpdateMaximizeButton(); UpdateMaximizedMargin(); };
-        Closed += (_, _) => { if (_restartOnClose && Environment.ProcessPath is { } exe) try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false }); } catch { } };
+        Closed += (_, _) => { _updateWindow?.CloseForGood(); if (_restartOnClose && Environment.ProcessPath is { } exe) try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false }); } catch { } };
         SizeChanged += (_, _) => UpdateMaximizedMargin();
         PreviewKeyDown += OnPreviewKeyDown;
         Closing += OnClosing;
@@ -234,6 +235,7 @@ public partial class MainWindow : Window
     {
         try { _licenses.Warm(); } catch { }
         try { _properties.Warm(); } catch { }
+        try { UpdateWin.Measure(new Size(460, double.PositiveInfinity)); } catch { }   // janela da atualização pronta
         if (SetupWindow.Needed) try { Setup.Warm(); } catch { }
         try { _templates.BuildAll(); _templates.Warm(); _shapePicker.Warm(); _arrowPicker.Warm(); _chargePicker.Warm(); } catch { }
         try { _glassware.BuildAll(); _glassware.Warm(); } catch { }
@@ -249,7 +251,7 @@ public partial class MainWindow : Window
             SettingsPopup.IsOpen = false;
             SettingsButton.IsChecked = false;
             (SettingsPopup.HorizontalOffset, SettingsPopup.VerticalOffset, SettingsPopup.Placement) = offset;
-            SettingsPopup.PopupAnimation = PopupAnimation.Fade;
+            SettingsPopup.PopupAnimation = PopupAnimation.None;
         }
         catch { }
         try { Dialog.Warm(); } catch { }
@@ -390,6 +392,7 @@ public partial class MainWindow : Window
         AtomColorsSwitch.IsChecked = s.AtomColors;
         AngleSnapSwitch.IsChecked = Editing.AngleSnap = s.AngleSnap;
         GuidesSwitch.IsChecked = MoleculeCanvas.SmartGuides = s.SmartGuides;
+        DragLengthSwitch.IsChecked = MoleculeCanvas.BondLengthFromDrag = s.BondLengthFromDrag;
         (s.ExportLook switch { "screen" => LookScreen, "light" => LookLight, _ => LookAsk }).IsChecked = true;
         (s.SaveFormat == "hxd" ? SaveHxd : SaveCdx).IsChecked = true;
     }
@@ -404,6 +407,7 @@ public partial class MainWindow : Window
         s.AtomColors = AtomColorsSwitch.IsChecked == true;
         s.AngleSnap = Editing.AngleSnap = AngleSnapSwitch.IsChecked == true;
         s.SmartGuides = MoleculeCanvas.SmartGuides = GuidesSwitch.IsChecked == true;
+        s.BondLengthFromDrag = MoleculeCanvas.BondLengthFromDrag = DragLengthSwitch.IsChecked == true;
         s.ExportLook = LookScreen.IsChecked == true ? "screen" : LookLight.IsChecked == true ? "light" : "ask";
         s.SaveFormat = SaveHxd.IsChecked == true ? "hxd" : "cdx";
         Settings.Save();

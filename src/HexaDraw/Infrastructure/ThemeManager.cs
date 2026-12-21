@@ -3,7 +3,7 @@ using System.Windows;
 
 namespace HexaDraw.Infrastructure;
 
-/// <summary>Tema claro ou escuro, trocado na hora. "system" segue o Windows.</summary>
+/// <summary>Tema claro ou escuro, trocado na hora. Claro é o padrão; o escuro vale só quando o usuário escolhe.</summary>
 public static class ThemeManager
 {
     public static bool IsDark { get; private set; }
@@ -22,7 +22,8 @@ public static class ThemeManager
 
     public static void Apply(string mode)
     {
-        var dark = mode switch { "dark" => true, "light" => false, _ => SystemPrefersDark() };
+        // Claro é o padrão: só fica escuro quando o usuário escolhe o escuro (o "system" das versões antigas vira claro).
+        var dark = mode == "dark";
         var dictionaries = Application.Current.Resources.MergedDictionaries;
         var old = dictionaries.FirstOrDefault(d => d.Source?.OriginalString.Contains("/Theme/Light.xaml") == true
                                                 || d.Source?.OriginalString.Contains("/Theme/Dark.xaml") == true);
