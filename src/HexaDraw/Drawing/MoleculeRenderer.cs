@@ -358,14 +358,16 @@ public static class MoleculeRenderer
     /// </summary>
     private static double LabelCut(Atom atom, DrawingStyle style, Vector u, double labelRadius)
     {
-        if (atom.Element.Length < 2 || !Elements.IsElement(atom.Element)) return labelRadius;   // abreviação: a ligação chega na letra da ponta
+        if (!Elements.IsElement(atom.Element)) return labelRadius;   // abreviação: a ligação chega na letra da ponta
         var fs = atom.FontSize is { } pt ? pt * 96 / 72 : style.FontSize;
         var text = new FormattedText(atom.Element, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             new Typeface(new FontFamily(atom.Font ?? style.FontFamily), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), fs, Brushes.Black, 1.0);
         var hw = text.Width / 2 + style.MarginWidth;
         var hh = fs * 0.42 + style.MarginWidth;
         var t = Math.Min(Math.Abs(u.X) < 1e-9 ? double.MaxValue : hw / Math.Abs(u.X), Math.Abs(u.Y) < 1e-9 ? double.MaxValue : hh / Math.Abs(u.Y));
-        return Math.Max(labelRadius, t);
+        // Corte pela caixa da letra (não por um círculo largo): em F, O, N a ligação chega mais perto e aparece mesmo
+        // curta, como no estilo ACS; o mínimo evita encostar na letra.
+        return Math.Max(atom.Element.Length < 2 ? fs * 0.34 + style.MarginWidth : labelRadius, t);
     }
 
     /// <summary>Prévia da borracha: o item que sairá com o clique, em vermelho translúcido por cima do desenho.</summary>

@@ -412,7 +412,7 @@ public sealed record ArrowPreset(string Pt, string En, ArrowKind Kind, ArrowHead
 
 /// <summary>
 /// Painel da ferramenta Seta: setas retas com pontas diferentes, meia seta, equilíbrio, ressonância, retrossíntese,
-/// "não ocorre" e curvas de 90° a 270°. Com setas selecionadas, a escolha também vale para elas. Depois de desenhada,
+/// "não ocorre" e curvas de 90° a 270°. Depois de desenhada,
 /// qualquer seta simples pode ser entortada pela alça do meio.
 /// </summary>
 public sealed class ArrowPicker : ToolFlyout
@@ -469,8 +469,8 @@ public sealed class ArrowPicker : ToolFlyout
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Margin = new Thickness(2, 8, 0, 0) };
         note.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
         {
-            Source = new LocText("Com uma seta selecionada, arraste o losango do meio para entortar e as pontas para girar; o ângulo aparece na tela. Alt solta o encaixe de 15°. Com setas selecionadas, escolher aqui também muda elas.",
-                                 "With an arrow selected, drag the middle diamond to bend it and the ends to turn it; the angle shows on screen. Alt releases the 15° snap. With arrows selected, choosing here also changes them."),
+            Source = new LocText("Com uma seta selecionada, arraste o losango do meio para entortar e as pontas para aumentar ou diminuir (com Ctrl, gira). Alt solta o encaixe de 15°.",
+                                 "With an arrow selected, drag the middle diamond to bend it and the ends to lengthen or shorten it (Ctrl turns it). Alt releases the 15° snap."),
         });
         note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         root.Children.Add(note);
@@ -487,8 +487,6 @@ public sealed class ChargePicker : ToolFlyout
 {
     public static readonly (ChargeMark Mark, string Face, string Pt, string En)[] Marks =
     [
-        (ChargeMark.Plus, "+", "Carga positiva (soma a cada clique)", "Positive charge (adds up with each click)"),
-        (ChargeMark.Minus, "−", "Carga negativa (soma a cada clique)", "Negative charge (adds up with each click)"),
         (ChargeMark.CircledPlus, "⊕", "Carga positiva em círculo", "Circled positive charge"),
         (ChargeMark.CircledMinus, "⊖", "Carga negativa em círculo", "Circled negative charge"),
         (ChargeMark.RadicalCation, "•+", "Cátion radical", "Radical cation"),
@@ -502,7 +500,7 @@ public sealed class ChargePicker : ToolFlyout
 
     public event Action<ChargeMark>? Chosen;
 
-    public ChargeMark Current { get; private set; } = ChargeMark.Plus;
+    public ChargeMark Current { get; private set; } = ChargeMark.CircledPlus;
 
     public ChargePicker()
     {
@@ -524,8 +522,8 @@ public sealed class ChargePicker : ToolFlyout
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Margin = new Thickness(2, 8, 0, 0) };
         note.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
         {
-            Source = new LocText("Clique no átomo. Com átomos selecionados, escolher aqui também aplica neles.",
-                                 "Click the atom. With atoms selected, choosing here also applies to them."),
+            Source = new LocText("Escolha a marca e depois clique no átomo. As cargas + e − ficam nos dois botões ao lado.",
+                                 "Choose the mark, then click the atom. The + and − charges are on the two buttons next to this one."),
         });
         note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         root.Children.Add(note);

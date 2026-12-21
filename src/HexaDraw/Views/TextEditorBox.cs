@@ -20,11 +20,13 @@ public sealed class TextEditorBox : Border
 {
     private readonly RichTextBox _box;
     private readonly Popup _barPopup = new() { AllowsTransparency = true, Placement = PlacementMode.Top, VerticalOffset = -6, StaysOpen = true };
-    private readonly ComboBox _font = new() { Width = 132, IsEditable = false, Margin = new Thickness(0, 0, 4, 0) };
-    private readonly ComboBox _size = new() { Width = 58, IsEditable = true, Margin = new Thickness(0, 0, 6, 0) };
+    private readonly Button _font = new();
+    private readonly TextBlock _size = new();
     private readonly double _zoom;
     private bool _closed;
     private bool _menuOpen;
+
+    internal FrameworkElement BarForTest => (FrameworkElement)_barPopup.Child;
 
     public string FontName { get; private set; }
     public double FontPoints { get; private set; }
@@ -184,25 +186,42 @@ public sealed class TextEditorBox : Border
 
     private FrameworkElement BuildBar()
     {
+        // Mesmo visual dos menus e botões do programa: cartão com cantos arredondados nas cores do tema, botões de
+        // ferramenta com ícones Fluent e seletores de fonte e tamanho como os do painel de formatação.
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var f in Fonts) _font.Items.Add(new ComboBoxItem { Content = f, FontFamily = new FontFamily(f) });
-        _font.SelectedIndex = Math.Max(0, Array.IndexOf(Fonts, FontName));
-        if (_font.SelectedIndex == 0 && FontName != Fonts[0]) { _font.Items.Insert(0, new ComboBoxItem { Content = FontName }); _font.SelectedIndex = 0; }
-        _font.SelectionChanged += (_, _) => { if (_font.SelectedItem is ComboBoxItem { Content: string f }) { FontName = f; ApplyWholeStyle(); _box.Focus(); } };
-        foreach (var s in new[] { 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36 }) _size.Items.Add(s.ToString());
-        _size.Text = FontPoints.ToString("0.#");
-        _size.SelectionChanged += (_, _) => { if (_size.SelectedItem is string t && double.TryParse(t, out var v)) { FontPoints = v; ApplyWholeStyle(); _box.Focus(); } };
-        _size.LostKeyboardFocus += (_, _) => { if (double.TryParse(_size.Text, out var v) && v is >= 4 and <= 200) { FontPoints = v; ApplyWholeStyle(); } };
+        _font.SetResourceReference(StyleProperty, "SecondaryButton");
+        _font.Content = FontLabel(FontName);
+        _font.MinWidth = 128;
+        _font.Height = 28;
+        _font.Focusable = false;
+        _font.ToolTip = L.T("Fonte", "Font");
+        _font.Click += (_, _) => OpenMenu(_font, Fonts.Select(f => ((object)new TextBlock { Text = f, FontFamily = new FontFamily(f), FontSize = 14 }, (Action)(() =>
+        {
+            FontName = f;
+            _font.Content = FontLabel(f);
+            ApplyWholeStyle();
+        }))));
         row.Children.Add(_font);
+        row.Children.Add(new Border { Width = 6 });
+        row.Children.Add(Glyph("\uE738", "Diminuir a fonte", "Smaller font", () => StepSize(-1)));
+        _size.MinWidth = 44;
+        _size.TextAlignment = TextAlignment.Center;
+        _size.VerticalAlignment = VerticalAlignment.Center;
+        _size.Text = SizeText();
+        _size.Cursor = Cursors.Hand;
+        _size.ToolTip = L.T("Tamanho da fonte (clique para escolher)", "Font size (click to choose)");
+        _size.MouseLeftButtonUp += (_, _) => OpenMenu(_size, new[] { 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36 }
+            .Select(s => ((object)$"{s} pt", (Action)(() => { FontPoints = s; _size.Text = SizeText(); ApplyWholeStyle(); }))));
         row.Children.Add(_size);
+        row.Children.Add(Glyph("\uE710", "Aumentar a fonte", "Larger font", () => StepSize(1)));
         row.Children.Add(Sep());
-        row.Children.Add(Btn("M2,3 L14,3 M2,6 L10,6 M2,9 L14,9 M2,12 L10,12", "Alinhar à esquerda", "Align left", () => { Align = 0; ApplyWholeStyle(); }));
-        row.Children.Add(Btn("M2,3 L14,3 M4,6 L12,6 M2,9 L14,9 M4,12 L12,12", "Centralizar", "Center", () => { Align = 1; ApplyWholeStyle(); }));
-        row.Children.Add(Btn("M2,3 L14,3 M6,6 L14,6 M2,9 L14,9 M6,12 L14,12", "Alinhar à direita", "Align right", () => { Align = 2; ApplyWholeStyle(); }));
+        row.Children.Add(Glyph("\uE8E4", "Alinhar à esquerda", "Align left", () => { Align = 0; ApplyWholeStyle(); }));
+        row.Children.Add(Glyph("\uE8E3", "Centralizar", "Center", () => { Align = 1; ApplyWholeStyle(); }));
+        row.Children.Add(Glyph("\uE8E2", "Alinhar à direita", "Align right", () => { Align = 2; ApplyWholeStyle(); }));
         row.Children.Add(Sep());
-        row.Children.Add(TextBtn("B", FontWeights.Bold, FontStyles.Normal, false, "Negrito (Ctrl+B)", "Bold (Ctrl+B)", () => EditingCommands.ToggleBold.Execute(null, _box)));
-        row.Children.Add(TextBtn("I", FontWeights.Normal, FontStyles.Italic, false, "Itálico (Ctrl+I)", "Italic (Ctrl+I)", () => EditingCommands.ToggleItalic.Execute(null, _box)));
-        row.Children.Add(TextBtn("U", FontWeights.Normal, FontStyles.Normal, true, "Sublinhado (Ctrl+U)", "Underline (Ctrl+U)", () => EditingCommands.ToggleUnderline.Execute(null, _box)));
+        row.Children.Add(Glyph("\uE8DD", "Negrito (Ctrl+B)", "Bold (Ctrl+B)", () => EditingCommands.ToggleBold.Execute(null, _box)));
+        row.Children.Add(Glyph("\uE8DB", "Itálico (Ctrl+I)", "Italic (Ctrl+I)", () => EditingCommands.ToggleItalic.Execute(null, _box)));
+        row.Children.Add(Glyph("\uE8DC", "Sublinhado (Ctrl+U)", "Underline (Ctrl+U)", () => EditingCommands.ToggleUnderline.Execute(null, _box)));
         row.Children.Add(Sep());
         row.Children.Add(Rich([("CH", 0), ("2", -1)], "Fórmula química: números viram subscrito e cargas viram sobrescrito (CH2Cl2 → CH₂Cl₂)",
                                "Chemical formula: numbers become subscripts and charges superscripts (CH2Cl2 → CH₂Cl₂)", ChemFormatSelection));
@@ -213,48 +232,86 @@ public sealed class TextEditorBox : Border
         _box.InputBindings.Add(new KeyBinding(new RelayCommand(() => ToggleShift(BaselineAlignment.Subscript)), Key.OemPlus, ModifierKeys.Control));
         _box.InputBindings.Add(new KeyBinding(new RelayCommand(() => ToggleShift(BaselineAlignment.Superscript)), Key.OemPlus, ModifierKeys.Control | ModifierKeys.Shift));
 
-        var card = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 4, 6, 4), BorderThickness = new Thickness(1), Child = row, Margin = new Thickness(6) };
-        card.SetResourceReference(BackgroundProperty, "B.Window");
-        card.SetResourceReference(BorderBrushProperty, "B.Border");
-        card.Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 2, Opacity = 0.2, Direction = 270 };
-        TextElement.SetFontSize(card, 12);
+        var card = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6), BorderThickness = new Thickness(1), Child = row, Margin = new Thickness(8, 4, 8, 12) };
+        card.SetResourceReference(BackgroundProperty, "B.Menu");
+        card.SetResourceReference(BorderBrushProperty, "B.MenuBorder");
+        card.Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = 0.22, Direction = 270 };
+        TextElement.SetFontSize(card, 12.5);
+        card.SetResourceReference(TextElement.FontFamilyProperty, "F.Text");
         card.SetResourceReference(TextElement.ForegroundProperty, "B.Text");
         return card;
     }
 
-    private static Border Sep() => new() { Width = 1, Margin = new Thickness(5, 3, 5, 3), Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(60, 128, 128, 128)) };
+    private static FrameworkElement FontLabel(string font)
+    {
+        var panel = new DockPanel { LastChildFill = true };
+        var chevron = new TextBlock { Text = "\uE70D", FontSize = 10, Margin = new Thickness(8, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        chevron.SetResourceReference(TextBlock.FontFamilyProperty, "F.Icons");
+        DockPanel.SetDock(chevron, Dock.Right);
+        panel.Children.Add(chevron);
+        panel.Children.Add(new TextBlock { Text = font, FontFamily = new FontFamily(font), VerticalAlignment = VerticalAlignment.Center });
+        return panel;
+    }
+
+    private string SizeText() => $"{FontPoints:0.#} pt";
+
+    private void StepSize(int delta)
+    {
+        FontPoints = Math.Clamp(Math.Round(FontPoints) + delta, 4, 200);
+        _size.Text = SizeText();
+        ApplyWholeStyle();
+    }
+
+    /// <summary>Menu do tema (o mesmo dos outros menus) abaixo do controle; a caixa de texto não fecha enquanto ele está aberto.</summary>
+    private void OpenMenu(FrameworkElement target, IEnumerable<(object Header, Action Run)> items)
+    {
+        var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
+        foreach (var (header, run) in items)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+        _menuOpen = true;
+        menu.Closed += (_, _) => { _menuOpen = false; _box.Focus(); };
+        menu.IsOpen = true;
+    }
+
+    private static Border Sep()
+    {
+        var b = new Border { Width = 1, Margin = new Thickness(6, 4, 6, 4) };
+        b.SetResourceReference(BackgroundProperty, "B.Border");
+        return b;
+    }
 
     private Button Base(object content, string pt, string en, Action run)
     {
-        var b = new Button { Content = content, Width = 28, Height = 26, Margin = new Thickness(1, 0, 1, 0), Focusable = false };
+        var b = new Button { Content = content, Width = 30, Height = 28, Margin = new Thickness(1, 0, 1, 0), Focusable = false };
         b.SetResourceReference(StyleProperty, "ToolAction");
         b.ToolTip = L.T(pt, en);
         b.Click += (_, _) => { run(); _box.Focus(); };
         return b;
     }
 
-    private Button Btn(string path, string pt, string en, Action run)
+    private Button Glyph(string glyph, string pt, string en, Action run)
     {
-        var shape = new Shapes.Path { Data = Geometry.Parse(path), Width = 16, Height = 16, StrokeThickness = 1.4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
-        shape.SetResourceReference(Shapes.Shape.StrokeProperty, "B.Text");
-        return Base(shape, pt, en, run);
+        var icon = new TextBlock { Text = glyph, FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        icon.SetResourceReference(TextBlock.FontFamilyProperty, "F.Icons");
+        return Base(icon, pt, en, run);
     }
-
-    private Button TextBtn(string text, FontWeight w, FontStyle s, bool underline, string pt, string en, Action run) =>
-        Base(new TextBlock { Text = text, FontWeight = w, FontStyle = s, FontSize = 15, FontFamily = new FontFamily("Georgia"), TextDecorations = underline ? TextDecorations.Underline : null }, pt, en, run);
 
     private Button Rich((string Text, int Shift)[] parts, string pt, string en, Action run)
     {
-        var tb = new TextBlock { FontFamily = new FontFamily("Georgia"), FontSize = 13 };
+        var tb = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        tb.SetResourceReference(TextBlock.FontFamilyProperty, "F.Text");
         foreach (var (t, shift) in parts) tb.Inlines.Add(new Run(t) { BaselineAlignment = shift < 0 ? BaselineAlignment.Subscript : shift > 0 ? BaselineAlignment.Superscript : BaselineAlignment.Baseline, FontSize = shift == 0 ? 13 : 9.5 });
         var b = Base(tb, pt, en, run);
-        b.Width = parts[0].Text.Length > 1 ? 36 : 28;
+        b.Width = parts[0].Text.Length > 1 ? 38 : 30;
         return b;
     }
-
     private Button ColorButton()
     {
-        var swatch = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1), BorderBrush = Brushes.Gray, Background = MoleculeRenderer.BrushOf(Color) ?? Brushes.Black };
+        var swatch = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = Brushes.Gray, Background = MoleculeRenderer.BrushOf(Color) ?? Brushes.Black };
         Button? button = null;
         button = Base(swatch, "Cor do texto", "Text color", () =>
         {

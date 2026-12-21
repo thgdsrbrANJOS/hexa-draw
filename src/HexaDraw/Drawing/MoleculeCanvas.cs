@@ -13,7 +13,7 @@ public enum Tool
     Select, Single, Double, Triple, Wedge, Hash, Wavy, Chain,
     Benzene, Cyclohexane, Cyclopentane, Cyclopropane, Cyclobutane, Cycloheptane,
     Text, ChargePlus, ChargeMinus, Arrow, Eraser,
-    Lasso, Dashed, Bold, Dative, Hapto, Shape, Template, Apparatus, Hose, Note,
+    Lasso, Dashed, Bold, Dative, Hapto, Shape, Template, Apparatus, Hose, Note, ChargeOther,
 }
 
 /// <summary>O que a ferramenta de carga coloca no átomo clicado (painel de cargas e elétrons).</summary>
@@ -645,7 +645,10 @@ public sealed partial class MoleculeCanvas : Canvas
                 {
                     // Arraste do meio de um anel (Cp, areno) até o metal: ligação háptica ηⁿ.
                     if (_downRing is null) { Hint?.Invoke(L.T("Comece o arraste no meio de um anel (Cp, benzeno…) e solte sobre o metal.", "Start the drag in the middle of a ring (Cp, benzene…) and release over the metal.")); return; }
-                    var metal = Editing.AtomNear(mol, _current, 0.4);
+                    // O rótulo do metal (Fe, Rh…) é largo: soltar em cima das letras vale, mesmo longe do centro do átomo.
+                    var metal = Editing.AtomNear(mol, _current, 0.4)
+                        ?? mol.Atoms.Where(a => a.Element != "C" && !_downRing.Contains(a) && (a.Position - _current).Length < 0.9)
+                              .OrderBy(a => (a.Position - _current).Length).FirstOrDefault();
                     if (metal is not null && _downRing.Contains(metal)) return;
                     _document.Checkpoint();
                     if (metal is null)
@@ -746,16 +749,19 @@ public sealed partial class MoleculeCanvas : Canvas
                 {
                     // Rótulo: a tabela periódica abre junto do mouse; o elemento escolhido vai para o átomo clicado ou
                     // para um átomo novo naquele ponto.
+                    // Primeiro escolhe-se o elemento na tabela (botão da barra); depois cada clique põe esse elemento no
+                    // átomo clicado ou num átomo novo. Sem elemento escolhido, a tabela abre junto do mouse.
                     var atom = _downAtom;
                     var at = _down;
-                    Views.PeriodicTablePopup.Shared.Open(this, atom?.Element, text => ApplyLabel(atom, at, text));
+                    if (PendingElement is { } chosen) { ApplyLabel(atom, at, chosen); return; }
+                    Views.PeriodicTablePopup.Shared.Open(this, atom?.Element, text => { PendingElement = text; ApplyLabel(atom, at, text); });
                     return;
                 }
 
-            case Tool.ChargePlus or Tool.ChargeMinus:
+            case Tool.ChargePlus or Tool.ChargeMinus or Tool.ChargeOther:
                 if (_downAtom is null) return;
                 _document.Checkpoint();
-                ApplyChargeMark(_downAtom, _tool == Tool.ChargeMinus ? ChargeMark.Minus : ChargeMark);
+                ApplyChargeMark(_downAtom, _tool switch { Tool.ChargeMinus => ChargeMark.Minus, Tool.ChargePlus => ChargeMark.Plus, _ => ChargeMark });
                 _document.RaiseChanged();
                 return;
 
@@ -789,7 +795,10 @@ public sealed partial class MoleculeCanvas : Canvas
     }
 
     /// <summary>Marca da ferramenta de carga (escolhida no painel ao lado do botão).</summary>
-    public ChargeMark ChargeMark { get; set; } = ChargeMark.Plus;
+    public ChargeMark ChargeMark { get; set; } = ChargeMark.CircledPlus;
+
+    /// <summary>Elemento escolhido na tabela periódica: cada clique com a ferramenta da tabela o coloca.</summary>
+    public string? PendingElement { get; set; }
 
     /// <summary>Aplica a marca: + e − somam; as outras ligam e, clicadas de novo, desligam.</summary>
     internal static void ApplyChargeMark(Atom a, ChargeMark mark)
@@ -1160,10 +1169,20 @@ public sealed partial class MoleculeCanvas : Canvas
                 break;
             case Tool.Single or Tool.Double or Tool.Triple or Tool.Wedge or Tool.Hash or Tool.Wavy or Tool.Dashed or Tool.Bold or Tool.Dative:
                 {
+                    // A ligação de verdade (dupla, cunha, ondulada…), meio transparente, como nas formas.
                     var start = _downAtom?.Position ?? _down;
-                    var end = Editing.AtomNear(Molecule, _current, 0.35, _downAtom)?.Position
-                              ?? start + Editing.BondDirection(Molecule, _downAtom, _current - start);
-                    dc.DrawLine(pen, S(start), S(end));
+                    var target = Editing.AtomNear(Molecule, _current, 0.35, _downAtom);
+                    var end = target?.Position ?? start + Editing.BondDirection(Molecule, _downAtom, _current - start);
+                    var ghost = new Molecule();
+                    var a = ghost.AddAtom(start.X, start.Y, _downAtom?.Element ?? "C");
+                    var b = ghost.AddAtom(end.X, end.Y, target?.Element ?? "C");
+                    var bond = ghost.AddBond(a, b, _tool switch { Tool.Double => 2, Tool.Triple => 3, _ => 1 });
+                    bond.Stereo = _tool switch
+                    {
+                        Tool.Wedge => BondStereo.Wedge, Tool.Hash => BondStereo.Hash, Tool.Wavy => BondStereo.Wavy, Tool.Dashed => BondStereo.Dashed,
+                        Tool.Bold => BondStereo.Bold, Tool.Dative => BondStereo.Dative, _ => BondStereo.None,
+                    };
+                    DrawGhost(dc, ghost, ppd);
                     break;
                 }
             case Tool.Chain:
@@ -1180,11 +1199,11 @@ public sealed partial class MoleculeCanvas : Canvas
                 {
                     // Prévia com o tipo escolhido e o ângulo (0° para a direita, positivo para cima).
                     var end = _down + Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - _down), 15)) * Math.Max(0.8, (_current - _down).Length);
+                    // A seta de verdade (tipo, ponta, curva), meio transparente, já no tamanho que está sendo arrastado.
                     var ghost = NewArrow(_down, end);
-                    var pts = ArrowPath.Points(ghost).Select(S).ToList();
-                    var g = new StreamGeometry();
-                    using (var ctx = g.Open()) { ctx.BeginFigure(pts[0], false, false); ctx.PolyLineTo(pts.Skip(1).ToList(), true, true); }
-                    dc.DrawGeometry(null, pen, g);
+                    var holder = new Molecule();
+                    holder.Arrows.Add(ghost);
+                    DrawGhost(dc, holder, ppd);
                     var shown = -ArrowPath.Direction(ghost);
                     if (shown <= -180) shown += 360;
                     DrawAngleLabel(dc, $"{shown.ToString("0", System.Globalization.CultureInfo.CurrentCulture)}°", S(_current), accent, ppd);
@@ -1236,6 +1255,16 @@ public sealed partial class MoleculeCanvas : Canvas
                 dc.DrawLine(pen, S(new Point(_downRing.Average(a => a.X), _downRing.Average(a => a.Y))), S(_current));
                 break;
         }
+    }
+
+    /// <summary>Desenha um objeto ainda não inserido como ele vai ficar, meio transparente (prévia ao arrastar).</summary>
+    private void DrawGhost(DrawingContext dc, Molecule ghost, double ppd)
+    {
+        dc.PushTransform(new ScaleTransform(_zoom, _zoom));
+        dc.PushOpacity(0.75);
+        MoleculeRenderer.Render(dc, ghost, _document.Style, new DrawOptions { ShowValenceErrors = false, PixelsPerDip = ppd, Palette = _palette });
+        dc.Pop();
+        dc.Pop();
     }
 
     /// <summary>Forma nova do clique até <paramref name="end"/>; com Shift, quadrado ou círculo.</summary>

@@ -56,11 +56,21 @@ public static class MenuToggle
         long closedAt = long.MinValue;
         popup.Opened += (_, _) => button.IsChecked = true;
         popup.Closed += (_, _) => { closedAt = Environment.TickCount64; button.IsChecked = false; };
+        // Abre ao soltar o botão do mouse: abrir no aperto faz o próprio soltar (fora do popup, na barra de título)
+        // fechá-lo na hora, e o menu pisca e some.
+        var openOnUp = false;
         button.PreviewMouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
+            openOnUp = !popup.IsOpen && Environment.TickCount64 - closedAt > 350;
             if (popup.IsOpen) popup.IsOpen = false;
-            else if (Environment.TickCount64 - closedAt > 350) popup.IsOpen = true;
+        };
+        button.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (!openOnUp) return;
+            openOnUp = false;
+            popup.IsOpen = true;
         };
         // Teclado (Enter/Espaço) também alterna.
         button.Click += (_, _) => { popup.IsOpen = !popup.IsOpen; button.IsChecked = popup.IsOpen; };

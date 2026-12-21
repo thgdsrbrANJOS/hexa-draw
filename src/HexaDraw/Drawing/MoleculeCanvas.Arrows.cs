@@ -8,8 +8,8 @@ namespace HexaDraw.Drawing;
 
 /// <summary>
 /// Setas: o tipo escolhido no painel da ferramenta e as alças de uma seta selecionada. A alça do meio entorta a seta
-/// (o arco mostra o ângulo em graus enquanto se arrasta); as das pontas mudam a direção e o comprimento, também com o
-/// ângulo na tela. Os dois encaixam de 15 em 15 graus; com Alt, livres.
+/// (o arco mostra o ângulo em graus enquanto se arrasta); as das pontas mudam só o comprimento, com o
+/// ângulo e a ponta preservados (com Ctrl, giram; encaixe de 15 em 15 graus, Alt livre).
 /// </summary>
 public sealed partial class MoleculeCanvas
 {
@@ -58,16 +58,33 @@ public sealed partial class MoleculeCanvas
         else
         {
             var fixedEnd = _handleWhich == 1 ? new Point(r.X1, r.Y1) : new Point(r.X2, r.Y2);
+            var moving = _handleWhich == 1 ? new Point(r.X2, r.Y2) : new Point(r.X1, r.Y1);
             var v = p - fixedEnd;
-            var length = Math.Max(0.6, v.Length);
-            var angle = Editing.AngleOf(v);
-            if (!free) angle = Math.Round(angle / 15) * 15;
-            var end = fixedEnd + Editing.FromAngle(angle) * length;
-            if (_handleWhich == 1) { r.X2 = end.X; r.Y2 = end.Y; } else { r.X1 = end.X; r.Y1 = end.Y; }
-            // Ângulo como no transferidor: 0° para a direita, positivo para cima.
-            var shown = -ArrowPath.Direction(r);
-            if (shown <= -180) shown += 360;
-            _handleLabel = $"{shown.ToString("0", CultureInfo.CurrentCulture)}°";
+            var turn = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            if (turn)
+            {
+                // Ctrl: gira a seta em volta da outra ponta (encaixe de 15°, Alt livre).
+                var length = Math.Max(0.6, v.Length);
+                var angle = Editing.AngleOf(v);
+                if (!free) angle = Math.Round(angle / 15) * 15;
+                var end = fixedEnd + Editing.FromAngle(angle) * length;
+                if (_handleWhich == 1) { r.X2 = end.X; r.Y2 = end.Y; } else { r.X1 = end.X; r.Y1 = end.Y; }
+                var shown = -ArrowPath.Direction(r);
+                if (shown <= -180) shown += 360;
+                _handleLabel = $"{shown.ToString("0", CultureInfo.CurrentCulture)}°";
+            }
+            else
+            {
+                // Arrastar a ponta só aumenta ou diminui a seta: o ângulo e a ponta (tamanho e grossura) ficam iguais.
+                var axis = moving - fixedEnd;
+                if (axis.Length < 1e-6) return;
+                axis.Normalize();
+                var length = Math.Max(0.6, v * axis);
+                var end = fixedEnd + axis * length;
+                if (_handleWhich == 1) { r.X2 = end.X; r.Y2 = end.Y; } else { r.X1 = end.X; r.Y1 = end.Y; }
+                var cm = length * _document.Style.BondLength * DrawingStyle.CmPerDip;
+                _handleLabel = string.Format(CultureInfo.CurrentCulture, "{0:0.0} cm", cm);
+            }
         }
         _document.RaiseChanged();
     }

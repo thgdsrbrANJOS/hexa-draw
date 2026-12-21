@@ -13,11 +13,42 @@ namespace HexaDraw.Infrastructure;
 /// </summary>
 public static class ToolCursors
 {
-    private static Cursor? _eraser;
+    private static Cursor? _eraser, _text;
 
     public static Cursor Eraser => _eraser ??= Build();
 
-    public static void Warm() => _ = Eraser;
+    /// <summary>Cursor da ferramenta Texto: um T, com a ponta no pé da haste (onde a caixa começa).</summary>
+    public static Cursor Text => _text ??= BuildText();
+
+    public static void Warm() { _ = Eraser; _ = Text; }
+
+    private static Cursor BuildText()
+    {
+        try
+        {
+            const int size = 32;
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                var t = new StreamGeometry();
+                using (var g = t.Open())
+                {
+                    g.BeginFigure(new Point(7, 5), true, true);
+                    g.PolyLineTo([new Point(25, 5), new Point(25, 10), new Point(23, 10), new Point(22, 8), new Point(18, 8), new Point(18, 24), new Point(20.5, 25), new Point(20.5, 27), new Point(11.5, 27), new Point(11.5, 25), new Point(14, 24), new Point(14, 8), new Point(10, 8), new Point(9, 10), new Point(7, 10)], true, true);
+                }
+                // Contorno branco por fora: aparece também na página escura.
+                dc.DrawGeometry(null, new Pen(Brushes.White, 3) { LineJoin = PenLineJoin.Round }, t);
+                dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(0x1F, 0x24, 0x22)), null, t);
+            }
+            var rtb = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(visual);
+            var bgra = new FormatConvertedBitmap(rtb, PixelFormats.Bgra32, null, 0);
+            var pixels = new byte[size * size * 4];
+            bgra.CopyPixels(pixels, size * 4, 0);
+            return new Cursor(new MemoryStream(Cur(pixels, size, 16, 26)));
+        }
+        catch { return Cursors.IBeam; }
+    }
 
     private static Cursor Build()
     {

@@ -71,9 +71,52 @@ public static class Editing
     /// Direção livre para uma nova ligação saindo do átomo: sem vizinhos, para cima e à direita (−30°); com um vizinho,
     /// a 120° dele, do lado que mantém o zigue-zague; com mais, no meio do maior espaço livre.
     /// </summary>
+    /// <summary>
+    /// Num anel de seis em cadeira (desenho de conformação, não hexágono regular), as duas direções de verdade do átomo:
+    /// axial (vertical, para cima nos átomos de cima e para baixo nos de baixo) e equatorial (paralela à ligação do anel
+    /// que pula um vizinho, para fora). Nulo fora de uma cadeira.
+    /// </summary>
+    public static (Vector Axial, Vector Equatorial)? ChairDirections(Molecule mol, Atom atom)
+    {
+        foreach (var bond in mol.BondsOf(atom))
+        {
+            if (mol.SmallestRing(bond) is not { Count: 6 } ring || !ring.Contains(atom)) continue;
+            // Cadeira: algum ângulo interno longe dos 120° do hexágono.
+            var irregular = false;
+            for (var i = 0; i < 6; i++)
+            {
+                var a = ring[i].Position;
+                var u = ring[(i + 5) % 6].Position - a;
+                var v = ring[(i + 1) % 6].Position - a;
+                if (u.Length < 1e-6 || v.Length < 1e-6) continue;
+                var angle = Math.Abs(Vector.AngleBetween(u, v));
+                if (Math.Abs(angle - 120) > 18) irregular = true;
+            }
+            if (!irregular) return null;
+            var k = ring.IndexOf(atom);
+            var prev = ring[(k + 5) % 6].Position;
+            var next = ring[(k + 1) % 6].Position;
+            var mid = new Point((prev.X + next.X) / 2, (prev.Y + next.Y) / 2);
+            var axial = new Vector(0, atom.Y < mid.Y ? -1 : 1);
+            var center = new Point(ring.Average(a => a.X), ring.Average(a => a.Y));
+            var parallel = ring[(k + 2) % 6].Position - ring[(k + 1) % 6].Position;
+            if (parallel.Length < 1e-6) return null;
+            parallel.Normalize();
+            if (parallel * (atom.Position - center) < 0) parallel = -parallel;
+            return (axial, parallel);
+        }
+        return null;
+    }
+
     public static Vector BestDirection(Molecule mol, Atom atom)
     {
         var neighbors = mol.Neighbors(atom).ToList();
+        if (neighbors.Count is 2 or 3 && ChairDirections(mol, atom) is { } chair)
+        {
+            // Cadeira: primeiro a equatorial; se ela já existe, a axial (e vice-versa).
+            bool Taken(Vector d) => neighbors.Any(n => Math.Abs(Vector.AngleBetween(n.Position - atom.Position, d)) < 25);
+            return Taken(chair.Equatorial) ? chair.Axial : chair.Equatorial;
+        }
         if (neighbors.Count == 0) return FromAngle(-30);
         var angles = neighbors.Select(n => AngleOf(n.Position - atom.Position)).ToList();
         if (neighbors.Count == 1)
@@ -153,6 +196,7 @@ public static class Editing
         var free = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Alt) != 0;
         if (free) return FromAngle(raw);
         var candidates = new List<double> { AngleOf(BestDirection(mol, atom)) };
+        if (ChairDirections(mol, atom) is { } ch) { candidates.Add(AngleOf(ch.Axial)); candidates.Add(AngleOf(ch.Equatorial)); }
         // Com um vizinho só, os dois lados do zigue-zague e o prolongamento reto também valem; com dois ou mais, só o meio
         // do maior espaço (senão a ligação sairia torta de um anel, a 120° de um vizinho e não do outro).
         foreach (var n in mol.Neighbors(atom).Take(mol.Neighbors(atom).Count() == 1 ? 1 : 0))
@@ -332,6 +376,26 @@ public static class Editing
             if (s.Kind == ShapeKind.Line)
             {
                 if (DistanceToSegment(p, new Point(s.X1, s.Y1), new Point(s.X2, s.Y2)) <= radius) return s;
+                continue;
+            }
+            if (s.Kind == ShapeKind.Ellipse && r.Width > 1e-6 && r.Height > 1e-6)
+            {
+                // Círculo e elipse: vale a linha de verdade (não o retângulo em volta) e, se preenchido, o miolo.
+                var a = r.Width / 2;
+                var b = r.Height / 2;
+                var dx = (p.X - (r.X + a)) / a;
+                var dy = (p.Y - (r.Y + b)) / b;
+                var rho = Math.Sqrt(dx * dx + dy * dy);
+                if ((s.Filled && rho <= 1) || Math.Abs(rho - 1) * Math.Min(a, b) <= radius * 1.5) return s;
+                continue;
+            }
+            if (s.Kind == ShapeKind.Triangle)
+            {
+                var t = new Point(r.X + r.Width / 2, r.Y);
+                var bl = r.BottomLeft;
+                var br = r.BottomRight;
+                if (Math.Min(DistanceToSegment(p, t, bl), Math.Min(DistanceToSegment(p, bl, br), DistanceToSegment(p, br, t))) <= radius * 1.5) return s;
+                if (s.Filled && InPolygon([t, br, bl], p)) return s;
                 continue;
             }
             var outer = r;

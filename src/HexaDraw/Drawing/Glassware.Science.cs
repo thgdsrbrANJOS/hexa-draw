@@ -49,6 +49,73 @@ public static partial class Glassware
         return g;
     }
 
+
+    /// <summary>
+    /// Hélice desenhada em fatias: fita (ou fitas) como faixas largas, cada fatia na frente ou atrás conforme a
+    /// profundidade; bases em pares (DNA) ou soltas, saindo da fita (RNA). Cores: A vermelho, T/U azul, G amarelo, C verde.
+    /// </summary>
+    private static void Helix(B b, bool doubleStrand)
+    {
+        const double x0 = 0.1, length = 4.6, cy = 1.0, amp = 0.75, turns = 1.5, ribbon = 0.17;
+        const int slices = 72;
+        Tone[] bases = [Tone.Red, Tone.Yellow, Tone.Blue, Tone.Green];
+        Tone[] partner = [Tone.Blue, Tone.Green, Tone.Red, Tone.Yellow];
+        double Theta(double t) => t * turns * 2 * Math.PI;
+        Point At(double t, double phase) => new(x0 + length * t, cy + amp * Math.Sin(Theta(t) + phase));
+        double Depth(double t, double phase) => Math.Cos(Theta(t) + phase);
+        var strands = doubleStrand ? new[] { (Phase: 0.0, Tone: Tone.Teal), (Phase: Math.PI, Tone: Tone.Violet) } : new[] { (Phase: 0.0, Tone: Tone.Orange) };
+        void Ribbon(bool front)
+        {
+            // Cada trecho contínuo (todo na frente ou todo atrás) vira uma faixa só, sem emendas no meio.
+            foreach (var (phase, tone) in strands)
+            {
+                var run = new List<Point>();
+                void Flush()
+                {
+                    if (run.Count >= 2)
+                    {
+                        var line = new StreamGeometry();
+                        using (var c = line.Open()) { c.BeginFigure(run[0], false, false); c.PolyLineTo(run.Skip(1).ToList(), true, true); }
+                        var band = line.GetWidenedPathGeometry(new Pen(Brushes.Black, ribbon) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round }).GetOutlinedPathGeometry();
+                        band.Freeze();
+                        b.Body(band, tone);
+                    }
+                    run.Clear();
+                }
+                for (var i = 0; i < slices; i++)
+                {
+                    var t0 = (double)i / slices;
+                    var t1 = (double)(i + 1) / slices;
+                    if (Depth((t0 + t1) / 2, phase) >= 0 != front) { Flush(); continue; }
+                    if (run.Count == 0) run.Add(At(t0, phase));
+                    run.Add(At(t1, phase));
+                }
+                Flush();
+            }
+        }
+        Ribbon(front: false);
+        var rungs = 14;
+        for (var k = 0; k < rungs; k++)
+        {
+            var t = (k + 0.5) / rungs;
+            var a = At(t, 0);
+            if (doubleStrand)
+            {
+                var c = At(t, Math.PI);
+                if (Math.Abs(a.Y - c.Y) < 0.22) continue;
+                var mid = new Point(a.X, (a.Y + c.Y) / 2);
+                b.Body(Tube(a.X, a.Y, mid.X, mid.Y, 0.09), bases[k % 4]).Body(Tube(mid.X, mid.Y, c.X, c.Y, 0.09), partner[k % 4]);
+            }
+            else
+            {
+                // RNA: cada base sai da fita para o lado de dentro da curva, curta, com a ponta arredondada.
+                var dir = Math.Sin(Theta(t)) >= 0 ? -1 : 1;
+                var tip = new Point(a.X, a.Y + dir * 0.5);
+                b.Body(Tube(a.X, a.Y, tip.X, tip.Y, 0.1), bases[k % 4]).Body(Ci(tip.X, tip.Y, 0.09), bases[k % 4]);
+            }
+        }
+        Ribbon(front: true);
+    }
     private static void AddScience(List<GlassPart> parts)
     {
         void Add(B b) => parts.Add(b.Done());
@@ -247,15 +314,15 @@ public static partial class Glassware
             Add(b);
         }
         {
+            // Dupla hélice: as duas fitas cruzam com profundidade (a de trás passa por baixo dos pares de bases e da fita
+            // da frente), e os pares A–T e G–C têm cores próprias.
             var b = new B("dna-helix", "Dupla hélice de DNA", "DNA double helix", Bio);
-            for (var i = 0; i <= 12; i++)
-            {
-                var x = 0.15 + i * 0.3;
-                var y1 = 1.0 + 0.8 * Math.Sin(i * 0.3 / 3.6 * 2 * Math.PI * 1.5);
-                var y2 = 1.0 - 0.8 * Math.Sin(i * 0.3 / 3.6 * 2 * Math.PI * 1.5);
-                if (Math.Abs(y1 - y2) > 0.2) b.Body(Tube(x, y1, x, (y1 + y2) / 2, 0.08), i % 2 == 0 ? Tone.Orange : Tone.Teal).Body(Tube(x, (y1 + y2) / 2, x, y2, 0.08), i % 2 == 0 ? Tone.Yellow : Tone.Pink);
-            }
-            b.Line(Wave(0.15, 1.0, 3.75, 0.8, 1.5)).Line(Wave(0.15, 1.0, 3.75, -0.8, 1.5));
+            Helix(b, doubleStrand: true);
+            Add(b);
+        }
+        {
+            var b = new B("rna-strand", "RNA (fita simples)", "RNA (single strand)", Bio);
+            Helix(b, doubleStrand: false);
             Add(b);
         }
         {
@@ -294,6 +361,32 @@ public static partial class Glassware
              .Body(Ci(1.88, 0.42, 0.24), tone).Body(Ci(1.9, 0.44, 0.13), belly)
              .Body(Ci(2.3, 0.75, 0.055), Tone.Black).Body(Ci(2.74, 0.95, 0.06), belly)
              .Line("M2.6,1.0 L3.05,0.88 M2.6,1.02 L3.05,1.1 M2.58,1.04 L2.95,1.25");
+            Add(b);
+        }
+        {
+            // Camundongo saudável: branco, olho aberto, orelha rosada e um coração por cima.
+            var b = new B("mouse-healthy", "Camundongo saudável", "Healthy mouse", Bio);
+            b.Line("M0.3,1.15 C-0.25,1.3 -0.35,1.75 -0.95,1.6")
+             .Body(P("M0.2,1.0 C0.2,0.4 1.2,0.25 1.8,0.42 C2.25,0.55 2.6,0.75 2.75,0.95 C2.6,1.12 2.2,1.3 1.6,1.36 L0.65,1.42 C0.35,1.42 0.2,1.25 0.2,1.0 Z"), Tone.White)
+             .Body(El(0.85, 1.42, 0.16, 0.07), Tone.Pink).Body(El(1.8, 1.38, 0.14, 0.06), Tone.Pink)
+             .Body(Ci(1.88, 0.42, 0.24), Tone.White).Body(Ci(1.9, 0.44, 0.13), Tone.Pink)
+             .Body(Ci(2.3, 0.75, 0.065), Tone.Black).Body(Ci(2.74, 0.95, 0.06), Tone.Pink)
+             .Line("M2.6,1.0 L3.05,0.88 M2.6,1.02 L3.05,1.1 M2.58,1.04 L2.95,1.25")
+             .Body(P("M1.0,-0.05 C1.0,-0.35 0.6,-0.35 0.6,-0.1 C0.6,0.1 0.85,0.25 1.0,0.38 C1.15,0.25 1.4,0.1 1.4,-0.1 C1.4,-0.35 1.0,-0.35 1.0,-0.05 Z"), Tone.Red);
+            Add(b);
+        }
+        {
+            // Camundongo doente: pelo acinzentado, corpo encolhido, olho fechado, tumor nas costas e gotas de suor.
+            var b = new B("mouse-sick", "Camundongo doente", "Sick mouse", Bio);
+            b.Line("M0.35,1.2 C0.0,1.45 -0.2,1.5 -0.7,1.75")
+             .Body(P("M0.25,1.1 C0.15,0.3 1.15,0.05 1.75,0.3 C2.2,0.5 2.5,0.8 2.6,1.05 C2.45,1.2 2.1,1.32 1.55,1.36 L0.7,1.42 C0.4,1.42 0.25,1.3 0.25,1.1 Z"), Tone.Gray)
+             .Body(El(0.85, 1.42, 0.15, 0.07), Tone.Pink).Body(El(1.75, 1.38, 0.13, 0.06), Tone.Pink)
+             .Body(Ci(1.8, 0.4, 0.22), Tone.Gray).Body(Ci(1.82, 0.42, 0.11), Tone.Pink)
+             .Body(Ci(1.05, 0.2, 0.26), Tone.Red)
+             .Line("M2.12,0.82 Q2.22,0.88 2.32,0.82").Body(Ci(2.6, 1.05, 0.055), Tone.Pink)
+             .Line("M2.45,1.08 L2.85,1.05 M2.45,1.1 L2.8,1.25")
+             .Body(P("M2.7,0.3 C2.62,0.45 2.6,0.52 2.7,0.56 C2.8,0.52 2.78,0.45 2.7,0.3 Z"), Tone.Water)
+             .Body(P("M2.95,0.55 C2.87,0.7 2.85,0.77 2.95,0.81 C3.05,0.77 3.03,0.7 2.95,0.55 Z"), Tone.Water);
             Add(b);
         }
         {

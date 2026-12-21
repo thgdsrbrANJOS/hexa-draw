@@ -469,9 +469,10 @@ public partial class MainWindow : Window
         Add(Tool.Dashed, "Ligação tracejada (parcial, ponte de H, ligação fraca)", "Dashed bond (partial, H-bond, weak bond)", "M3,17 L5.5,14.5 M7.5,12.5 L10,10 M12,8 L14.5,5.5 M16.5,3.5 L17.5,2.5");
         Add(Tool.Bold, "Ligação em negrito (Haworth)", "Bold bond (Haworth)", "M3.5,16.5 L16.5,3.5", thick: true);
         Add(Tool.Wavy, "Ligação ondulada", "Wavy bond", "M3,16 Q4,12 6.5,13.5 T10,10 T13.5,6.5 T17,3");
+        Add(Tool.Arrow, "Setas: reação, equilíbrio, ressonância, retrossíntese, meia seta e curvas (clique de novo para escolher)", "Arrows: reaction, equilibrium, resonance, retrosynthesis, half arrow and curves (click again to choose)", "M2,10 L16,10 M12,6 L17,10 L12,14");
+        Sep();
         Add(Tool.Dative, "Ligação dativa (do doador para o metal)", "Dative bond (from donor to metal)", "M3,10 L13,10 M12,6 L17,10 L12,14 Z", fill: true);
         Add(Tool.Hapto, "Ligação háptica η (arraste do centro do anel até o metal)", "Hapto bond η (drag from the ring center to the metal)", "M10,2 L16,6 L14,12 L6,12 L4,6 Z M10,8 L10,18");
-        Add(Tool.Arrow, "Setas: reação, equilíbrio, ressonância, retrossíntese, meia seta e curvas (clique de novo para escolher)", "Arrows: reaction, equilibrium, resonance, retrosynthesis, half arrow and curves (click again to choose)", "M2,10 L16,10 M12,6 L17,10 L12,14");
         Sep();
         Add(Tool.Benzene, "Benzeno", "Benzene", "M10,2 L17,6 L17,14 L10,18 L3,14 L3,6 Z M10,4.9 L14.5,7.5 M14.5,12.5 L10,15.1 M5.5,12.5 L5.5,7.5");
         Add(Tool.Cyclohexane, "Ciclo-hexano", "Cyclohexane", "M10,2 L17,6 L17,14 L10,18 L3,14 L3,6 Z");
@@ -485,11 +486,12 @@ public partial class MainWindow : Window
         Sep();
         Add(Tool.Text, "Tabela periódica: escolha o elemento do átomo", "Periodic table: choose the atom's element", "M2,3 L5,3 L5,6.5 L2,6.5 Z M15,3 L18,3 L18,6.5 L15,6.5 Z M2,6.5 L18,6.5 L18,14 L2,14 Z M5,6.5 L5,14 M8.5,8.5 L8.5,14 M12,8.5 L12,14 M15,6.5 L15,14 M5,8.5 L15,8.5 M2,10.3 L18,10.3 M4,16.5 L16,16.5 M4,18.5 L16,18.5");
         Add(Tool.Note, "Texto: caixas de texto formatadas e abreviações nos átomos (Bn, OMe, CO2Et…)", "Text: formatted text boxes and abbreviations on atoms (Bn, OMe, CO2Et…)", text: "T");
-        Add(Tool.ChargePlus, "Cargas, radicais e pares de elétrons (clique de novo para escolher: ⊕, ⊖, •+, •−, •, ••)", "Charges, radicals and lone pairs (click again to choose: ⊕, ⊖, •+, •−, •, ••)", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M10,7 L10,13 M7,10 L13,10");
+        Add(Tool.ChargePlus, "Carga positiva", "Positive charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M10,7 L10,13 M7,10 L13,10");
         Add(Tool.ChargeMinus, "Carga negativa", "Negative charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M7,10 L13,10");
+        Add(Tool.ChargeOther, "Outras cargas e elétrons: em círculo, cátion e ânion radical, radical e par de elétrons (clique de novo para escolher)", "Other charges and electrons: circled, radical cation and anion, radical and lone pair (click again to choose)", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M7.2,10 A0.9,0.9 0 1 1 7.19,10 M12.8,10 A0.9,0.9 0 1 1 12.79,10", fill: false);
 
         // Modelos e formas abrem um painel ao lado; clicar de novo no botão já escolhido também abre.
-        foreach (var (tool, flyout) in new (Tool, ToolFlyout)[] { (Tool.Template, _templates), (Tool.Shape, _shapePicker), (Tool.Apparatus, _glassware), (Tool.Arrow, _arrowPicker), (Tool.ChargePlus, _chargePicker) })
+        foreach (var (tool, flyout) in new (Tool, ToolFlyout)[] { (Tool.Template, _templates), (Tool.Shape, _shapePicker), (Tool.Apparatus, _glassware), (Tool.Arrow, _arrowPicker), (Tool.ChargeOther, _chargePicker) })
         {
             // Dentro da árvore da janela, o painel acompanha a troca de tema e de idioma.
             Toolbox.Children.Add(flyout.Popup);
@@ -510,13 +512,25 @@ public partial class MainWindow : Window
         _arrowPicker.Chosen += ChooseArrow;
         _chargePicker.Chosen += mark =>
         {
+            // Escolhe-se a marca e depois clica-se no átomo: nunca aplica sozinha no que estiver selecionado.
             foreach (var w in Workspace.Windows) w.Canvas.ChargeMark = mark;
-            // Átomos selecionados recebem a marca na hora; depois cada clique num átomo também.
-            if (Canvas.SelectedAtoms.Count > 0 && Canvas.SelectedArrows.Count == 0 && Canvas.SelectedShapes.Count == 0)
-                Canvas.ApplyFormat(atom: a => MoleculeCanvas.ApplyChargeMark(a, mark));
-            SelectTool(Tool.ChargePlus);
+            SelectTool(Tool.ChargeOther);
         };
         _glassware.Chosen += ChooseApparatus;
+        // Tabela periódica: o botão abre a tabela ao lado; o elemento escolhido fica valendo para os próximos cliques.
+        var tableButton = _toolButtons[Tool.Text];
+        MenuToggle.Watch(tableButton, Views.PeriodicTablePopup.Shared.Popup);
+        tableButton.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (MenuToggle.JustClosed(tableButton)) return;
+            Views.PeriodicTablePopup.Shared.Open(tableButton, Canvas.PendingElement, symbol =>
+            {
+                foreach (var w in Workspace.Windows) w.Canvas.PendingElement = symbol;
+                _placeholder.PendingElement = symbol;
+                SelectTool(Tool.Text);
+                StatusText.Text = L.T($"{symbol}: clique no átomo ou num lugar vazio da página (pode repetir). Esc volta para a seleção.", $"{symbol}: click the atom or an empty spot on the page (repeatable). Esc returns to selection.");
+            }, System.Windows.Controls.Primitives.PlacementMode.Right);
+        });
     }
 
     internal void ChooseApparatus(GlassPart part)
@@ -598,6 +612,7 @@ public partial class MainWindow : Window
         c.ShapeBelow = _shapePicker.Below;
         c.ShapeAbove = _shapePicker.Above;
         c.ChargeMark = _chargePicker.Current;
+        c.PendingElement ??= _placeholder.PendingElement;
         c.ArrowKind = _arrowPicker.Current.Kind;
         c.ArrowHead = _arrowPicker.Current.Head;
         c.ArrowBend = _arrowPicker.Current.Bend;
@@ -609,13 +624,9 @@ public partial class MainWindow : Window
     /// <summary>Modelo de seta escolhido no painel: vale para as próximas e para as setas selecionadas.</summary>
     private void ChooseArrow(ArrowPreset preset)
     {
+        // Escolhe-se o modelo e depois desenha-se: nunca muda sozinho as setas selecionadas (o tipo de uma seta já
+        // desenhada muda pelo botão direito nela).
         ApplyShapeOptions();
-        if (Workspace.Active is not null && Canvas.SelectedArrows.Count > 0)
-        {
-            Canvas.ApplyFormat(arrow: r => { r.Kind = preset.Kind; r.Head = preset.Head; r.Bend = preset.Bend; });
-            StatusText.Text = L.T($"{preset.Pt}: aplicada às setas selecionadas.", $"{preset.En}: applied to the selected arrows.");
-            return;
-        }
         SelectTool(Tool.Arrow);
         StatusText.Text = L.T($"{preset.Pt}: clique ou arraste na página. Depois, selecione a seta e arraste o losango do meio para entortar.",
                               $"{preset.En}: click or drag on the page. Then select the arrow and drag the middle diamond to bend it.");
@@ -657,10 +668,11 @@ public partial class MainWindow : Window
         Tool.Benzene or Tool.Cyclohexane or Tool.Cyclopentane or Tool.Cyclobutane or Tool.Cyclopropane or Tool.Cycloheptane =>
             L.T("Anel: clique num ponto vazio, num átomo (anel ligado) ou numa ligação (anel fundido).",
                 "Ring: click an empty spot, an atom (attached ring) or a bond (fused ring)."),
-        Tool.Text => L.T("Rótulo: clique num átomo (ou num lugar vazio) e escolha o elemento na tabela periódica. Também dá para passar o mouse e apertar a letra (S maiúsculo = Se, T = Te).",
-                         "Label: click an atom (or an empty spot) and pick the element in the periodic table. You can also hover and press the letter (capital S = Se, T = Te)."),
+        Tool.Text => L.T("Tabela periódica: escolha o elemento na tabela e depois clique no átomo ou num lugar vazio (pode repetir). Também dá para passar o mouse e apertar a letra (S maiúsculo = Se, T = Te).",
+                         "Periodic table: pick the element in the table, then click the atom or an empty spot (repeatable). You can also hover and press the letter (capital S = Se, T = Te)."),
         Tool.Note => L.T("Texto: clique num lugar vazio para escrever (a barra em cima formata: fórmula química, subscrito, sobrescrito, negrito, cor). Clique num átomo para escrever uma abreviação (Bn, OMe, CO2Et, Ts, Boc…): ela fica escrita, mas o 3D e o nome a entendem.", "Text: click an empty spot to type (the bar above formats: chemical formula, subscript, superscript, bold, color). Click an atom to type an abbreviation (Bn, OMe, CO2Et, Ts, Boc…): it stays written, but 3D and naming understand it."),
-        Tool.ChargePlus or Tool.ChargeMinus => L.T("Carga: clique no átomo. Clique de novo no botão para escolher carga em círculo, cátion ou ânion radical, radical ou par de elétrons.", "Charge: click the atom. Click the button again to choose a circled charge, radical cation or anion, radical or lone pair."),
+        Tool.ChargePlus or Tool.ChargeMinus => L.T("Carga: clique no átomo (cada clique soma mais uma).", "Charge: click the atom (each click adds one more)."),
+        Tool.ChargeOther => L.T("Outras cargas: escolha a marca no painel e depois clique no átomo.", "Other charges: choose the mark in the panel, then click the atom."),
         Tool.Arrow => L.T("Seta: clique ou arraste. Clique no botão de novo para escolher o tipo (equilíbrio, ressonância, meia seta, curvas). Com a seta selecionada, o losango do meio entorta e mostra os graus.", "Arrow: click or drag. Click the button again to pick the type (equilibrium, resonance, half arrow, curves). With the arrow selected, the middle diamond bends it and shows the degrees."),
         Tool.Eraser => L.T("Borracha: clique num átomo, ligação, seta, forma ou ligação háptica.", "Eraser: click an atom, bond, arrow, shape or hapto bond."),
         Tool.Lasso => L.T("Laço: contorne com o mouse o que quer selecionar. Arraste a seleção para mover; Shift soma.", "Lasso: draw around what you want to select. Drag the selection to move it; Shift adds."),

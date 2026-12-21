@@ -61,6 +61,21 @@ public static class Templates
             new("decalin", Fused(2, aromatic: false)),
             new("adamantane", Adamantane(), true),
             new("cubane", Cubane(), true),
+            new("bicyclo[1.1.0]butane", FusedPair(3, 3)),
+            new("bicyclo[3.1.0]hexane", FusedPair(5, 3)),
+            new("norcarane (bicyclo[4.1.0]heptane)", FusedPair(6, 3)),
+            new("bicyclo[4.2.0]octane", FusedPair(6, 4)),
+            new("pentalane (bicyclo[3.3.0]octane)", FusedPair(5, 5)),
+            new("hydrindane (bicyclo[4.3.0]nonane)", FusedPair(6, 5)),
+            new("indane", FusedPair(6, 5, aromatic: true)),
+            new("tetralin", FusedPair(6, 6, aromatic: true)),
+            new("bicyclo[1.1.1]pentane", Bridged([(0, -0.8), (0, 0.8), (-0.85, 0), (0.85, 0), (0.3, 0.05)], [(0, 2), (2, 1), (0, 3), (3, 1), (0, 4), (4, 1)])),
+            new("bicyclo[3.2.1]octane", Bridged([(0, 0), (2.1, 0), (0.35, 0.85), (1.05, 1.3), (1.75, 0.85), (0.55, -0.4), (1.55, -0.4), (1.05, -1.1)],
+                [(0, 2), (2, 3), (3, 4), (4, 1), (0, 5), (5, 6), (6, 1), (0, 7), (7, 1)])),
+            new("bicyclo[3.3.1]nonane", Bridged([(0, 0), (2.1, 0), (0.35, 0.85), (1.05, 1.3), (1.75, 0.85), (0.35, -0.85), (1.05, -1.3), (1.75, -0.85), (1.05, -0.15)],
+                [(0, 2), (2, 3), (3, 4), (4, 1), (0, 5), (5, 6), (6, 7), (7, 1), (0, 8), (8, 1)])),
+            new("spiro[4.5]decane", Spiro(5, 6)),
+            new("spiro[2.5]octane", Spiro(3, 6)),
         ]),
         new("Hexoses e açúcares", "Hexoses and sugars", "",
         [
@@ -143,7 +158,8 @@ public static class Templates
         var m = new Molecule();
         var c = m.AddAtom(0, 0, center);
         c.LonePairs = lonePairs;
-        foreach (var (angle, stereo) in bonds) G(m, c, angle, ligand, order, stereo);
+        // Ligações mais longas que o padrão: entre dois rótulos (Br–F) a ligação de 1 sumiria atrás das letras.
+        foreach (var (angle, stereo) in bonds) G(m, c, angle, ligand, order, stereo, length: 1.6);
         return m;
     }
 
@@ -202,6 +218,76 @@ public static class Templates
     {
         var m = new Molecule();
         RingAt(m, new Point(0, 0), n, n % 2 == 0 ? 0 : 270);
+        return m;
+    }
+
+    /// <summary>Dois anéis regulares que dividem uma ligação (bicíclicos fundidos); o primeiro pode ser aromático.</summary>
+    private static Molecule FusedPair(int n1, int n2, bool aromatic = false)
+    {
+        var m = new Molecule();
+        // Ligação comum vertical no meio; o primeiro anel à esquerda, o segundo à direita.
+        var top = m.AddAtom(0, -0.5);
+        var bottom = m.AddAtom(0, 0.5);
+        m.AddBond(top, bottom);
+        List<Atom> Side(int n, int sign)
+        {
+            var r = 0.5 / Math.Sin(Math.PI / n);
+            var apothem = 0.5 / Math.Tan(Math.PI / n);
+            var center = new Point(sign * apothem, 0);
+            var start = Math.Atan2(0.5, -sign * apothem);
+            var list = new List<Atom> { bottom };
+            var prev = bottom;
+            for (var i = 1; i < n - 1; i++)
+            {
+                var t = start + sign * -2 * Math.PI * i / n;
+                var a = m.AddAtom(center.X + r * Math.Cos(t), center.Y + r * Math.Sin(t));
+                m.AddBond(prev, a);
+                list.Add(a);
+                prev = a;
+            }
+            m.AddBond(prev, top);
+            list.Add(top);
+            return list;
+        }
+        var left = Side(n1, -1);
+        Side(n2, 1);
+        if (aromatic && n1 == 6)
+        {
+            // Kekulé com a dupla na ligação comum: benzeno fundido (indano, tetralina).
+            m.FindBond(top, bottom)!.Order = 2;
+            m.FindBond(left[1], left[2])!.Order = 2;
+            m.FindBond(left[3], left[4])!.Order = 2;
+        }
+        return m;
+    }
+
+    /// <summary>Bicíclico em ponte desenhado à mão (coordenadas e ligações), com ligações de comprimento médio 1.</summary>
+    private static Molecule Bridged((double X, double Y)[] points, (int A, int B)[] bonds)
+    {
+        var m = new Molecule();
+        var atoms = points.Select(p => m.AddAtom(p.X, p.Y)).ToList();
+        foreach (var (a, b) in bonds) m.AddBond(atoms[a], atoms[b]);
+        Scale(m);
+        return m;
+    }
+
+    /// <summary>Espiro: dois anéis regulares que dividem um átomo.</summary>
+    private static Molecule Spiro(int n1, int n2)
+    {
+        var m = new Molecule();
+        var r1 = RingAt(m, new Point(-0.5 / Math.Sin(Math.PI / n1), 0), n1, 0);
+        var spiro = r1[0];
+        var r2 = 0.5 / Math.Sin(Math.PI / n2);
+        var center = spiro.Position + new Vector(r2, 0);
+        var prev = spiro;
+        for (var i = 1; i < n2; i++)
+        {
+            var t = Math.PI + 2 * Math.PI * i / n2;
+            var a = m.AddAtom(center.X + r2 * Math.Cos(t), center.Y + r2 * Math.Sin(t));
+            m.AddBond(prev, a);
+            prev = a;
+        }
+        m.AddBond(prev, spiro);
         return m;
     }
 
@@ -483,12 +569,13 @@ public static class Templates
     private static Molecule Pyranose(bool[] up)
     {
         var m = new Molecule();
-        var o5 = m.AddAtom(0.9, -0.95, "O");
-        var c1 = m.AddAtom(1.95, 0.0);
-        var c2 = m.AddAtom(1.2, 0.65);
-        var c3 = m.AddAtom(-0.2, 0.65);
-        var c4 = m.AddAtom(-0.95, 0.0);
-        var c5 = m.AddAtom(-0.2, -0.95);
+        // Haworth mais alto que largo o bastante para os OH de cima (C2, C3) caberem dentro sem encostar no fundo.
+        var o5 = m.AddAtom(1.05, -1.35, "O");
+        var c1 = m.AddAtom(2.3, -0.25);
+        var c2 = m.AddAtom(1.4, 0.85);
+        var c3 = m.AddAtom(-0.4, 0.85);
+        var c4 = m.AddAtom(-1.3, -0.25);
+        var c5 = m.AddAtom(-0.35, -1.35);
         m.AddBond(o5, c1);
         m.AddBond(c1, c2).Stereo = BondStereo.Bold;
         m.AddBond(c2, c3).Stereo = BondStereo.Bold;
@@ -496,7 +583,9 @@ public static class Templates
         m.AddBond(c4, c5);
         m.AddBond(c5, o5);
         var ring = new[] { c1, c2, c3, c4 };
-        for (var i = 0; i < 4; i++) G(m, ring[i], up[i] ? 270 : 90, "O", length: up[i] && i is 1 or 2 ? 0.7 : 1);
+        // C2 e C4 levemente inclinados para a esquerda: o rótulo vira HO e não encosta no OH vizinho nem na ligação do anel.
+        for (var i = 0; i < 4; i++)
+            G(m, ring[i], up[i] ? (i is 1 or 3 ? 262 : 270) : (i == 3 ? 98 : 90), "O", length: up[i] && i is 1 or 2 ? 0.85 : 0.9);
         var c6 = G(m, c5, 270);
         G(m, c6, 330, "O");
         return m;
@@ -554,7 +643,7 @@ public static class Templates
         G(m, c2, 270, "O");
         var c1 = G(m, c2, 45);
         G(m, c1, 345, "O");
-        G(m, c3, 250, "O", length: 0.8);
+        G(m, c3, 257, "O", length: 0.6);
         G(m, c4, 90, "O");
         var c6 = G(m, c5, 270);
         G(m, c6, 210, "O");

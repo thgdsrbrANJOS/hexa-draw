@@ -19,6 +19,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="28" />
         </Grid.RowDefinitions>
@@ -189,8 +190,34 @@
             </Grid>
         </Border>
 
+        <!-- ============== Aviso: HexaDraw não é o programa dos objetos CDX no Office ============== -->
+        <Border x:Name="OfficeBanner" Grid.Row="1" Visibility="Collapsed" Background="#FFF4C2" BorderBrush="#E8C547" BorderThickness="0,0,0,1">
+            <DockPanel Margin="14,6,8,6">
+                <Button x:Name="OfficeBannerClose" DockPanel.Dock="Right" Width="28" Height="28" Style="{StaticResource ToolAction}" Click="OnOfficeBannerClose" Foreground="#5C4500">
+                    <TextBlock Text="&#xE711;" FontFamily="{StaticResource F.Icons}" FontSize="12" Foreground="#5C4500" />
+                </Button>
+                <Button x:Name="OfficeBannerMake" DockPanel.Dock="Right" Margin="12,0,8,0" Padding="14,4" Click="OnOfficeBannerMake"
+                        Background="#5C4500" Foreground="White" BorderThickness="0" Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#3F3000" /></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <TextBlock x:Name="OfficeBannerMakeText" Text="Tornar padrão" FontWeight="SemiBold" />
+                </Button>
+                <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource F.Icons}" FontSize="15" Foreground="#8A6A00" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock x:Name="OfficeBannerText" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#3D2E00"
+                           Text="O HexaDraw não é o programa padrão para abrir as estruturas químicas no Word e no PowerPoint." />
+            </DockPanel>
+        </Border>
+
         <!-- ============================ Barra de comandos ============================ -->
-        <Border Grid.Row="1" Background="{DynamicResource B.Window}" BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
+        <Border Grid.Row="2" Background="{DynamicResource B.Window}" BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
             <DockPanel Margin="8,6" LastChildFill="False">
                 <Button Style="{StaticResource CmdButton}" Click="OnNew" ToolTip="{l:T 'Novo desenho numa janela nova (Ctrl+N)', 'New drawing in a new window (Ctrl+N)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A5;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Novo', 'New'}" /></StackPanel>
@@ -249,7 +276,7 @@
         </Border>
 
         <!-- ============================ Área principal ============================ -->
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="96" />
                 <ColumnDefinition Width="*" />
@@ -350,7 +377,7 @@
         </Grid>
 
         <!-- ============================ Barra de status ============================ -->
-        <Border Grid.Row="3" Background="{DynamicResource B.Window}" BorderBrush="{DynamicResource B.Border}" BorderThickness="0,1,0,0">
+        <Border Grid.Row="4" Background="{DynamicResource B.Window}" BorderBrush="{DynamicResource B.Border}" BorderThickness="0,1,0,0">
             <DockPanel Margin="12,0">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="StyleStatus" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,16,0" VerticalAlignment="Center" />

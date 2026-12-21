@@ -10,8 +10,11 @@ namespace HexaDraw;
 /// <summary>Testes das funções da 1.8.0.</summary>
 public static partial class SelfTest
 {
+    private static string? _folder18;
+
     private static void Run18Tests(MainWindow main, string folder, StringBuilder report)
     {
+        _folder18 = folder;
         Try(report, "Nome IUPAC local", () => NamingTest(report));
         Try(report, "Leitor de SMILES e desenho 2D", () => SmilesLayoutTest());
         Try(report, "Otimizar a geometria 2D", () => CleanTest());
@@ -20,6 +23,30 @@ public static partial class SelfTest
         Try(report, "Ciclo catalítico, colchetes e arquivo", () => CycleAndBracketTest(folder));
         Try(report, "Substituintes de posição variável e vitrine 1.8", () => Showcase18Test(folder));
         Try(report, "Salvar em CDX (padrão) e reabrir", () => CdxSaveTest(folder));
+        Try(report, "1.8.1: aviso do Office e cadeira axial/equatorial", () => Release181Test(main));
+    }
+
+    /// <summary>
+    /// 1.8.1: a faixa amarela aparece se, e só se, o HexaDraw não é o padrão dos objetos CDX; o X a esconde só nesta
+    /// sessão; e numa cadeira a primeira ligação nova sai equatorial e a segunda, axial (vertical).
+    /// </summary>
+    private static (bool Ok, string Note) Release181Test(MainWindow main)
+    {
+        main.CheckOfficeDefault();
+        var shouldShow = !Services.Ole.OleRegistration.CdxCompatibility;
+        if ((main.OfficeBanner.Visibility == Visibility.Visible) != shouldShow)
+            throw new Exception($"faixa do Office: visível={main.OfficeBanner.Visibility}, esperado={shouldShow}");
+
+        var chair = Drawing.Templates.All.SelectMany(c => c.Items).First(t => t.Name == "cyclohexane (chair)").Molecule.Clone();
+        var atom = chair.Atoms[1];
+        var first = Drawing.Editing.BestDirection(chair, atom);
+        var dirs = Drawing.Editing.ChairDirections(chair, atom) ?? throw new Exception("cadeira não reconhecida");
+        if (Vector.AngleBetween(first, dirs.Equatorial) is var a1 && Math.Abs(a1) > 5) throw new Exception($"1ª ligação não é equatorial ({a1:0}°)");
+        var sub = chair.AddAtom(atom.X + first.X, atom.Y + first.Y);
+        chair.AddBond(atom, sub);
+        var second = Drawing.Editing.BestDirection(chair, atom);
+        if (Math.Abs(second.X) > 0.05) throw new Exception($"2ª ligação não é axial ({second.X:0.00}, {second.Y:0.00})");
+        return (true, $"faixa {(shouldShow ? "visível (não é o padrão)" : "oculta (já é o padrão)")}; cadeira: 1ª equatorial, 2ª axial");
     }
 
     private static readonly (string Smiles, string Name)[] NameCases =
@@ -96,7 +123,21 @@ public static partial class SelfTest
         Layout2D.Clean(m2, m2.Atoms);
         var h = m2.Haptos[0];
         var dist = (h.Center - fe.Position).Length;
-        return (worst < 0.06 && Math.Abs(dist - Layout2D.HaptoDistance) < 0.05, $"desvio {worst:0.000}, metal–anel {dist:0.00}");
+        // Como na foto do usuário: dois benzenos e o Fe no meio viram o sanduíche em perspectiva.
+        var m3 = new Molecule();
+        var top = Editing.AddRing(m3, 6, true, new Point(0, 0), null, null);
+        var bottom = Editing.AddRing(m3, 6, true, new Point(0.3, 4.2), null, null);
+        var fe3 = m3.AddAtom(0.2, 2.1, "Fe");
+        m3.Haptos.Add(new HaptoBond(top, fe3));
+        m3.Haptos.Add(new HaptoBond(bottom, fe3));
+        Layout2D.Clean(m3, m3.Atoms);
+        double Flat(List<Atom> r) { var ys = r.Select(a => a.Y).ToList(); var xs = r.Select(a => a.X).ToList(); return (ys.Max() - ys.Min()) / (xs.Max() - xs.Min()); }
+        var flat = Math.Max(Flat(top), Flat(bottom));
+        var bold = m3.Bonds.Count(b => b.Stereo == BondStereo.Bold);
+        var overlaps = Overlaps(m3).Count;
+        File.WriteAllBytes(Path.Combine(_folder18 ?? ".", "sanduiche-perspectiva.png"), Services.ClipboardService.EncodePng(Services.ClipboardService.RenderBitmap(m3, DrawingStyle.Acs1996, 200, whiteBackground: true)));
+        var ok = worst < 0.06 && Math.Abs(dist - Layout2D.HaptoDistance) < 0.05 && flat < 0.5 && bold >= 4 && overlaps == 0;
+        return (ok, $"desvio {worst:0.000}, metal–anel {dist:0.00}; sanduíche em perspectiva (achatamento {flat:0.00}, {bold} ligações em negrito, sobreposições {overlaps})");
     }
 }
 
@@ -229,11 +270,20 @@ public static partial class SelfTest
         // Orbitais e bioquímica (resumo gráfico): uma fileira de cada.
         var gallery = new Molecule();
         string[] orbitals = ["orb-s", "orb-p", "orb-sp3", "orb-dxy", "orb-dz2", "orb-pi", "mo-h2"];
-        string[] bio = ["coronavirus", "bacterium-rod", "dna-helix", "antibody", "mouse-white", "capsule", "syringe"];
+        string[] bio = ["coronavirus", "bacterium-rod", "dna-helix", "rna-strand", "antibody", "mouse-healthy", "mouse-sick"];
         for (var i = 0; i < orbitals.Length; i++) gallery.Shapes.Add(Glassware.Create(orbitals[i], new Point(i * 3.2, 0)));
-        for (var i = 0; i < bio.Length; i++) gallery.Shapes.Add(Glassware.Create(bio[i], new Point(i * 3.9 - 1.2, 4.6)));
+        for (var i = 0; i < bio.Length; i++) gallery.Shapes.Add(Glassware.Create(bio[i], new Point(i * 5.0 - 1.2, 4.6)));
         File.WriteAllBytes(Path.Combine(folder, "orbitais-bioquimica.png"),
             Services.ClipboardService.EncodePng(Services.ClipboardService.RenderBitmap(gallery, DrawingStyle.Acs1996, 200, whiteBackground: true)));
+        // Barra de formatação do texto, como aparece (tema atual).
+        var editor = new Views.TextEditorBox("CH<sub>2</sub>Cl<sub>2</sub>", "Arial", 11.5, 0, null, 1);
+        var bar = editor.BarForTest;
+        bar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        bar.Arrange(new Rect(bar.DesiredSize));
+        bar.UpdateLayout();
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(bar.ActualWidth + 16) * 2, (int)Math.Ceiling(bar.ActualHeight + 16) * 2, 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+        rtb.Render(bar);
+        File.WriteAllBytes(Path.Combine(folder, "barra-texto.png"), Services.ClipboardService.EncodePng(rtb));
         var ok = crossings == 3 && minGap > 0.45 && arrows.Count == 4;
         return (ok, $"3 R de posição variável (menor folga até uma linha {minGap:0.00}), ciclo com {arrows.Count} setas; prints r-variaveis.png, ciclo-catalitico.png, colchetes.png");
     }

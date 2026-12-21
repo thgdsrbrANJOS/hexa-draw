@@ -166,14 +166,19 @@ public sealed class PeriodicTablePopup
     }
 
     /// <summary>Abre junto do mouse, com o elemento atual marcado. <paramref name="pick"/> recebe o símbolo ou o texto digitado.</summary>
-    public void Open(UIElement target, string? current, Action<string> pick)
+    public void Open(UIElement target, string? current, Action<string> pick) => Open(target, current, pick, PlacementMode.MousePoint);
+
+    /// <summary>O popup (montado), para o botão da barra ligar o abre e fecha.</summary>
+    public Popup Popup { get { Build(); return _popup!; } }
+
+    public void Open(UIElement target, string? current, Action<string> pick, PlacementMode placement)
     {
         Build();
         foreach (var (symbol, b) in _buttons) b.BorderThickness = new Thickness(symbol == current ? 2.5 : 1);
         _pick = pick;
         _typed!.Text = "";
         _popup!.PlacementTarget = target;
-        _popup.Placement = PlacementMode.MousePoint;
+        _popup.Placement = placement;
         _popup.IsOpen = true;
         _popup.Dispatcher.BeginInvoke(() => _typed.Focus(), System.Windows.Threading.DispatcherPriority.Input);
     }
