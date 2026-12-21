@@ -26,6 +26,7 @@ public static partial class SelfTest
         Try(report, "1.8.1: aviso do Office e cadeira axial/equatorial", () => Release181Test(main));
         Try(report, "Ligação háptica até um metal já colocado", () => HaptoUserTest(main));
         Try(report, "Janela própria de atualização", () => UpdateWindowTest(main));
+        Try(report, "Ligação háptica até Fe escrito como texto", () => HaptoTextTest(main));
     }
 
     /// <summary>
@@ -131,6 +132,51 @@ public static partial class SelfTest
         }
         Infrastructure.ThemeManager.Apply(Infrastructure.Settings.Current.Theme);
         return (files.Count == 6, $"{files.Count} prints da janela de atualização (claro e escuro)");
+    }
+
+    /// <summary>
+    /// Fe escrito como texto: a ligação háptica acha a caixa e a troca pelo átomo; soltar longe de qualquer metal não cria
+    /// nada. E o Fe do texto tem o mesmo tamanho do Fe da tabela periódica (print lado a lado).
+    /// </summary>
+    private static (bool Ok, string Note) HaptoTextTest(MainWindow main)
+    {
+        Drawing.MoleculeCanvas Setup(out Molecule mol)
+        {
+            var w = main.NewDocument();
+            var c = w.Canvas;
+            mol = c.Molecule;
+            var ring = Enumerable.Range(0, 6).Select(i => c.Molecule.AddAtom(10 + Math.Cos(i * Math.PI / 3), 8 + Math.Sin(i * Math.PI / 3))).ToList();
+            for (var i = 0; i < 6; i++) mol.AddBond(ring[i], ring[(i + 1) % 6], i % 2 == 0 ? 2 : 1);
+            return c;
+        }
+        void Drag(Drawing.MoleculeCanvas c, Point to)
+        {
+            main.SelectToolForTest(Tool.Hapto);
+            c.PressAt(new Point(10, 8));
+            for (var k = 1; k <= 6; k++) c.MoveTo(new Point(10, 8) + (to - new Point(10, 8)) * k / 6);
+            c.Release();
+        }
+        // 1) Texto "Fe".
+        var c1 = Setup(out var m1);
+        var note = new Shape { Kind = ShapeKind.Text, Text = "Fe" };
+        c1.FitNote(note, new Point(9.8, 10.2));
+        m1.Shapes.Add(note);
+        Drag(c1, new Point(10.1, 10.4));
+        var textOk = m1.Atoms.Count(a => a.Element == "Fe") == 1 && m1.Haptos.Count == 1 && !m1.Shapes.Contains(note);
+        // 2) Longe de tudo: não cria metal.
+        var c2 = Setup(out var m2);
+        Drag(c2, new Point(13, 12));
+        var noneOk = m2.Atoms.All(a => a.Element != "Fe") && m2.Haptos.Count == 0;
+        // 3) Mesmo tamanho: o Fe do texto e o Fe da tabela, lado a lado.
+        var c3 = Setup(out var m3);
+        m3.AddAtom(9, 11, "Fe");
+        var side = new Shape { Kind = ShapeKind.Text, Text = "Fe" };
+        c3.FitNote(side, new Point(10.6, 10.8));
+        m3.Shapes.Add(side);
+        SnapCanvas(c3, c3.ScreenPointForTest(new Point(10, 10)), Path.Combine(_folder18!, "fe-texto-e-tabela.png"));
+        var style = Drawing.DrawingStyle.Acs1996;
+        var sameSize = Math.Abs(Drawing.MoleculeRenderer.TextStyleOf(side, style).Size - style.FontSize) < 0.01;
+        return (textOk && noneOk && sameSize, $"texto Fe vira átomo e liga: {textOk}; longe de metal não cria: {noneOk}; texto no tamanho dos rótulos: {sameSize}");
     }
 
     private static readonly (string Smiles, string Name)[] NameCases =

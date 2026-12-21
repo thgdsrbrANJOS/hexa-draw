@@ -478,9 +478,18 @@ public static class MoleculeRenderer
         if (s.Kind is ShapeKind.Brackets or ShapeKind.Parens) DrawEnclosureText(dc, s, r, k, stroke.Brush);
     }
 
-    /// <summary>Estilo do texto de uma caixa de texto (pt do arquivo convertido em dips).</summary>
-    public static TextStyle TextStyleOf(Shape s, DrawingStyle style) =>
-        new(s.Font ?? style.FontFamily, s.FontSize is { } pt ? pt * 96 / 72 : style.FontSize * 1.15, s.Align);
+    /// <summary>
+    /// Estilo do texto de uma caixa de texto (pt do arquivo convertido em dips). Sem tamanho próprio, usa o dos rótulos dos
+    /// átomos (no ACS, Arial 10 pt), para "Fe" escrito como texto ficar igual ao Fe da tabela periódica. O tamanho
+    /// padrão antigo (15% maior) também passa a ser o dos rótulos.
+    /// </summary>
+    public static TextStyle TextStyleOf(Shape s, DrawingStyle style)
+    {
+        var labelPt = style.FontSize * 72 / 96;
+        var oldDefault = Math.Round(labelPt * 1.15 * 2) / 2;
+        var pt = s.FontSize is { } v && Math.Abs(v - oldDefault) > 0.01 ? v : labelPt;
+        return new(s.Font ?? style.FontFamily, pt * 96 / 72, s.Align);
+    }
 
     /// <summary>Caixa de texto: fundo opcional com cantos arredondados e o texto formatado por cima.</summary>
     private static void DrawTextBox(DrawingContext dc, Shape s, DrawingStyle style, Brush? highlight)

@@ -647,15 +647,21 @@ public sealed partial class MoleculeCanvas : Canvas
                     // Arraste do meio de um anel (Cp, areno) até o metal: ligação háptica ηⁿ.
                     if (_downRing is null) { Hint?.Invoke(L.T("Comece o arraste no meio de um anel (Cp, benzeno…) e solte sobre o metal.", "Start the drag in the middle of a ring (Cp, benzene…) and release over the metal.")); return; }
                     // O rótulo do metal (Fe, Rh…) é largo: soltar em cima das letras vale, mesmo longe do centro do átomo.
-                    var metal = HaptoTarget(_downRing, _current);
-                    if (metal is not null && _downRing.Contains(metal)) return;
+                    // Só liga a um metal que já está no desenho: átomo (tabela periódica) ou caixa de texto com o símbolo.
+                    if (HaptoTarget(_downRing, _current) is not { } found)
+                    {
+                        Hint?.Invoke(L.T("Solte sobre um metal que já esteja no desenho (coloque-o com a tabela periódica ou com o texto, por exemplo Fe).",
+                                         "Release over a metal already in the drawing (place it with the periodic table or as text, e.g. Fe)."));
+                        return;
+                    }
                     _document.Checkpoint();
+                    var metal = found.Atom;
                     if (metal is null)
                     {
-                        var c = new Point(_downRing.Average(a => a.X), _downRing.Average(a => a.Y));
-                        var dir = _dragging ? _current - c : new Vector(0, 1.4);
-                        if (dir.Length < 0.8) dir = dir.Length < 1e-6 ? new Vector(0, 1.4) : dir / dir.Length * 1.4;
-                        metal = mol.AddAtom(c.X + dir.X, c.Y + dir.Y, HaptoMetal);
+                        // Metal escrito como texto (Fe): a caixa vira o átomo, no mesmo lugar, para a ligação ter onde chegar.
+                        metal = mol.AddAtom(found.Position.X, found.Position.Y, found.Element);
+                        mol.Shapes.Remove(found.Note!);
+                        _selectedShapes.Remove(found.Note!);
                     }
                     mol.Haptos.RemoveAll(h => h.Metal == metal && h.Atoms.SequenceEqual(_downRing));
                     mol.Haptos.Add(new HaptoBond(_downRing, metal));
@@ -1026,7 +1032,8 @@ public sealed partial class MoleculeCanvas : Canvas
         _noteEditor?.Close(true);
         var style = _document.Style;
         var font = existing?.Font ?? style.FontFamily;
-        var points = existing?.FontSize ?? Math.Round(style.FontSize * 1.15 * 72 / 96 * 2) / 2;
+        // Texto novo no mesmo tamanho e fonte dos rótulos dos átomos (no ACS, Arial 10 pt).
+        var points = MoleculeRenderer.TextStyleOf(existing ?? new Shape { Kind = ShapeKind.Text }, style).Size * 72 / 96;
         var origin = existing is null ? at : new Point(Math.Min(existing.X1, existing.X2), Math.Min(existing.Y1, existing.Y2));
         var editor = new Views.TextEditorBox(existing?.Text, font, points, existing?.Align ?? 0, existing?.Color, _zoom);
         var s = ToScreen(origin);
@@ -1069,7 +1076,8 @@ public sealed partial class MoleculeCanvas : Canvas
             var shape = existing ?? new Shape { Kind = ShapeKind.Text };
             shape.Text = markup;
             shape.Font = font == _document.Style.FontFamily ? null : font;
-            shape.FontSize = points;
+            // Tamanho igual ao dos rótulos fica sem valor próprio: acompanha o estilo do documento.
+            shape.FontSize = Math.Abs(points - _document.Style.FontSize * 72 / 96) < 0.01 ? null : points;
             shape.Align = align;
             shape.Color = color;
             FitNote(shape, origin);
@@ -1281,13 +1289,21 @@ public sealed partial class MoleculeCanvas : Canvas
                         var nb = ghost.AddBond(map[b.A], map[b.B], b.Order);
                         nb.Stereo = b.Stereo;
                     }
-                    var target = HaptoTarget(_downRing, _current);
-                    var at = target?.Position ?? _current;
-                    var metal = ghost.AddAtom(at.X, at.Y, target?.Element ?? HaptoMetal);
-                    ghost.Haptos.Add(new HaptoBond(map.Values.ToList(), metal));
-                    DrawGhost(dc, ghost, ppd);
-                    if (target is not null)
-                        dc.DrawEllipse(null, new Pen(new SolidColorBrush(accent), 1.5), S(target.Position), (S(target.Position + new Vector(0.5, 0)) - S(target.Position)).Length, (S(target.Position + new Vector(0.5, 0)) - S(target.Position)).Length);
+                    if (HaptoTarget(_downRing, _current) is { } target)
+                    {
+                        // Presa no metal que vai pegar, marcado com um círculo.
+                        var metal = ghost.AddAtom(target.Position.X, target.Position.Y, target.Element);
+                        ghost.Haptos.Add(new HaptoBond(map.Values.ToList(), metal));
+                        DrawGhost(dc, ghost, ppd);
+                        var r = (S(target.Position + new Vector(0.5, 0)) - S(target.Position)).Length;
+                        dc.DrawEllipse(null, new Pen(new SolidColorBrush(accent), 1.5), S(target.Position), r, r);
+                    }
+                    else
+                    {
+                        // Sem metal por perto: só a linha tracejada até o cursor (soltar aqui não cria nada).
+                        var c = new Point(_downRing.Average(a => a.X), _downRing.Average(a => a.Y));
+                        dc.DrawLine(pen, S(c), S(_current));
+                    }
                     break;
                 }
         }
@@ -1308,11 +1324,19 @@ public sealed partial class MoleculeCanvas : Canvas
     /// Metal que a ligação háptica pega ao soltar em <paramref name="p"/>: um metal perto (até 1,5 ligação, o rótulo
     /// inteiro conta), senão qualquer heteroátomo fora do anel bem perto. O mesmo alvo trava a prévia durante o arraste.
     /// </summary>
-    private Atom? HaptoTarget(List<Atom> ring, Point p)
+    private (Atom? Atom, Shape? Note, Point Position, string Element)? HaptoTarget(List<Atom> ring, Point p)
     {
         var candidates = Molecule.Atoms.Where(a => !ring.Contains(a) && a.Element is not "C" and not "H").ToList();
-        return candidates.Where(a => Elements.IsMetal(a.Element) && (a.Position - p).Length < 1.5).OrderBy(a => (a.Position - p).Length).FirstOrDefault()
+        var atom = candidates.Where(a => Elements.IsMetal(a.Element) && (a.Position - p).Length < 1.5).OrderBy(a => (a.Position - p).Length).FirstOrDefault()
             ?? candidates.Where(a => (a.Position - p).Length < 0.6).OrderBy(a => (a.Position - p).Length).FirstOrDefault();
+        // Caixas de texto que são só o símbolo de um metal (Fe, Rh, Ru…): valem como o metal, no centro do texto.
+        var note = Molecule.Shapes.Where(s => s.Kind == ShapeKind.Text && Elements.ParseLabel(RichText.Plain(s.Text).Trim()) is { } e && Elements.IsMetal(e))
+            .Select(s => (Shape: s, Center: new Point((s.X1 + s.X2) / 2, (s.Y1 + s.Y2) / 2)))
+            .Where(t => (t.Center - p).Length < 1.5 || t.Shape.Rect.Contains(p))
+            .OrderBy(t => (t.Center - p).Length).FirstOrDefault();
+        if (atom is not null && (note.Shape is null || (atom.Position - p).Length <= (note.Center - p).Length)) return (atom, null, atom.Position, atom.Element);
+        if (note.Shape is not null) return (null, note.Shape, note.Center, Elements.ParseLabel(RichText.Plain(note.Shape.Text).Trim())!);
+        return null;
     }
 
     /// <summary>Faz a edição numa cópia do desenho e mostra, meio transparente, só o que ela acrescentaria.</summary>
