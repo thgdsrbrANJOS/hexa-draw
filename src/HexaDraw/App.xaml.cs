@@ -59,6 +59,17 @@ public partial class App : Application
         L.Init(Settings.Current.Language);
         ThemeManager.Apply(Settings.Current.Theme);
 
+        // --desinstalar: o desinstalador próprio (atalho da pasta do programa e Aplicativos do Windows).
+        if (e.Args.Contains("--desinstalar"))
+        {
+            DispatcherUnhandledException += OnUnhandled;
+            var un = new Views.UninstallWindow();
+            ShutdownMode = ShutdownMode.OnLastWindowClose;
+            un.Closed += (_, _) => Shutdown(0);
+            un.Show();
+            return;
+        }
+
         // --selftest <pasta>: roda tudo escondido, tira prints e mede o maximizar, sem aparecer na tela.
         var testIndex = Array.IndexOf(e.Args, "--selftest");
         var selfTest = testIndex >= 0 ? (testIndex + 1 < e.Args.Length ? e.Args[testIndex + 1] : Path.Combine(Settings.Folder, "selftest")) : null;
@@ -121,17 +132,22 @@ public partial class App : Application
             return;
         }
 
+        // Primeira abertura depois de instalar (ou termos novos): o assistente da instalação vem antes de tudo, sozinho,
+        // como num instalador; a janela principal só aparece se a pessoa escolher abrir o programa no fim.
+        if (Views.SetupWindow.Needed)
+        {
+            splash.Close();
+            if (!main.Setup.Ask(null) || !main.Setup.OpenNow)
+            {
+                Shutdown();
+                return;
+            }
+        }
         if (!cloaked) main.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         main.ShowInTaskbar = true;
         WindowFit.Cloak(main, false);
-        splash.Close();
+        if (splash.IsVisible) splash.Close();
         main.Revealed = true;
-        // Primeira abertura depois de instalar (ou termos novos): o assistente pede o aceite antes de tudo.
-        if (Views.SetupWindow.Needed && !main.Setup.Ask(main))
-        {
-            Shutdown();
-            return;
-        }
         Services.Ole.OleServer.AttachHost(main);
         main.StartAutoUpdate();
         main.Activate();

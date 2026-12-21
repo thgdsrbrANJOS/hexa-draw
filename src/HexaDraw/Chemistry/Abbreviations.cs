@@ -157,6 +157,8 @@ public static class Abbreviations
         problem = null;
         text = text.Trim();
         if (text.Length == 0) { problem = "empty"; return null; }
+        // Cadeia condensada de carbonos: CH3(CH2)5CH3.
+        if (RepeatUnits.FromCondensed(text) is { } chain) return chain;
         try { if (Inorganic.Build(text) is { } complex) return complex; } catch { }
         var label = LabelFor(text);
         if (SmilesOf(label) is { } smi) return SmilesReader.Read(smi);

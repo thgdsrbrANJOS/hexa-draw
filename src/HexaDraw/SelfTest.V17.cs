@@ -751,6 +751,15 @@ public static partial class SelfTest
         if (win.Content is FrameworkElement c1) SnapshotVisual(c1, Path.Combine(folder, "instalador-termos.png"));
         win.GoToForTest(4, accept: true);
         if (win.Content is FrameworkElement c2) SnapshotVisual(c2, Path.Combine(folder, "instalador-sistema.png"));
+        win.GoToForTest(0, accept: true);
+        if (win.Content is FrameworkElement c0) SnapshotVisual(c0, Path.Combine(folder, "instalador-inicio.png"));
+        win.GoToForTest(5, accept: true);
+        if (win.Content is FrameworkElement c5) SnapshotVisual(c5, Path.Combine(folder, "instalador-fim.png"));
+        var un = new HexaDraw.Views.UninstallWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, ShowActivated = false };
+        un.Show();
+        un.UpdateLayout();
+        if (un.Content is FrameworkElement cu) SnapshotVisual(cu, Path.Combine(folder, "desinstalador.png"));
+        un.Close();
         win.Hide();
         var checks = win.Checks.Count > 0 ? win.Checks : win.RunChecks();
         var found = new[] { "Windows", ".NET", "Pasta de configurações" }.All(n => checks.Any(c => c.Pt == n && c.State == HexaDraw.Views.SetupWindow.CheckState.Ok));

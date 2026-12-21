@@ -10,6 +10,7 @@ public sealed class DrawOptions
     public IReadOnlySet<Atom>? SelectedAtoms { get; init; }
     public IReadOnlySet<Arrow>? SelectedArrows { get; init; }
     public IReadOnlySet<Shape>? SelectedShapes { get; init; }
+    public IReadOnlySet<HaptoBond>? SelectedHaptos { get; init; }
     public Atom? HoverAtom { get; init; }
     public Bond? HoverBond { get; init; }
     public bool ShowValenceErrors { get; init; } = true;
@@ -95,6 +96,14 @@ public static class MoleculeRenderer
             var pen = new Pen(options.Highlight, k * 0.32) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             foreach (var b in mol.Bonds.Where(b => sel.Contains(b.A) && sel.Contains(b.B))) dc.DrawLine(pen, P(b.A), P(b.B));
             foreach (var a in sel) dc.DrawEllipse(options.Highlight, null, P(a), k * 0.2, k * 0.2);
+        }
+        // Ligação háptica: destacada quando selecionada sozinha ou com o anel e o metal.
+        foreach (var h in mol.Haptos)
+        {
+            var whole = options.SelectedAtoms is { Count: > 0 } sa && sa.Contains(h.Metal) && h.Atoms.All(sa.Contains);
+            if ((!whole && options.SelectedHaptos?.Contains(h) != true) || h.Atoms.Count == 0) continue;
+            var hc = new Point(h.Atoms.Average(a => P(a).X), h.Atoms.Average(a => P(a).Y));
+            dc.DrawLine(new Pen(options.Highlight, k * 0.32) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, hc, P(h.Metal));
         }
         if (options.SelectedArrows is { Count: > 0 } selArrows)
         {
@@ -302,6 +311,9 @@ public static class MoleculeRenderer
         // Linhas tracejadas escolhidas no menu da ligação (dupla ou tripla com uma, duas ou todas tracejadas).
         var dashPen = new Pen(pen.Brush, pen.Thickness) { DashStyle = new DashStyle([3.0, 2.6], 0), DashCap = PenLineCap.Flat };
         Pen Line(int bit) => (bond.Dashes & bit) != 0 ? dashPen : pen;
+        // Borda da frente de um anel em perspectiva: na dupla, a linha de fora sai em negrito e a de dentro fina.
+        var boldPen = new Pen(pen.Brush, style.BoldWidth) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat };
+        Pen Main() => bond.Stereo == BondStereo.Bold ? boldPen : Line(1);
 
         if (bond.Order == 3)
         {
@@ -337,12 +349,12 @@ public static class MoleculeRenderer
         if (bond.FlipSide && ring is null) side = side == 0 ? 1 : -side;
         if (side == 0)
         {
-            dc.DrawLine(Line(1), q1 + n * (d / 2), q2 + n * (d / 2));
+            dc.DrawLine(Main(), q1 + n * (d / 2), q2 + n * (d / 2));
             dc.DrawLine(Line(2), q1 - n * (d / 2), q2 - n * (d / 2));
             return;
         }
 
-        dc.DrawLine(Line(1), q1, q2);
+        dc.DrawLine(Main(), q1, q2);
         var inset1 = labeledA ? 0 : d * 0.62;
         var inset2 = labeledB ? 0 : d * 0.62;
         var o = n * (d * side);

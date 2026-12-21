@@ -16,6 +16,12 @@ public sealed class MolecularProperties
     {
         // Abreviações (Bn, OMe, CO2Et) contam pela estrutura completa.
         var chosen = (atoms ?? molecule.Atoms).ToList();
+        // Colchetes com número (CH2)n: contam as n cópias.
+        if (RepeatUnits.Any(molecule))
+        {
+            var expandedUnits = RepeatUnits.Expand(molecule, out var copies);
+            return Of(expandedUnits, chosen.SelectMany(a => copies[a]).ToList());
+        }
         if (chosen.Any(a => Abbreviations.IsKnown(a.Element)))
         {
             var expanded = Abbreviations.ExpandAll(molecule, chosen, out _, out var inCopy);

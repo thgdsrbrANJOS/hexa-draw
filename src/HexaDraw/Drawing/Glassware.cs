@@ -942,6 +942,7 @@ public static partial class Glassware
 
 
         AddScience(parts);
+        AddMore(parts);
 
         // Peças de versões antigas: abrem nos desenhos já salvos, mas não aparecem mais na biblioteca.
         var legacy = new List<GlassPart> { Stand("stand", StandDefault, 1, 0).Done() };

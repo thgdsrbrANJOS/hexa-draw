@@ -31,6 +31,13 @@ public static class Templates
         [
             .. new[] { (3, "cyclopropane"), (4, "cyclobutane"), (5, "cyclopentane"), (6, "cyclohexane"), (7, "cycloheptane"), (8, "cyclooctane") }
                 .Select(t => new TemplateItem(t.Item2, Polygon(t.Item1))),
+            new("cyclononane", Polygon(9)),
+            new("cyclodecane", Polygon(10)),
+            new("cyclopentene", PolygonWithDoubles(5, 0)),
+            new("cyclohexene", PolygonWithDoubles(6, 0)),
+            new("cyclohexa-1,3-diene", PolygonWithDoubles(6, 0, 2)),
+            new("cyclohexa-1,4-diene", PolygonWithDoubles(6, 0, 3)),
+            new("cyclooctatetraene", PolygonWithDoubles(8, 0, 2, 4, 6)),
         ]),
         new("Conformações", "Conformers", "",
         [
@@ -38,6 +45,12 @@ public static class Templates
             new("cyclohexane (chair, axial/equatorial)", Chair(true), true),
             new("cyclohexane (boat)", Boat(), true),
             new("cyclohexane (chair, flipped)", Chair(false, flip: true), true),
+            new("methylcyclohexane (chair, equatorial)", ChairWith((0, false, "C")), true),
+            new("methylcyclohexane (chair, axial)", ChairWith((0, true, "C")), true),
+            new("tert-butylcyclohexane (chair, equatorial)", ChairWith((0, false, "tBu")), true),
+            new("cyclohexanol (chair, equatorial OH)", ChairWith((0, false, "OH")), true),
+            new("trans-1,4-dimethylcyclohexane (diequatorial)", ChairWith((0, false, "C"), (3, false, "C")), true),
+            new("cis-1,4-dimethylcyclohexane (axial/equatorial)", ChairWith((0, true, "C"), (3, false, "C")), true),
         ]),
         new("Aromáticos", "Aromatics", "",
         [
@@ -85,6 +98,9 @@ public static class Templates
             new("β-D-mannopyranose", Pyranose(up: [true, true, true, false])),
             new("D-glucose (Fischer)", Fischer([true, false, true, true])),
             new("D-galactose (Fischer)", Fischer([true, false, false, true])),
+            new("α-D-galactopyranose", Pyranose(up: [false, false, true, true])),
+            new("α-D-mannopyranose", Pyranose(up: [false, true, true, false])),
+            new("D-mannose (Fischer)", Fischer([false, false, true, true])),
             new("β-D-fructofuranose", Fructofuranose()),
             new("β-D-ribofuranose", Furanose(deoxy: false)),
             new("2-deoxy-β-D-ribofuranose", Furanose(deoxy: true)),
@@ -117,6 +133,7 @@ public static class Templates
             new("ruthenocene", Inorganic.Build("Cp2Ru")!),
             new("titanocene dichloride", Inorganic.Build("Cp2TiCl2")!),
             new("zirconocene dichloride", Inorganic.Build("Cp2ZrCl2")!),
+            .. Complexes(("nickelocene", "Cp2Ni"), ("cobaltocene", "Cp2Co"), ("osmocene", "Cp2Os"), ("vanadocene", "Cp2V")),
             new("[Cp*RhCl2]2", Inorganic.Build("[Cp*RhCl2]2")!),
             new("[Cp*IrCl2]2", Inorganic.Build("[Cp*IrCl2]2")!),
             new("[RuCl2(p-cymene)]2", Inorganic.Build("[RuCl2(p-cymene)]2")!),
@@ -130,6 +147,8 @@ public static class Templates
             new("trigonal bipyramidal: Fe(CO)5", Inorganic.Build("Fe(CO)5")!),
             new("octahedral: Cr(CO)6", Inorganic.Build("Cr(CO)6")!),
             new("[Ru(bpy)3]2+", Inorganic.Build("[Ru(bpy)3]2+")!),
+            .. Complexes(("tetrahedral: Ni(CO)4", "Ni(CO)4"), ("square planar: [Ni(CN)4]2−", "[Ni(CN)4]2-"), ("square planar: [PdCl4]2−", "[PdCl4]2-"),
+                ("octahedral: [Fe(CN)6]4−", "[Fe(CN)6]4-"), ("octahedral: [Co(H2O)6]2+", "[Co(H2O)6]2+"), ("tetrahedral: [CoCl4]2−", "[CoCl4]2-")),
         ]),
         new("Geometria molecular (VSEPR)", "Molecular geometry (VSEPR)", "",
         [
@@ -485,6 +504,56 @@ public static class Templates
         return m;
     }
 
+
+    /// <summary>
+    /// Cadeira com substituintes: em cada posição (0 a 5) um grupo axial ou equatorial (carbono de metila, OH, tBu…).
+    /// Os outros H ficam implícitos, como no desenho de livro.
+    /// </summary>
+    private static Molecule ChairWith(params (int K, bool Axial, string Group)[] subs)
+    {
+        var m = new Molecule();
+        var p = Enumerable.Range(0, 6)
+            .Select(k => Project(new Point3D(Math.Cos(Math.PI * k / 3), Math.Sin(Math.PI * k / 3), k % 2 == 0 ? 0.3 : -0.3)))
+            .Select(q => new Point(q.X * 1.8, q.Y * 1.5)).ToArray();
+        var atoms = p.Select(q => m.AddAtom(q.X, q.Y)).ToList();
+        for (var k = 0; k < 6; k++) m.AddBond(atoms[k], atoms[(k + 1) % 6]);
+        var center = new Point(p.Average(q => q.X), p.Average(q => q.Y));
+        foreach (var (k, axial, group) in subs)
+        {
+            var a = atoms[k];
+            Point at;
+            if (axial) at = a.Position + new Vector(0, k % 2 == 0 ? -0.9 : 0.9);
+            else
+            {
+                var parallel = atoms[(k + 2) % 6].Position - atoms[(k + 1) % 6].Position;
+                parallel.Normalize();
+                if (Vector.Multiply(parallel, a.Position - center) < 0) parallel = -parallel;
+                at = a.Position + parallel * 0.9;
+            }
+            m.AddBond(a, m.AddAtom(at.X, at.Y, group));
+        }
+        Scale(m);
+        return m;
+    }
+
+    /// <summary>Anel com duplas nas ligações indicadas (0 = entre o átomo 0 e o 1).</summary>
+    private static Molecule PolygonWithDoubles(int n, params int[] doubles)
+    {
+        var m = Polygon(n);
+        foreach (var i in doubles) Double(m, m.Atoms[i], m.Atoms[(i + 1) % n]);
+        return m;
+    }
+
+    /// <summary>Complexos que o montador entende (os que ele recusar ficam de fora, sem quebrar a biblioteca).</summary>
+    private static IEnumerable<TemplateItem> Complexes(params (string Name, string Formula)[] list)
+    {
+        foreach (var (name, formula) in list)
+        {
+            Molecule? m = null;
+            try { m = Inorganic.Build(formula); } catch { }
+            if (m is { Atoms.Count: > 0 }) yield return new TemplateItem(name, m);
+        }
+    }
     /// <summary>Bote: base em paralelogramo e as duas pontas (proa e popa) para cima.</summary>
     private static Molecule Boat()
     {

@@ -43,6 +43,9 @@ public sealed partial class MoleculeCanvas : Canvas
     private readonly HashSet<Atom> _selectedAtoms = [];
     private readonly HashSet<Arrow> _selectedArrows = [];
     private readonly HashSet<Shape> _selectedShapes = [];
+    /// <summary>Ligações hápticas selecionadas sozinhas (clique na linha do anel ao metal).</summary>
+    private readonly HashSet<HaptoBond> _selectedHaptos = [];
+    private HaptoBond? _downHapto;
     private readonly List<Point> _lasso = [];
     private Shape? _downShape;
     private Shape? _hoseEnd;
@@ -137,7 +140,13 @@ public sealed partial class MoleculeCanvas : Canvas
     public IReadOnlySet<Atom> SelectedAtoms => _selectedAtoms;
     public IReadOnlySet<Arrow> SelectedArrows => _selectedArrows;
     public IReadOnlySet<Shape> SelectedShapes => _selectedShapes;
-    public bool HasSelection => _selectedAtoms.Count > 0 || _selectedArrows.Count > 0 || _selectedShapes.Count > 0;
+    public bool HasSelection => _selectedAtoms.Count > 0 || _selectedArrows.Count > 0 || _selectedShapes.Count > 0 || _selectedHaptos.Count > 0;
+
+    /// <summary>Clique duplo em colchetes: a janela principal pergunta o n.</summary>
+    public event Action<Shape>? EnclosureEditRequested;
+
+    /// <summary>Ligações hápticas selecionadas.</summary>
+    public IReadOnlyCollection<HaptoBond> SelectedHaptos => _selectedHaptos;
 
     /// <summary>Forma desenhada pela ferramenta de formas, e se leva sombra e preenchimento.</summary>
     public ShapeKind ShapeKind { get; set; } = ShapeKind.Rectangle;
@@ -185,6 +194,7 @@ public sealed partial class MoleculeCanvas : Canvas
     public void ClearSelection()
     {
         if (!HasSelection) return;
+        _selectedHaptos.Clear();
         _selectedAtoms.Clear();
         _selectedArrows.Clear();
         _selectedShapes.Clear();
@@ -218,6 +228,7 @@ public sealed partial class MoleculeCanvas : Canvas
         foreach (var a in _selectedAtoms) Molecule.RemoveAtom(a);
         foreach (var r in _selectedArrows) Molecule.Arrows.Remove(r);
         foreach (var s in _selectedShapes) Molecule.Shapes.Remove(s);
+        foreach (var h in _selectedHaptos) Molecule.Haptos.Remove(h);
         ClearSelection();
         _document.RaiseChanged();
     }
@@ -318,6 +329,8 @@ public sealed partial class MoleculeCanvas : Canvas
         _downBond = _downAtom is null ? Editing.BondNear(Molecule, _down) : null;
         _downArrow = _downAtom is null && _downBond is null ? Editing.ArrowNear(Molecule, _down) : null;
         _downShape = _downAtom is null && _downBond is null && _downArrow is null ? Editing.ShapeNear(Molecule, _down) : null;
+        _downHapto = _downAtom is null && _downBond is null && _downArrow is null && _tool is Tool.Select or Tool.Lasso ? Editing.HaptoNear(Molecule, _down, 0.25) : null;
+        if (_downHapto is not null) _downShape = null;
         _downRing = _tool == Tool.Hapto ? Editing.RingNear(Molecule, _down) : null;
         _lasso.Clear();
         if (_tool == Tool.Lasso) _lasso.Add(_down);
@@ -347,19 +360,23 @@ public sealed partial class MoleculeCanvas : Canvas
 
         // Clique duplo numa caixa de texto abre a edição.
         if (_tool is Tool.Select or Tool.Lasso && _clickCount >= 2 && _downShape is { Kind: ShapeKind.Text } note) { OpenNoteEditor(note, _down); return; }
+        // Clique duplo nos colchetes ou parênteses: muda o n (número ou letra).
+        if (_tool is Tool.Select or Tool.Lasso && _clickCount >= 2 && _downShape is { Kind: ShapeKind.Brackets or ShapeKind.Parens } enclosure) { _pressed = false; EnclosureEditRequested?.Invoke(enclosure); return; }
 
-        if (_tool is Tool.Select or Tool.Lasso && (_downAtom is not null || _downBond is not null || _downArrow is not null || _downShape is not null))
+        if (_tool is Tool.Select or Tool.Lasso && (_downAtom is not null || _downBond is not null || _downArrow is not null || _downShape is not null || _downHapto is not null))
         {
             var additive = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
             var already = (_downAtom is not null && _selectedAtoms.Contains(_downAtom))
                        || (_downBond is not null && _selectedAtoms.Contains(_downBond.A) && _selectedAtoms.Contains(_downBond.B))
                        || (_downArrow is not null && _selectedArrows.Contains(_downArrow))
-                       || (_downShape is not null && _selectedShapes.Contains(_downShape));
+                       || (_downShape is not null && _selectedShapes.Contains(_downShape))
+                       || (_downHapto is not null && _selectedHaptos.Contains(_downHapto));
             if (_clickCount >= 2 && (_downAtom is not null || _downBond is not null)) already = false;
             if (!already)
             {
-                if (!additive) { _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear(); }
-                if (_downArrow is not null) _selectedArrows.Add(_downArrow);
+                if (!additive) { _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear(); _selectedHaptos.Clear(); }
+                if (_downHapto is not null) _selectedHaptos.Add(_downHapto);
+                else if (_downArrow is not null) _selectedArrows.Add(_downArrow);
                 else if (_downShape is not null) _selectedShapes.Add(_downShape);
                 else _selectedAtoms.UnionWith(PointSelection(_downAtom, _downBond, _clickCount >= 2));
                 Arrangement.ExpandGroups(Molecule, _selectedAtoms, _selectedArrows, _selectedShapes);
@@ -1112,6 +1129,7 @@ public sealed partial class MoleculeCanvas : Canvas
             SelectedAtoms = _selectedAtoms,
             SelectedArrows = _selectedArrows,
             SelectedShapes = _selectedShapes,
+            SelectedHaptos = _selectedHaptos,
             HoverAtom = _pressed || _tool == Tool.Eraser ? null : _hoverAtom,
             HoverBond = _pressed || _tool == Tool.Eraser ? null : _hoverBond,
             EraseTarget = _pressed || _tool != Tool.Eraser ? null : _eraseTarget,
@@ -1384,6 +1402,7 @@ public sealed partial class MoleculeCanvas : Canvas
 
     internal void SelectShapeForTest(Shape s) { _selectedShapes.Add(s); }
     internal void SelectShapesForTest(IEnumerable<Shape> shapes) { ClearSelection(); foreach (var s in shapes) _selectedShapes.Add(s); }
+    internal void SelectArrowForTest(Arrow r) { ClearSelection(); _selectedArrows.Add(r); }
 
     /// <summary>Mangueira arrastada sem a peça: a ponta presa àquela peça se solta (e reencaixa onde for solta).</summary>
     private void DetachMovingHoses()

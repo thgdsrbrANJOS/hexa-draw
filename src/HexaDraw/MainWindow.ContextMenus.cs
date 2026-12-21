@@ -30,6 +30,9 @@ public partial class MainWindow
         }, "Sentido das setas invertido.", "Arrow direction reversed."), "\uE8CB"));
         _arrowMenu.Items.Add(item("Pontas nos dois lados", "Heads on both ends", "", (_, _) => ArrowEdit(r => r.Kind = ArrowKind.Resonance,
             "Setas com ponta nos dois lados.", "Arrows with heads on both ends."), "\uE8AB"));
+        _arrowMenu.Items.Add(item("Marcar como não reação (X vermelho)", "Mark as no reaction (red X)", "", (_, _) => { if (Canvas.MarkArrowsCrossed(false) > 0) StatusText.Text = L.T("Seta marcada com o X de não reação. O X é um texto: clique nele para trocar cor, fonte e tamanho.", "Arrow marked with the no-reaction X. The X is text: click it to change color, font and size."); }, "\uE711"));
+        _arrowMenu.Items.Add(item("Marcar como não equilíbrio (X vermelho)", "Mark as no equilibrium (red X)", "", (_, _) => { if (Canvas.MarkArrowsCrossed(true) > 0) StatusText.Text = L.T("Seta de equilíbrio marcada com o X. O X é um texto: clique nele para trocar cor, fonte e tamanho.", "Equilibrium arrow marked with the X. The X is text: click it to change color, font and size."); }, "\uE711"));
+        _arrowMenu.Items.Add(item("Tirar o X", "Remove the X", "", (_, _) => { if (Canvas.RemoveArrowCross() > 0) StatusText.Text = L.T("X tirado da seta.", "X removed from the arrow."); }, ""));
         _arrowMenu.Items.Add(new Separator());
         var kinds = item("Tipo", "Type", "", (_, _) => { }, "");
         foreach (var (kind, pt, en) in new (ArrowKind, string, string)[]
@@ -157,7 +160,7 @@ public partial class MainWindow
     {
         var current = Canvas.SelectedShapes.FirstOrDefault(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens);
         var text = Dialog.Prompt(this, below ? L.T("Texto embaixo", "Text below") : L.T("Texto em cima", "Text above"),
-            below ? L.T("Escreva o que vai embaixo, à direita (por exemplo n, 2 ou x + y).", "Type what goes below, on the right (for example n, 2 or x + y).")
+            below ? L.T("Escreva o n, embaixo à direita: uma letra (n, m, x) ou um número. Com número em volta de carbonos, como (CH2)5, o programa entende a molécula inteira (fórmula, massa e 3D).", "Type the n, below on the right: a letter (n, m, x) or a number. With a number around carbons, such as (CH2)5, the program understands the whole molecule (formula, mass and 3D).")
                   : L.T("Escreva o que vai em cima, à direita (por exemplo ‡, 2+ ou •+).", "Type what goes above, on the right (for example ‡, 2+ or •+)."),
             (below ? current?.Below : current?.Above) ?? "");
         if (text is null) return;

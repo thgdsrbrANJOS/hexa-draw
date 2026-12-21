@@ -250,6 +250,7 @@ public sealed class ShapePicker : ToolFlyout
         AddKind(ShapeKind.Brackets, "Colchetes grandes (arraste para moldar)", "Large brackets (drag to shape)", "M7,3 L4,3 L4,19 L7,19 M15,3 L18,3 L18,19 L15,19");
         AddKind(ShapeKind.Parens, "Parênteses grandes", "Large parentheses", "M8,3 C3,8 3,14 8,19 M14,3 C19,8 19,14 14,19");
         AddKind(ShapeKind.Brackets, "Colchetes de polímero (n embaixo)", "Polymer brackets (n below)", "M6,4 L4,4 L4,16 L6,16 M14,4 L16,4 L16,16 L14,16 M17.5,15 L17.5,20 M17.5,17 Q20,15 20.5,17 L20.5,20", below: "n");
+        AddKind(ShapeKind.Parens, "Parênteses de repetição ( )n: (CH2)n, com n número ou letra", "Repeat parentheses ( )n: (CH2)n, n a number or a letter", "M7,4 C4,7 4,13 7,16 M13,4 C16,7 16,13 13,16 M17.5,15 L17.5,20 M17.5,17 Q20,15 20.5,17 L20.5,20", below: "n");
         AddKind(ShapeKind.Brackets, "Colchetes de intermediário (‡ em cima)", "Intermediate brackets (‡ above)", "M6,6 L4,6 L4,19 L6,19 M14,6 L16,6 L16,19 L14,19 M19,1 L19,7 M17,2.5 L21,2.5 M17,5 L21,5", above: "‡");
         root.Children.Add(row);
 

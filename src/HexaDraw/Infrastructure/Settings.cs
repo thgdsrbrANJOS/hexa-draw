@@ -54,6 +54,8 @@ public sealed class Settings
     public double View3DSpecular { get; set; } = 0.55;
     public bool View3DDepthCue { get; set; }
     public string View3DBackground { get; set; } = "white";
+    /// <summary>Qualidade gráfica do 3D: "high", "medium" ou "low" (menos resolução e sem efeitos pesados ao girar).</summary>
+    public string View3DQuality { get; set; } = "high";
 
     public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HexaDraw");
     private static string FilePath => Path.Combine(Folder, "settings.json");

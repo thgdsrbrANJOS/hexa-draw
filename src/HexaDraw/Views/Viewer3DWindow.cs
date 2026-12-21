@@ -119,6 +119,7 @@ public sealed class Viewer3DWindow : Window
         _hint.Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0x70, 0x78, 0x74));
         _hint.IsHitTestVisible = false;
         stage.Children.Add(_hint);
+        stage.Children.Add(BuildPerformanceOverlay());
         _viewport.Child = stage;
         _viewport.Cursor = Cursors.SizeAll;
         _viewport.MouseLeftButtonDown += OnDown;
@@ -133,6 +134,7 @@ public sealed class Viewer3DWindow : Window
         var panel = new StackPanel { Margin = new Thickness(12, 10, 12, 12) };
         panel.Children.Add(MoleculeCard());
         panel.Children.Add(StyleCard());
+        panel.Children.Add(PerformanceCard());
         panel.Children.Add(FinishCard());
         panel.Children.Add(OptimizeCard());
         panel.Children.Add(ExportCard());
@@ -492,7 +494,8 @@ public sealed class Viewer3DWindow : Window
         _version++;
         // Rascunho em movimento: telas grandes desenham em resolução menor (no máximo ~0,6 MP), o que mantém o giro e o
         // zoom acompanhando o mouse; a versão final, nítida, vem quando a imagem para.
-        var res = Math.Min(1, Math.Sqrt(600_000.0 / ((double)w * h)));
+        var quality = Quality();
+        var res = Math.Min(1, Math.Sqrt(quality.MaxPixels / ((double)w * h)));
         if (res > 0.9) res = 1;
         var rw = Math.Max(2, (int)(w * res));
         var rh = Math.Max(2, (int)(h * res));
@@ -505,8 +508,12 @@ public sealed class Viewer3DWindow : Window
             cam.PanX *= res;
             cam.PanY *= res;
         }
-        var px = _quick.Render(_structure, _positions, cam, _options with { Supersample = (long)rw * rh <= 700_000 ? 2 : 1 }, rw, rh);
+        // Rascunho em movimento: sem superamostragem; oclusão e sombras conforme a qualidade escolhida.
+        var draft = _options with { Supersample = quality.DraftSs, AmbientOcclusion = _options.AmbientOcclusion && quality.DraftAo, Shadows = _options.Shadows && quality.DraftShadows };
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var px = _quick.Render(_structure, _positions, cam, draft, rw, rh);
         Present(px, rw, rh, res);
+        TrackFrame(watch.Elapsed.TotalMilliseconds);
         if (scheduleFinal && !_spinning) { _idle.Stop(); _idle.Start(); }
     }
 
@@ -521,7 +528,7 @@ public sealed class Viewer3DWindow : Window
         var pos = (V3[])_positions.Clone();
         var cam = _camera.Copy();
         // Antisserrilhado: 3×3 amostras por pixel na imagem parada (2×2 em telas muito grandes).
-        var ss = (long)w * h <= 2_500_000 ? 3 : 2;
+        var ss = Math.Min(Quality().FinalSs, (long)w * h <= 2_500_000 ? 3 : 2);
         var opt = _options with { Supersample = ss };
         byte[] px;
         try { px = await Task.Run(() => _final.Render(s, pos, cam, opt, w, h)); }
@@ -529,6 +536,128 @@ public sealed class Viewer3DWindow : Window
         if (version == _version) Present(px, w, h);
     }
 
+
+    // ------------------------------------------------------------------ desempenho
+
+    private readonly TextBlock _fps = new()
+    {
+        FontSize = 11.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 10, 0, 0), IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, FontFamily = new FontFamily("Consolas"),
+    };
+    private readonly Border _lowWarning = new()
+    {
+        Margin = new Thickness(10, 30, 0, 0), Padding = new Thickness(10, 6, 6, 6), CornerRadius = new CornerRadius(6), MaxWidth = 380,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed,
+        Background = new SolidColorBrush(Color.FromArgb(0xF0, 0xFF, 0xF4, 0xCE)), BorderBrush = new SolidColorBrush(Color.FromRgb(0xE0, 0xB8, 0x4A)), BorderThickness = new Thickness(1),
+    };
+    /// <summary>O aviso de desempenho fechado não volta até o programa ser aberto de novo.</summary>
+    private static bool _lowWarningDismissed;
+    private double _fpsAverage = 60;
+    private DateTime? _lowSince, _okSince;
+    private bool _frameHooked, _frameDirty;
+
+    /// <summary>Qualidade gráfica: resolução do rascunho em movimento, superamostragem e efeitos.</summary>
+    private (double MaxPixels, int DraftSs, bool DraftAo, bool DraftShadows, int FinalSs) Quality() => Settings.Current.View3DQuality switch
+    {
+        "low" => (160_000, 1, false, false, 1),
+        "medium" => (360_000, 1, false, true, 2),
+        _ => (600_000, 1, true, true, 3),
+    };
+
+    private UIElement BuildPerformanceOverlay()
+    {
+        var panel = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        _fps.Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0x55, 0x60, 0x5C));
+        panel.Children.Add(_fps);
+        var text = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0x3B, 0x00)), VerticalAlignment = VerticalAlignment.Center };
+        text.SetBinding(TextBlock.TextProperty, Loc("O computador está sem desempenho suficiente para este modelo. Para ficar mais fluido, diminua a Qualidade gráfica no painel à direita (Desempenho).",
+                                                   "This computer lacks the performance for this model. For smoother motion, lower the Graphics quality in the panel on the right (Performance)."));
+        var close = new Button { Content = "\uE711", FontSize = 10, Width = 22, Height = 22, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand };
+        close.SetResourceReference(StyleProperty, "TitleButton");
+        close.SetResourceReference(Control.FontFamilyProperty, "F.Icons");
+        close.Foreground = text.Foreground;
+        close.Click += (_, _) => { _lowWarningDismissed = true; _lowWarning.Visibility = Visibility.Collapsed; };
+        var row = new DockPanel();
+        DockPanel.SetDock(close, Dock.Right);
+        row.Children.Add(close);
+        row.Children.Add(text);
+        _lowWarning.Child = row;
+        panel.Children.Add(_lowWarning);
+        return panel;
+    }
+
+    /// <summary>
+    /// FPS do desenho em movimento (média móvel do tempo de cada quadro) e o aviso, com folga para não ficar piscando:
+    /// aparece só depois de 3 s seguidos abaixo de 20 e some só depois de 3 s seguidos acima de 25. Entre 20 e 25 nada
+    /// muda. Fechado, não volta nesta sessão.
+    /// </summary>
+    private void TrackFrame(double milliseconds)
+    {
+        var instant = Math.Min(60, 1000 / Math.Max(1, milliseconds + 2));
+        _fpsAverage += (instant - _fpsAverage) * 0.15;
+        _fps.Text = $"{Math.Round(_fpsAverage):0} FPS";
+        var now = DateTime.UtcNow;
+        if (_fpsAverage < 20) { _okSince = null; _lowSince ??= now; }
+        else if (_fpsAverage > 25) { _lowSince = null; _okSince ??= now; }
+        else { _lowSince = null; _okSince = null; }
+        if (_lowWarning.Visibility != Visibility.Visible && !_lowWarningDismissed && _lowSince is { } low && now - low >= TimeSpan.FromSeconds(3))
+            _lowWarning.Visibility = Visibility.Visible;
+        else if (_lowWarning.Visibility == Visibility.Visible && _okSince is { } ok && now - ok >= TimeSpan.FromSeconds(3))
+            _lowWarning.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Para o autoteste: alimenta o contador com tempos de quadro e diz se o aviso está visível.</summary>
+    internal bool FeedFramesForTest(double milliseconds, int frames, TimeSpan step)
+    {
+        for (var i = 0; i < frames; i++)
+        {
+            TrackFrame(milliseconds);
+            if (_lowSince is { } l) _lowSince = l - step;
+            if (_okSince is { } o) _okSince = o - step;
+        }
+        return _lowWarning.Visibility == Visibility.Visible;
+    }
+
+    /// <summary>Movimento do mouse: um desenho por quadro da tela, não um por evento (os eventos não se acumulam).</summary>
+    private void RequestQuick()
+    {
+        _frameDirty = true;
+        if (_frameHooked) return;
+        _frameHooked = true;
+        CompositionTarget.Rendering += OnFrame;
+    }
+
+    private void OnFrame(object? sender, EventArgs e)
+    {
+        if (!_frameDirty)
+        {
+            CompositionTarget.Rendering -= OnFrame;
+            _frameHooked = false;
+            return;
+        }
+        _frameDirty = false;
+        RenderQuick();
+    }
+
+    private Border PerformanceCard()
+    {
+        var card = Card("Desempenho", "Performance", out var body);
+        body.Children.Add(Label("Qualidade gráfica", "Graphics quality"));
+        void Pick(string q) { Settings.Current.View3DQuality = q; Settings.Save(); _fpsAverage = 60; _lowSince = null; RenderQuick(scheduleFinal: true); }
+        var q = Settings.Current.View3DQuality;
+        body.Children.Add(Pills("quality3d",
+        [
+            ("Alta", "High", q == "high", () => Pick("high")),
+            ("Média", "Medium", q == "medium", () => Pick("medium")),
+            ("Baixa", "Low", q == "low", () => Pick("low")),
+        ]));
+        var note = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        note.SetBinding(TextBlock.TextProperty, Loc("Média e Baixa giram com menos resolução e sem sombras ou oclusão no movimento. A imagem parada continua nítida. O FPS aparece no canto do modelo.",
+                                                    "Medium and Low rotate at lower resolution, without shadows or occlusion while moving. The still image stays sharp. FPS shows in the corner of the model."));
+        body.Children.Add(note);
+        return card;
+    }
     // ------------------------------------------------------------------ mouse e teclado
 
     private void OnDown(object sender, MouseButtonEventArgs e)
@@ -556,7 +685,7 @@ public sealed class Viewer3DWindow : Window
         }
         else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) _camera.Rotate(0, 0, d.X * 0.01);
         else _camera.Rotate(d.X * 0.01, d.Y * 0.01);
-        RenderQuick();
+        RequestQuick();
     }
 
     private void OnUp(object sender, MouseButtonEventArgs e)

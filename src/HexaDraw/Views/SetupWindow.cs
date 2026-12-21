@@ -17,10 +17,10 @@ namespace HexaDraw.Views;
 public sealed class SetupWindow : Window
 {
     /// <summary>Muda quando o texto dos termos mudar: o assistente volta a aparecer uma vez.</summary>
-    public const int TermsVersion = 1;
+    public const int TermsVersion = 2;
 
-    private readonly string[] _titlesPt = ["Boas-vindas", "Termos de uso", "Privacidade", "Licenças", "Verificação do sistema", "Pronto"];
-    private readonly string[] _titlesEn = ["Welcome", "Terms of use", "Privacy", "Licenses", "System check", "Ready"];
+    private readonly string[] _titlesPt = ["Boas-vindas", "Termos de uso", "Política de privacidade", "Licenças", "Instalação", "Concluído"];
+    private readonly string[] _titlesEn = ["Welcome", "Terms of use", "Privacy policy", "Licenses", "Installation", "Finished"];
     private readonly List<FrameworkElement> _pages = [];
     private readonly List<(Border Dot, TextBlock Number, TextBlock Text)> _steps = [];
     private readonly Button _back = new() { MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
@@ -28,6 +28,16 @@ public sealed class SetupWindow : Window
     private readonly Button _decline = new() { MinWidth = 110 };
     private readonly CheckBox _accept = new() { Margin = new Thickness(0, 14, 0, 0) };
     private readonly CheckBox _autoUpdate = new() { Margin = new Thickness(0, 8, 0, 14) };
+    private readonly CheckBox _openNow = new() { Margin = new Thickness(0, 6, 0, 0), IsChecked = true };
+    private readonly CheckBox _openSite = new() { Margin = new Thickness(0, 6, 0, 0) };
+    private readonly StackPanel _tasks = new() { Margin = new Thickness(0, 4, 0, 0) };
+    private readonly Border _taskTrack = new() { Height = 6, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 10, 0, 4) };
+    private readonly Border _taskFill = new() { Height = 6, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+    private bool _installed;
+
+    /// <summary>Escolhas da tela final: abrir o programa agora e a página do projeto no GitHub.</summary>
+    public bool OpenNow => _openNow.IsChecked == true;
+    public bool OpenSite => _openSite.IsChecked == true;
     private readonly StackPanel _checks = new();
     private readonly TextBlock _checkSummary = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
     private int _page;
@@ -147,14 +157,28 @@ public sealed class SetupWindow : Window
     private FrameworkElement WelcomePage()
     {
         var p = Page("Bem-vindo ao HexaDraw", "Welcome to HexaDraw");
-        Para(p, $"Versão {Version}. O programa já está instalado e pronto. Antes de começar, leia os termos de uso e a política de privacidade, veja as licenças dos componentes e a verificação do seu computador. Leva menos de um minuto.",
-                $"Version {Version}. The program is installed and ready. Before you start, read the terms of use and the privacy policy, see the component licenses and the check of your computer. It takes less than a minute.");
+        // Idioma do programa, escolhido logo de início (a instalação inteira muda na hora).
+        var lang = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
+        var label = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        label.SetBinding(TextBlock.TextProperty, Loc("Idioma:", "Language:"));
+        lang.Children.Add(label);
+        foreach (var (text, english) in new[] { ("Português (Brasil)", false), ("English", true) })
+        {
+            var b = new RadioButton { Content = text, GroupName = "setup-lang", IsChecked = L.IsEnglish == english, Margin = new Thickness(0, 0, 6, 0) };
+            b.SetResourceReference(StyleProperty, "PillButton");
+            b.Checked += (_, _) => { L.SetEnglish(english); Settings.Current.Language = english ? "en" : "pt"; };
+            L.Changed += () => b.IsChecked = L.IsEnglish == english;
+            lang.Children.Add(b);
+        }
+        p.Children.Add(lang);
+        Para(p, $"Este assistente conclui a instalação do HexaDraw {Version}: termos de uso, política de privacidade, licenças dos componentes e a instalação do que o programa usa no Windows. Leva menos de um minuto.",
+                $"This wizard completes the installation of HexaDraw {Version}: terms of use, privacy policy, component licenses and installing what the program uses in Windows. It takes less than a minute.");
         Para(p, "O HexaDraw é um editor de estruturas químicas livre, gratuito e de código aberto: moléculas, reações, setas, vidraria e montagens de laboratório, com cópia direta para o Word, formato CDX, visualização em 3D e busca no PubChem.",
                 "HexaDraw is a free and open-source chemical structure editor: molecules, reactions, arrows, glassware and lab setups, with direct copy to Word, CDX format, 3D view and PubChem search.");
         Bullets(p,
             ("Instalado só para o seu usuário, sem pedir senha de administrador.", "Installed for your user only, without an administrator password."),
             ("Atualiza sozinho, se você quiser (dá para desligar depois em Configurações).", "Updates itself if you want (you can turn this off later in Settings)."),
-            ("Desinstala pelo Windows, em Configurações > Aplicativos, sem deixar registros para trás.", "Uninstalls from Windows Settings > Apps, leaving no registry entries behind."));
+            ("Desinstala por Configurações > Aplicativos do Windows ou pelo atalho \"Desinstalar HexaDraw\" na pasta do programa.", "Uninstalls from Windows Settings > Apps or from the \"Uninstall HexaDraw\" shortcut in the program folder."));
         return p;
     }
 
@@ -224,24 +248,85 @@ public sealed class SetupWindow : Window
 
     private FrameworkElement CheckPage()
     {
-        var p = Page("Verificação do sistema", "System check");
-        Para(p, "O que o HexaDraw precisa e o que é opcional, conferido agora no seu computador.", "What HexaDraw needs and what is optional, checked now on your computer.");
+        var p = Page("Instalação dos componentes", "Installing components");
+        Para(p, "O que o HexaDraw precisa no seu computador, conferido agora, e a instalação no Windows.", "What HexaDraw needs on your computer, checked now, and the installation in Windows.");
         p.Children.Add(_checks);
         p.Children.Add(_checkSummary);
+        var sub = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 6) };
+        sub.SetBinding(TextBlock.TextProperty, Loc("Instalando", "Installing"));
+        p.Children.Add(sub);
+        _taskTrack.SetResourceReference(Border.BackgroundProperty, "B.Border");
+        _taskFill.SetResourceReference(Border.BackgroundProperty, "B.Accent");
+        _taskTrack.Child = _taskFill;
+        p.Children.Add(_taskTrack);
+        p.Children.Add(_tasks);
         return p;
+    }
+
+    /// <summary>Roda as etapas da instalação uma a uma, com o ícone de cada uma e a barra de progresso.</summary>
+    private async Task RunInstall()
+    {
+        if (_installed) return;
+        _tasks.Children.Clear();
+        var steps = Services.InstallTasks.Steps;
+        var rows = new List<TextBlock>();
+        foreach (var s in steps)
+        {
+            var icon = new TextBlock { Text = "\uE712", FontSize = 13, Width = 24 };
+            icon.SetResourceReference(TextBlock.FontFamilyProperty, "F.Icons");
+            icon.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+            var t = new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
+            t.SetBinding(TextBlock.TextProperty, Loc(s.Pt, s.En));
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+            DockPanel.SetDock(icon, Dock.Left);
+            row.Children.Add(icon);
+            row.Children.Add(t);
+            _tasks.Children.Add(row);
+            rows.Add(icon);
+        }
+        UpdateButtons();
+        for (var i = 0; i < steps.Count; i++)
+        {
+            rows[i].Text = "\uE895";
+            rows[i].SetResourceReference(TextBlock.ForegroundProperty, "B.Accent");
+            var run = steps[i].Run;
+            bool ok;
+            try { ok = await Task.Run(run); } catch (Exception ex) { App.LogError(ex); ok = false; }
+            await Task.Delay(220);
+            rows[i].Text = ok ? "\uE73E" : "\uE7BA";
+            rows[i].SetResourceReference(TextBlock.ForegroundProperty, ok ? "B.Accent" : "B.Danger");
+            _taskFill.Width = _taskTrack.ActualWidth * (i + 1) / steps.Count;
+        }
+        _installed = true;
+        UpdateButtons();
     }
 
     private FrameworkElement ReadyPage()
     {
-        var p = Page("Tudo pronto", "All set");
-        Para(p, "Últimas escolhas. Dá para mudar tudo depois em Configurações.", "Last choices. You can change everything later in Settings.");
-        _autoUpdate.SetBinding(ContentControl.ContentProperty, Loc("Atualizar sozinho quando sair uma versão nova", "Update automatically when a new version is out"));
-        _autoUpdate.SetResourceReference(ForegroundProperty, "B.Text");
-        p.Children.Add(_autoUpdate);
+        var p = Page("Obrigado por instalar o HexaDraw!", "Thank you for installing HexaDraw!");
+        Para(p, "A instalação terminou. O HexaDraw é feito com carinho e distribuído de graça para estudantes, professores e pesquisadores de química. Se ele for útil, conte para os colegas e deixe uma estrela no GitHub: isso ajuda o projeto a crescer.",
+                "The installation is finished. HexaDraw is made with care and given away for free to chemistry students, teachers and researchers. If it helps you, tell your colleagues and leave a star on GitHub: that helps the project grow.");
         Bullets(p,
             ("Ctrl+K busca e desenha pelo nome em inglês, CAS ou SMILES.", "Ctrl+K searches and draws by English name, CAS or SMILES."),
             ("\"Copiar para o Word\" cola um desenho que abre de novo no HexaDraw com clique duplo.", "\"Copy to Word\" pastes a drawing that opens again in HexaDraw with a double-click."),
             ("Passe o mouse sobre as ferramentas da esquerda para ver o que cada uma faz.", "Hover over the tools on the left to see what each one does."));
+        _autoUpdate.SetBinding(ContentControl.ContentProperty, Loc("Atualizar sozinho quando sair uma versão nova", "Update automatically when a new version is out"));
+        _openNow.SetBinding(ContentControl.ContentProperty, Loc("Abrir o HexaDraw agora", "Open HexaDraw now"));
+        _openSite.SetBinding(ContentControl.ContentProperty, Loc("Abrir a página do HexaDraw no GitHub", "Open the HexaDraw page on GitHub"));
+        foreach (var c in new[] { _autoUpdate, _openNow, _openSite })
+        {
+            c.SetResourceReference(ForegroundProperty, "B.Text");
+            c.Margin = new Thickness(0, 8, 0, 0);
+        }
+        var box = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        box.Children.Add(_openNow);
+        box.Children.Add(_openSite);
+        box.Children.Add(_autoUpdate);
+        p.Children.Add(box);
+        var sign = new TextBlock { FontSize = 12.5, Margin = new Thickness(0, 18, 0, 0), FontStyle = FontStyles.Italic };
+        sign.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        sign.SetBinding(TextBlock.TextProperty, Loc("Thiago Anjos, desenvolvedor do HexaDraw", "Thiago Anjos, HexaDraw developer"));
+        p.Children.Add(sign);
         return p;
     }
 
@@ -357,18 +442,20 @@ public sealed class SetupWindow : Window
             text.SetResourceReference(TextBlock.ForegroundProperty, i <= _page ? "B.Text" : "B.TextMuted");
         }
         if (_page == 4 && _checks.Children.Count == 0) FillChecks();
+        if (_page == 4 && !_installed && IsVisible && !Environment.GetCommandLineArgs().Contains("--selftest")) _ = RunInstall();
         UpdateButtons();
     }
 
     private void UpdateButtons()
     {
-        _back.Visibility = _page == 0 ? Visibility.Hidden : Visibility.Visible;
+        _back.Visibility = _page == 0 || _page == 5 ? Visibility.Hidden : Visibility.Visible;
         _decline.Visibility = _page == 1 ? Visibility.Visible : Visibility.Hidden;
-        _next.IsEnabled = _page != 1 || _accept.IsChecked == true;
+        _next.IsEnabled = (_page != 1 || _accept.IsChecked == true) && (_page != 4 || _installed || !IsVisible);
         _next.SetBinding(ContentControl.ContentProperty, _page switch
         {
             1 => Loc("Aceitar e continuar", "Accept and continue"),
-            5 => Loc("Começar a desenhar", "Start drawing"),
+            3 => Loc("Instalar", "Install"),
+            5 => Loc("Concluir", "Finish"),
             _ => Loc("Avançar", "Next"),
         });
     }
@@ -380,6 +467,7 @@ public sealed class SetupWindow : Window
         Settings.Current.AutoUpdate = _autoUpdate.IsChecked == true;
         Settings.Save();
         _accepted = true;
+        if (OpenSite) Open(Services.Updater.RepoUrl);
         Hide();
     }
 
@@ -395,14 +483,17 @@ public sealed class SetupWindow : Window
     }
 
     /// <summary>Mostra o assistente (modal sobre a janela principal). Devolve false se o usuário não aceitou os termos.</summary>
-    public bool Ask(Window owner)
+    public bool Ask(Window? owner)
     {
-        Owner = owner;
+        if (owner is { IsVisible: true }) Owner = owner;
         _accepted = false;
         _accept.IsChecked = false;
         _autoUpdate.IsChecked = Settings.Current.AutoUpdate;
+        _openNow.IsChecked = true;
+        _openSite.IsChecked = false;
         Show(0);
-        WindowFit.CenterOn(this, owner);
+        if (Owner is not null) WindowFit.CenterOn(this, Owner);
+        else { var wa = SystemParameters.WorkArea; Left = wa.Left + (wa.Width - Width) / 2; Top = wa.Top + (wa.Height - Height) / 2; WindowStartupLocation = WindowStartupLocation.Manual; }
         ShowDialog();
         return _accepted;
     }

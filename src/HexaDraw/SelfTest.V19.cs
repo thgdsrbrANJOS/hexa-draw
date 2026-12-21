@@ -1,0 +1,229 @@
+using HexaDraw.Chemistry;
+using HexaDraw.Drawing;
+using HexaDraw.Infrastructure;
+using System.IO;
+using System.Text;
+using System.Windows;
+
+namespace HexaDraw;
+
+/// <summary>Testes das funções da 1.9.0.</summary>
+public static partial class SelfTest
+{
+    private static string? _folder19;
+
+    private static void Run19Tests(MainWindow main, string folder, StringBuilder report)
+    {
+        _folder19 = folder;
+        Try(report, "Otimizar 2D de organometálicos pela repulsão dos pares (VSEPR)", () => VseprTest(main));
+        Try(report, "Selecionar e apagar a ligação háptica", () => HaptoSelectTest(main));
+        Try(report, "Colchetes com número: (CH2)n e CH3(CH2)5CH3", () => RepeatUnitsTest(main));
+        Try(report, "Setas de não reação e não equilíbrio com X vermelho", () => ArrowCrossTest(main));
+        Try(report, "Galeria das peças novas de vidraria e orbitais", () => NewGlassGalleryTest(main));
+        Try(report, "Tamanho da biblioteca de vidraria e de modelos", () => LibrarySizeTest());
+        Try(report, "3D: FPS, aviso com folga e qualidade gráfica", () => Viewer3DPerformanceTest(main));
+    }
+
+
+    /// <summary>Clique na linha da ligação háptica a seleciona sozinha; Delete apaga só ela (anel e metal ficam).</summary>
+    private static (bool Ok, string Note) HaptoSelectTest(MainWindow main)
+    {
+        var w = main.NewDocument();
+        var c = w.Canvas;
+        var mol = c.Molecule;
+        var fe = mol.AddAtom(10, 11, "Fe");
+        var ring = Ring(mol, new Point(10, 8.5), 0.85, -Math.PI / 2);
+        var h = new HaptoBond(ring, fe);
+        mol.Haptos.Add(h);
+        main.SelectToolForTest(Tool.Select);
+        var mid = new Point(10, (h.Center.Y + fe.Y) / 2);
+        c.PressAt(mid);
+        c.Release();
+        var selected = c.SelectedHaptos.Count == 1 && c.SelectedAtoms.Count == 0;
+        c.DeleteSelection();
+        var deleted = mol.Haptos.Count == 0 && mol.Atoms.Count == 6;
+        return (selected && deleted, $"clique seleciona a ligação háptica sozinha: {selected}; Delete apaga só ela: {deleted}");
+    }
+
+    /// <summary>
+    /// (CH2)n: texto CH3(CH2)5CH3 vira heptano; parênteses com 5 em volta do CH2 do meio contam C7H16 (fórmula e 3D); com
+    /// a letra n a cadeia fica como desenhada. E girar 180° um complexo deixa Fe e Cl em pé (print).
+    /// </summary>
+    private static (bool Ok, string Note) RepeatUnitsTest(MainWindow main)
+    {
+        var text = Abbreviations.FromText("CH3(CH2)5CH3", out _);
+        var textOk = text is not null && MolecularProperties.Of(text).Formula == "C7H16";
+        var branchRefused = RepeatUnits.FromCondensed("CH3CH(CH3)2") is null;
+        var mol = new Molecule();
+        var a = mol.AddAtom(0, 0);
+        var b = mol.AddAtom(0.87, -0.5);
+        var c = mol.AddAtom(1.73, 0);
+        mol.AddBond(a, b);
+        mol.AddBond(b, c);
+        var parens = new Shape { Kind = ShapeKind.Parens, X1 = 0.5, Y1 = -1.0, X2 = 1.25, Y2 = 0.1, Below = "5" };
+        mol.Shapes.Add(parens);
+        var five = MolecularProperties.Of(mol).Formula;
+        var expanded = RepeatUnits.Expand(mol, out _);
+        var chainOk = five == "C7H16" && expanded.Atoms.Count == 7 && expanded.Bonds.Count == 6;
+        parens.Below = "n";
+        var letter = MolecularProperties.Of(mol).Formula;
+        var letterOk = letter == "C3H8";
+
+        var w = main.NewDocument();
+        var cv = w.Canvas;
+        var m2 = cv.Molecule;
+        var fe = m2.AddAtom(10, 10, "Fe");
+        var cl = m2.AddAtom(11, 10, "Cl");
+        var oh = m2.AddAtom(9, 10, "OH");
+        m2.AddBond(fe, cl);
+        m2.AddBond(fe, oh);
+        cv.SelectAll();
+        cv.RotateSelection(180);
+        SnapCanvas(cv, cv.ScreenPointForTest(fe.Position), Path.Combine(_folder19!, "girar-180-rotulos.png"));
+        var turned = cl.X < fe.X && oh.X > fe.X;
+        return (textOk && branchRefused && chainOk && letterOk && turned,
+            $"texto CH3(CH2)5CH3: {text?.Atoms.Count} C ({textOk}); ramificação recusada: {branchRefused}; ( )5: {five}, {expanded.Atoms.Count} átomos ({chainOk}); ( )n: {letter} ({letterOk}); girou 180° com rótulos: {turned}");
+    }
+
+    /// <summary>Seta de reação e de equilíbrio marcadas com o X vermelho (texto agrupado, no meio); tirar o X funciona.</summary>
+    private static (bool Ok, string Note) ArrowCrossTest(MainWindow main)
+    {
+        var w = main.NewDocument();
+        var c = w.Canvas;
+        var mol = c.Molecule;
+        var r1 = new Arrow { X1 = 8, Y1 = 9, X2 = 12, Y2 = 9 };
+        var r2 = new Arrow { X1 = 8, Y1 = 11, X2 = 12, Y2 = 11, Kind = ArrowKind.Reaction };
+        mol.Arrows.Add(r1);
+        mol.Arrows.Add(r2);
+        c.SelectArrowForTest(r1);
+        c.MarkArrowsCrossed(false);
+        c.SelectArrowForTest(r2);
+        c.MarkArrowsCrossed(true);
+        var crosses = mol.Shapes.Where(Drawing.MoleculeCanvas.IsCross).ToList();
+        var centered = crosses.All(s => Math.Abs((s.X1 + s.X2) / 2 - 10) < 0.05);
+        var ok = crosses.Count == 2 && crosses.All(s => s.Color == Drawing.MoleculeCanvas.CrossColor) && r2.Kind == ArrowKind.Equilibrium
+            && crosses.Any(s => s.Group == r1.Group) && crosses.Any(s => s.Group == r2.Group) && centered;
+        c.ClearSelection();
+        SnapCanvas(c, c.ScreenPointForTest(new Point(10, 10)), Path.Combine(_folder19!, "setas-com-x.png"));
+        c.SelectArrowForTest(r1);
+        var removed = c.RemoveArrowCross() == 1 && mol.Shapes.Count(Drawing.MoleculeCanvas.IsCross) == 1;
+        return (ok && removed, $"X em {crosses.Count} setas, vermelho, no meio ({centered}), agrupado; segunda virou equilíbrio: {r2.Kind}; tirar o X: {removed}");
+    }
+
+    /// <summary>Vidraria com pelo menos 20 peças por seção; modelos com pelo menos 10 por seção, menos as de grupo pequeno.</summary>
+    private static (bool Ok, string Note) LibrarySizeTest()
+    {
+        var glass = Glassware.Categories.Select((c, i) => (c.Pt, N: Glassware.All.Count(p => p.Category == i))).ToList();
+        var small = new HashSet<string> { "DNA (nucleotídeos)", "RNA (nucleotídeos)" };   // só 4 nucleotídeos existem em cada
+        var templates = Templates.All.Select(c => (c.NamePt, N: c.Items.Count)).ToList();
+        var ok = glass.All(g => g.N >= 20) && templates.All(t => small.Contains(t.NamePt) || t.N >= 10);
+        return (ok, "vidraria: " + string.Join(", ", glass.Select(g => $"{g.Pt} {g.N}")) + " | modelos: " + string.Join(", ", templates.Select(t => $"{t.NamePt} {t.N}")));
+    }
+
+    /// <summary>Galeria das peças novas da 1.9 (print para conferir o desenho).</summary>
+    private static (bool Ok, string Note) NewGlassGalleryTest(MainWindow main)
+    {
+        var ids = new[]
+        {
+            "hirsch", "powder-funnel", "long-stem-funnel", "ribbed-funnel", "dropping-funnel", "sep-funnel-cyl", "thistle", "gooch", "fluted-paper", "syringe-filter",
+            "filter-adapter", "plastic-funnel", "fritted-buchner", "erlenmeyer-joint", "kjeldahl", "distilling-flask", "wash-bottle", "amber-bottle", "dropper-bottle", "schlenk-tube",
+            "pycnometer", "hydrometer", "glass-thermometer", "ostwald", "capillary", "pipette-bulb", "hamilton", "rubber-stopper", "u-tube", "glass-rod",
+            "tube-rack", "tube-holder", "screw-tube", "weigh-boat", "orb-2s", "orb-dxz", "orb-fz3", "orb-sp3d", "orb-sp3d2", "orb-sigma-anti",
+        };
+        var w = main.NewDocument();
+        var c = w.Canvas;
+        var missing = ids.Where(id => Glassware.Get(id) is null).ToList();
+        for (var i = 0; i < ids.Length; i++)
+            if (Glassware.Get(ids[i]) is not null)
+                c.Molecule.Shapes.Add(Glassware.Create(ids[i], new Point(3 + (i % 10) * 4.2, 4 + (i / 10) * 6.5), 0.8));
+        c.InvalidateVisual();
+        c.UpdateLayout();
+        SnapshotVisual(c, Path.Combine(_folder19!, "vidraria-nova.png"));
+        return (missing.Count == 0, missing.Count == 0 ? $"{ids.Length} peças novas desenhadas" : "faltam: " + string.Join(", ", missing));
+    }
+
+    /// <summary>
+    /// 3D: o aviso de pouco desempenho só aparece depois de 3 s abaixo de 20 FPS, não some entre 20 e 25 (sem piscar)
+    /// e some depois de 3 s acima de 25. Mede também o rascunho em movimento em cada qualidade.
+    /// </summary>
+    private static (bool Ok, string Note) Viewer3DPerformanceTest(MainWindow main)
+    {
+        var viewer = main.Viewer3DForTest;
+        var step = TimeSpan.FromMilliseconds(100);
+        var early = viewer.FeedFramesForTest(70, 12, step);    // ~14 FPS por pouco mais de 1 s: ainda não avisa
+        var late = viewer.FeedFramesForTest(70, 45, step);     // mais 4,5 s abaixo de 20: avisa
+        var band = viewer.FeedFramesForTest(43, 80, step);     // ~22 FPS: na faixa de folga, o aviso fica
+        var bandFlip = viewer.FeedFramesForTest(48, 40, step); // 20 FPS cravados: nada muda
+        var gone = viewer.FeedFramesForTest(10, 60, step);     // ~60 FPS por 6 s: some
+
+        var s = Structure3D.FromMolecule(Caffeine());
+        ForceField.Optimize(s);
+        var cam = new Camera3D { Zoom = 60 };
+        var times = new List<string>();
+        foreach (var (name, px, ao, shadows) in new[] { ("alta", 600_000, true, true), ("média", 360_000, false, true), ("baixa", 160_000, false, false) })
+        {
+            var w = (int)Math.Sqrt(px * 16 / 9.0);
+            var h = px / w;
+            var r = new Renderer3D();
+            var opt = new Render3DOptions { AmbientOcclusion = ao, Shadows = shadows, Supersample = 1 };
+            r.Render(s, s.Positions(), cam, opt, w, h);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < 5; i++) { cam.Rotate(0.05, 0.02); r.Render(s, s.Positions(), cam, opt, w, h); }
+            times.Add($"{name} {watch.Elapsed.TotalMilliseconds / 5:0} ms");
+        }
+        var ok = !early && late && band && bandFlip && !gone;
+        return (ok, $"aviso: 1 s baixo={early}, 4 s baixo={late}, faixa 20–25={band}/{bandFlip}, rápido={gone} · rascunho por quadro: {string.Join(", ", times)}");
+    }
+    private static List<Atom> Ring(Molecule mol, Point c, double r, double turn)
+    {
+        var ring = Enumerable.Range(0, 5).Select(i => mol.AddAtom(c.X + r * Math.Cos(turn + i * 2 * Math.PI / 5), c.Y + r * Math.Sin(turn + i * 2 * Math.PI / 5))).ToList();
+        for (var i = 0; i < 5; i++) mol.AddBond(ring[i], ring[(i + 1) % 5], i % 2 == 0 ? 2 : 1);
+        return ring;
+    }
+
+    private static double Deg(Point m, Point p) => Math.Atan2(p.Y - m.Y, p.X - m.X) * 180 / Math.PI;
+
+    /// <summary>
+    /// Ferroceno desenhado torto no plano (como no print do usuário) sai em pé, anéis opostos a 180°; Cp2TiCl2 sai com os
+    /// anéis abertos a 120° de um lado e os cloros do outro.
+    /// </summary>
+    private static (bool Ok, string Note) VseprTest(MainWindow main)
+    {
+        var w = main.NewDocument();
+        var c = w.Canvas;
+        var mol = c.Molecule;
+        var fe = mol.AddAtom(10, 10, "Fe");
+        var r1 = Ring(mol, new Point(9.4, 8.2), 0.85, 0.3);
+        var r2 = Ring(mol, new Point(8.6, 11.0), 0.85, 1.1);
+        mol.Haptos.Add(new HaptoBond(r1, fe));
+        mol.Haptos.Add(new HaptoBond(r2, fe));
+        Layout2D.Clean(mol, mol.Atoms.ToList());
+        Point Center(List<Atom> r) => new(r.Average(a => a.X), r.Average(a => a.Y));
+        var a1 = Deg(fe.Position, Center(r1));
+        var a2 = Deg(fe.Position, Center(r2));
+        var opposite = Math.Abs(Math.Abs(Math.IEEERemainder(a1 - a2, 360)) - 180) < 3;
+        var upright = Math.Abs(Math.Abs(a1) - 90) < 3;
+        var circles = mol.Haptos.All(h => h.Circle) && MolecularProperties.Of(mol).Formula.Contains("C10H10");
+        try { SnapCanvas(c, c.ScreenPointForTest(fe.Position), Path.Combine(_folder19!, "ferroceno-otimizado.png")); } catch (Exception ex) { return (false, $"print: {ex.Message}; Fe {fe.Position}; {a1:0} {a2:0}"); }
+
+        var w2 = main.NewDocument();
+        var m2 = w2.Canvas.Molecule;
+        var ti = m2.AddAtom(10, 10, "Ti");
+        var q1 = Ring(m2, new Point(9.0, 8.4), 0.85, 0.2);
+        var q2 = Ring(m2, new Point(10.2, 11.7), 0.85, 0.9);
+        var cl1 = m2.AddAtom(11.0, 9.8, "Cl");
+        var cl2 = m2.AddAtom(10.9, 10.6, "Cl");
+        m2.AddBond(ti, cl1, 1);
+        m2.AddBond(ti, cl2, 1);
+        m2.Haptos.Add(new HaptoBond(q1, ti));
+        m2.Haptos.Add(new HaptoBond(q2, ti));
+        Layout2D.Clean(m2, m2.Atoms.ToList());
+        var b1 = Deg(ti.Position, Center(q1));
+        var b2 = Deg(ti.Position, Center(q2));
+        var ringGap = Math.Abs(Math.IEEERemainder(b1 - b2, 360));
+        var clGap = Math.Abs(Math.IEEERemainder(Deg(ti.Position, cl1.Position) - Deg(ti.Position, cl2.Position), 360));
+        var bent = Math.Abs(ringGap - 120) < 5 && clGap > 60 && clGap < 100;
+        SnapCanvas(w2.Canvas, w2.Canvas.ScreenPointForTest(ti.Position), Path.Combine(_folder19!, "cp2ticl2-otimizado.png"));
+        return (opposite && upright && bent && circles, $"ferroceno com círculo nos Cp e C10H10: {circles}; ferroceno: anéis a {a1:0}° e {a2:0}° (opostos {opposite}, em pé {upright}); Cp2TiCl2: anéis a {ringGap:0}°, cloros a {clGap:0}° ({bent})");
+    }
+}

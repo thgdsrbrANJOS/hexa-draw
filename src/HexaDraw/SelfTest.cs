@@ -32,6 +32,12 @@ public static partial class SelfTest
         main.Canvas.Insert(Aspirin());
         main.Canvas.ClearSelection();
         report.AppendLine($"Aspirina desenhada: {MolecularProperties.Of(main.Canvas.Molecule).Formula}, SMILES {Smiles.Write(main.Canvas.Molecule)}");
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "19")
+        {
+            Run19Tests(main, folder, report);
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
         // HEXADRAW_SELFTEST=17: só os testes da 1.7 (para repetir rápido durante o desenvolvimento).
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "18")
         {
@@ -367,6 +373,7 @@ public static partial class SelfTest
         UpdaterTest(report);
         Run17Tests(main, folder, report);
         Run18Tests(main, folder, report);
+        Run19Tests(main, folder, report);
         TemplateGallery(folder, report);
         File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
         File.WriteAllBytes(Path.Combine(folder, "aspirina-word.png"),

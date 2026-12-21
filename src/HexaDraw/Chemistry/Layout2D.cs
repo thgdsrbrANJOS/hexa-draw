@@ -46,6 +46,7 @@ public static class Layout2D
         var start = mol.Atoms.ToDictionary(a => a, a => a.Position);
         // Anéis hápticos viram anéis em perspectiva (como nos livros) e ficam parados, junto com o metal e os
         // substituintes do anel; o resto (outros ligantes) se arruma em volta.
+        ArrangeMetalLigands(mol, free);
         free.ExceptWith(PerspectiveHaptoRings(mol, free));
         if (free.Count == 0) return mol.Atoms.Count(a => (a.Position - start[a]).Length > 1e-3);
         var nodes = mol.Atoms.ToDictionary(a => a, a => new Node(a, null));
@@ -149,6 +150,92 @@ public static class Layout2D
     }
 
 
+
+    /// <summary>
+    /// Ligantes de cada metal com anel háptico arrumados pela repulsão dos pares de elétrons (VSEPR), antes da
+    /// perspectiva: sanduíche (dois anéis e nada mais) fica em pé, anéis opostos a 180°; metaloceno dobrado (dois anéis e
+    /// outros ligantes, como Cp2TiCl2) abre os anéis a 120° de um lado e espalha os outros do lado de lá; nos demais
+    /// casos os ligantes se espalham por igual (linear, trigonal, cruz…). Cada ligante gira inteiro em volta do metal.
+    /// </summary>
+    private static void ArrangeMetalLigands(Molecule mol, HashSet<Atom> free)
+    {
+        foreach (var metal in mol.Haptos.Select(h => h.Metal).Distinct().ToList())
+        {
+            if (!free.Contains(metal)) continue;
+            var ligands = new List<(HashSet<Atom> Atoms, Point Anchor, bool Ring)>();
+            foreach (var h in mol.Haptos.Where(h => h.Metal == metal))
+                ligands.Add((Branch(mol, metal, h.Atoms), new Point(h.Atoms.Average(a => a.X), h.Atoms.Average(a => a.Y)), true));
+            foreach (var n in mol.Neighbors(metal))
+                if (!ligands.Any(l => l.Atoms.Contains(n))) ligands.Add((Branch(mol, metal, [n]), n.Position, false));
+            // Ligante em ponte ou quelato (dois pontos no mesmo metal) ou fora da seleção: não mexe neste metal.
+            if (ligands.Count < 2 || ligands.Any(l => !l.Atoms.All(free.Contains))) continue;
+            if (ligands.SelectMany(l => l.Atoms).Count() != ligands.SelectMany(l => l.Atoms).Distinct().Count()) continue;
+            var m = metal.Position;
+            double Angle(Point p) => Math.Atan2(p.Y - m.Y, p.X - m.X) * 180 / Math.PI;
+            var rings = ligands.Where(l => l.Ring).ToList();
+            var others = ligands.Where(l => !l.Ring).OrderBy(l => Angle(l.Anchor)).ToList();
+            var targets = new List<((HashSet<Atom> Atoms, Point Anchor, bool Ring) Ligand, double Angle)>();
+            if (rings.Count == 2)
+            {
+                var up = rings.OrderBy(l => l.Anchor.Y).ToList();
+                if (others.Count == 0) { targets.Add((up[0], -90)); targets.Add((up[1], 90)); }
+                else
+                {
+                    // Metaloceno dobrado: anéis à esquerda abertos a 120°, os outros ligantes no arco da direita.
+                    var side = others.Average(l => l.Anchor.X) >= m.X ? 1 : -1;
+                    var ringAxis = side > 0 ? 180.0 : 0.0;
+                    targets.Add((up[0], ringAxis + side * 60));
+                    targets.Add((up[1], ringAxis - side * 60));
+                    var startAngle = ringAxis - side * 60;
+                    var arc = 240.0;
+                    var sorted = others.OrderBy(l => -side * (l.Anchor.Y - m.Y)).ToList();
+                    for (var i = 0; i < sorted.Count; i++) targets.Add((sorted[i], startAngle - side * arc * (i + 1) / (sorted.Count + 1)));
+                }
+            }
+            else
+            {
+                // Espalhados por igual a partir do primeiro anel (em múltiplos de 15°, de pé quando der).
+                var all = ligands.OrderBy(l => Angle(l.Anchor)).ToList();
+                var first = all.IndexOf(rings[0]);
+                var baseAngle = Math.Round(Angle(rings[0].Anchor) / 15) * 15;
+                for (var i = 0; i < all.Count; i++) targets.Add((all[(first + i) % all.Count], baseAngle + 360.0 * i / all.Count));
+            }
+            foreach (var (lig, target) in targets)
+            {
+                var delta = (target - Angle(lig.Anchor)) * Math.PI / 180;
+                var cos = Math.Cos(delta);
+                var sin = Math.Sin(delta);
+                foreach (var a in lig.Atoms)
+                {
+                    var p = a.Position - m;
+                    a.X = m.X + p.X * cos - p.Y * sin;
+                    a.Y = m.Y + p.X * sin + p.Y * cos;
+                }
+                // Ligante comum na distância de uma ligação.
+                if (!lig.Ring && lig.Atoms.FirstOrDefault(a => mol.Neighbors(metal).Contains(a)) is { } donor)
+                {
+                    var d = donor.Position - m;
+                    if (d.Length > 1e-6)
+                    {
+                        var shift = d / d.Length * 1.0 - d;
+                        foreach (var a in lig.Atoms) { a.X += shift.X; a.Y += shift.Y; }
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Tudo o que se alcança a partir de <paramref name="start"/> sem passar pelo metal.</summary>
+    private static HashSet<Atom> Branch(Molecule mol, Atom metal, IEnumerable<Atom> start)
+    {
+        var set = new HashSet<Atom>(start);
+        var queue = new Queue<Atom>(set);
+        while (queue.Count > 0)
+            foreach (var x in mol.Neighbors(queue.Dequeue()))
+                if (x != metal && set.Add(x)) queue.Enqueue(x);
+        foreach (var h in mol.Haptos.Where(h => h.Metal != metal && h.Atoms.Any(set.Contains))) set.Add(h.Metal);
+        return set;
+    }
     /// <summary>Distância do metal ao centro do anel háptico: Cp (5) mais perto, areno (6) um pouco mais longe.</summary>
     public static double RingDistance(int size) => size >= 6 ? 2.0 : HaptoDistance;
 
@@ -177,7 +264,12 @@ public static class Layout2D
             var center = metal.Position + axis * RingDistance(n);
             var frontDir = Math.Abs(axis.Y) > 0.3 ? new Vector(0, 1) : -axis;
             var tipFront = axis * frontDir < 0 ? -Math.PI / 2 : Math.PI / 2;
-            var baseAngle = n % 2 == 1 ? tipFront : Math.PI / 2;
+            // Sanduíche de anéis ímpares (ferroceno): conformação alternada. O anel de cima mostra a aresta para a
+            // frente e o de baixo, a ponta (como nos livros); sozinho, o anel fica com a ponta para a frente.
+            var partner = mol.Haptos.FirstOrDefault(o => o != h && o.Metal == metal && o.Atoms.Count == n);
+            var staggered = n % 2 == 1 && partner is not null
+                && (c0 - metal.Position) * frontDir < (new Point(partner.Atoms.Average(a => a.X), partner.Atoms.Average(a => a.Y)) - metal.Position) * frontDir;
+            var baseAngle = n % 2 == 1 ? tipFront + (staggered ? Math.PI / n : 0) : Math.PI / 2;
             Point Slot(int j) { var t = 2 * Math.PI * j / n + baseAngle; return center + perp * (radius * Math.Cos(t)) + axis * (0.42 * radius * Math.Sin(t)); }
             // Cada átomo vai para a vaga mais parecida com o lugar onde ele estava (giro e sentido do anel preservados).
             var current = ring.Select(a => Math.Atan2((a.Position - c0) * axis, (a.Position - c0) * perp)).ToList();
@@ -205,7 +297,9 @@ public static class Layout2D
             // Anel aromático (duplas alternadas em todos os átomos): vira ligações simples com o círculo, como nos
             // livros; os hidrogênios continuam os mesmos (o círculo conta como a dupla de cada átomo).
             var ringBonds = mol.Bonds.Where(b => ring.Contains(b.A) && ring.Contains(b.B)).ToList();
-            if (n % 2 == 0 && ring.All(a => ringBonds.Count(b => b.Has(a) && b.Order == 2) == 1))
+            // Cp (anel de 5, η⁵) com as duplas localizadas também vira o círculo: cada carbono fica com um H (C5H5).
+            if ((n % 2 == 0 && ring.All(a => ringBonds.Count(b => b.Has(a) && b.Order == 2) == 1))
+                || (n == 5 && ringBonds.Count(b => b.Order == 2) >= 2))
             {
                 foreach (var b in ringBonds) b.Order = 1;
                 h.Circle = true;
@@ -243,6 +337,19 @@ public static class Layout2D
         var d = around.Count;
         var gaps = new double[d];
         var fixedGap = new bool[d];
+        if (Elements.IsMetal(center.Element) && mol.Haptos.Any(h => h.Metal == center))
+        {
+            // Metal com anel háptico: os ângulos já saíram da repulsão dos pares (ArrangeMetalLigands); só mantém.
+            var c = center.Position;
+            for (var k = 0; k < d; k++)
+            {
+                var a1 = Math.Atan2(around[k].P.Y - c.Y, around[k].P.X - c.X);
+                var a2 = Math.Atan2(around[(k + 1) % d].P.Y - c.Y, around[(k + 1) % d].P.X - c.X);
+                var g = (a2 - a1) * 180 / Math.PI;
+                gaps[k] = d == 1 ? 360 : ((g % 360) + 360) % 360;
+            }
+            return gaps;
+        }
         if (Elements.IsMetal(center.Element) || d >= 5)
         {
             Array.Fill(gaps, 360.0 / d);

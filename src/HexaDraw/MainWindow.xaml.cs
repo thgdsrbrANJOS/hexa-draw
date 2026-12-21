@@ -269,6 +269,7 @@ public partial class MainWindow : Window
         doc.Changed += () => { if (ReferenceEquals(doc, _document)) OnDocumentChanged(); };
         w.Canvas.SelectionChanged += () => { if (w == Workspace.Active) { UpdateProperties(); UpdateCleanButton(); } };
         w.Canvas.Hint += text => { if (w == Workspace.Active) StatusText.Text = text; };
+        w.Canvas.EnclosureEditRequested += _ => AskEnclosureText(below: true);
         w.Canvas.ContextMenu = _canvasMenu;
         w.Canvas.Tool = _tool;
         SyncCanvasOptions(w.Canvas);
@@ -571,6 +572,8 @@ public partial class MainWindow : Window
             StatusText.Text = L.T("Moléculas com substituinte de posição variável (R cruzando o anel) não têm 3D: a posição do grupo não é definida.", "Molecules with a variable-position substituent (R across the ring) have no 3D: the group position is not defined.");
             return;
         }
+        // Colchetes com número em volta de carbonos ((CH2)5): a cadeia vai por extenso para o 3D.
+        if (RepeatUnits.Any(mol)) mol = RepeatUnits.Expand(mol, out _);
         // Abreviações viram a estrutura completa; rótulos que não são estrutura (R, Ar, texto livre) impedem o 3D.
         if (mol.Atoms.Any(a => !Elements.IsElement(a.Element)))
         {

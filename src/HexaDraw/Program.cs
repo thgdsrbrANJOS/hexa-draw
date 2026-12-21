@@ -12,9 +12,9 @@ public static class Program
     public static void Main(string[] args)
     {
         VelopackApp.Build()
-            // Instalado ou atualizado: o Word passa a achar o HexaDraw (clique duplo nos desenhos).
-            .OnAfterInstallFastCallback(_ => { try { Services.Ole.OleRegistration.Register(); } catch { } })
-            .OnAfterUpdateFastCallback(_ => { try { Services.Ole.OleRegistration.Register(); } catch { } })
+            // Instalado ou atualizado: Word e PowerPoint, a entrada em Aplicativos do Windows e o atalho de desinstalar.
+            .OnAfterInstallFastCallback(_ => AfterInstall())
+            .OnAfterUpdateFastCallback(_ => AfterInstall())
             // Desinstalado: tira o registro e devolve os objetos CDX ao programa de origem.
             .OnBeforeUninstallFastCallback(_ =>
             {
@@ -26,5 +26,11 @@ public static class Program
         var app = new App();
         app.InitializeComponent();
         app.Run();
+    }
+
+    private static void AfterInstall()
+    {
+        try { Infrastructure.Settings.Load(); Infrastructure.L.Init(Infrastructure.Settings.Current.Language); } catch { }
+        Services.InstallTasks.RunAllQuiet();
     }
 }
