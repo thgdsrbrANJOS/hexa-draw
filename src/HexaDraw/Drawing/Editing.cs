@@ -9,7 +9,7 @@ public static class Editing
     public const double MergeDistance = 0.18;
 
     public static Atom? AtomNear(Molecule mol, Point p, double radius = MergeDistance, Atom? except = null) =>
-        mol.Atoms.Where(a => a != except).Select(a => (a, d: (a.Position - p).Length)).Where(t => t.d <= radius)
+        mol.Atoms.Where(a => a != except && a.Element != "*").Select(a => (a, d: (a.Position - p).Length)).Where(t => t.d <= radius)
            .OrderBy(t => t.d).Select(t => t.a).FirstOrDefault();
 
     public static double DistanceToSegment(Point p, Point a, Point b)
@@ -21,8 +21,32 @@ public static class Editing
         return (p - (a + ab * t)).Length;
     }
 
+    /// <summary>
+    /// Substituinte de posição variável na ligação de anel: âncora invisível dentro do anel, ligação que cruza o meio da
+    /// ligação e termina num R (R1, R2… o próximo livre), afastado da linha; uma ligação invisível prende a âncora ao anel.
+    /// </summary>
+    public static (Atom Anchor, Atom R) AddVariable(Molecule mol, Bond bond, string? label = null)
+    {
+        var ring = mol.SmallestRing(bond) ?? throw new ArgumentException("not a ring bond");
+        var mid = new Point((bond.A.X + bond.B.X) / 2, (bond.A.Y + bond.B.Y) / 2);
+        var center = new Point(ring.Average(a => a.X), ring.Average(a => a.Y));
+        var dir = mid - center;
+        dir.Normalize();
+        if (label is null)
+        {
+            var used = mol.Atoms.Select(a => a.Element).Where(e => e.Length > 1 && e[0] == 'R' && e[1..].All(char.IsDigit)).Select(e => int.Parse(e[1..])).DefaultIfEmpty(0).Max();
+            label = "R" + (used + 1);
+        }
+        var anchor = mol.AddAtom(mid.X - dir.X * 0.4, mid.Y - dir.Y * 0.4, "*");
+        var r = mol.AddAtom(mid.X + dir.X * 1.05, mid.Y + dir.Y * 1.05, label);
+        mol.AddBond(anchor, r).Stereo = BondStereo.Variable;
+        mol.AddBond(anchor, bond.A.Element == "C" ? bond.A : bond.B).Stereo = BondStereo.Hidden;
+        anchor.Group = r.Group = bond.A.Group;
+        return (anchor, r);
+    }
+
     public static Bond? BondNear(Molecule mol, Point p, double radius = 0.16) =>
-        mol.Bonds.Select(b => (b, d: DistanceToSegment(p, b.A.Position, b.B.Position))).Where(t => t.d <= radius)
+        mol.Bonds.Where(b => b.Stereo != BondStereo.Hidden).Select(b => (b, d: DistanceToSegment(p, b.A.Position, b.B.Position))).Where(t => t.d <= radius)
            .OrderBy(t => t.d).Select(t => t.b).FirstOrDefault();
 
     public static Arrow? ArrowNear(Molecule mol, Point p, double radius = 0.25) =>
@@ -82,6 +106,37 @@ public static class Editing
             if (b - a > bestGap) { bestGap = b - a; bestAngle = a + (b - a) / 2; }
         }
         return FromAngle(bestAngle);
+    }
+
+    /// <summary>
+    /// Tripla é linear (180°): se uma ponta da tripla é terminal, ela vai para o prolongamento da ligação que chega ao
+    /// outro átomo. Assim C-C≡C e C≡N ficam retos ao trocar a ordem de uma ligação já desenhada.
+    /// </summary>
+    public static void StraightenTriple(Molecule mol, Bond bond)
+    {
+        if (bond.Order != 3) return;
+        foreach (var (x, z) in new[] { (bond.A, bond.B), (bond.B, bond.A) })
+        {
+            if (mol.Degree(z) != 1) continue;
+            var others = mol.Neighbors(x).Where(n => n != z).ToList();
+            if (others.Count != 1) continue;
+            var u = x.Position - others[0].Position;
+            if (u.Length < 1e-9) continue;
+            u.Normalize();
+            var len = (z.Position - x.Position).Length;
+            z.Position = x.Position + u * len;
+            return;
+        }
+    }
+
+    /// <summary>Direção oposta à soma das ligações do átomo (o lado de fora dele); null sem vizinhos ou quando elas se anulam.</summary>
+    public static Vector? OutwardDirection(Molecule mol, Atom atom)
+    {
+        var sum = new Vector();
+        foreach (var n in mol.Neighbors(atom)) { var v = n.Position - atom.Position; if (v.Length > 1e-9) sum += v / v.Length; }
+        if (sum.Length < 0.2) return null;
+        sum.Normalize();
+        return -sum;
     }
 
     /// <summary>
@@ -184,7 +239,10 @@ public static class Editing
         }
         else if (onAtom is not null)
         {
-            var dir = BestDirection(mol, onAtom);
+            // O anel fica simétrico em relação às ligações que já saem do átomo: a ligação de um átomo da ponta (S-CH3,
+            // C≡C-) entra pela bissetriz do ângulo externo, como nas fenilas desenhadas à mão; antes o anel saía girado
+            // 30°, a 120° do vizinho.
+            var dir = OutwardDirection(mol, onAtom) ?? BestDirection(mol, onAtom);
             var center = onAtom.Position + dir * circumradius;
             points = RingAround(center, size, AngleOf(onAtom.Position - center));
         }
@@ -281,7 +339,7 @@ public static class Editing
             if (!outer.Contains(p)) continue;
             var inner = r;
             if (inner.Width > 2 * radius && inner.Height > 2 * radius) inner.Inflate(-radius, -radius);
-            if (s.Filled || !inner.Contains(p)) return s;
+            if (s.Filled || s.Kind == ShapeKind.Text || !inner.Contains(p)) return s;
         }
         return null;
     }

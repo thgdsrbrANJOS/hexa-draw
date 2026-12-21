@@ -15,7 +15,7 @@ public partial class MainWindow
     {
         CdxSwitch.IsChecked = OleRegistration.CdxCompatibility;
         SettingsPopup.Opened += (_, _) => CdxSwitch.IsChecked = OleRegistration.CdxCompatibility;
-        MenuToggle.Watch(SettingsButton, SettingsPopup);
+        MenuToggle.Bind(SettingsButton, SettingsPopup);
     }
 
     private void OnGitHub(object sender, RoutedEventArgs e) => OpenInBrowser(GitHubUrl);

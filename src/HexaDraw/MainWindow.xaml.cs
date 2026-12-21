@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         (ThemeManager.IsDark ? DarkButton : LightButton).IsChecked = true;
 
         StateChanged += (_, _) => { UpdateMaximizeButton(); UpdateMaximizedMargin(); };
+        Closed += (_, _) => { if (_restartOnClose && Environment.ProcessPath is { } exe) try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false }); } catch { } };
         SizeChanged += (_, _) => UpdateMaximizedMargin();
         PreviewKeyDown += OnPreviewKeyDown;
         Closing += OnClosing;
@@ -90,6 +91,7 @@ public partial class MainWindow : Window
         });
         yield return new PreloadStep(L.T("motor de desenho", "drawing engine"), () => { WarmDrawing(); return Task.CompletedTask; }, 2);
         yield return new PreloadStep(L.T("leitura de MOL, SMILES e CAS", "MOL, SMILES and CAS parsing"), () => Task.Run(WarmParsers));
+        yield return new PreloadStep(L.T("nomes IUPAC, abreviações, otimizar 2D, ciclo catalítico, CDX e editor de texto", "IUPAC names, abbreviations, 2D cleanup, catalytic cycle, CDX and text editor"), () => { WarmChemistry18(); return Task.CompletedTask; });
         yield return new PreloadStep(L.T("janelas de documento, régua e grade", "document windows, ruler and grid"), () => { WarmDocumentWindows(); return Task.CompletedTask; });
         yield return new PreloadStep(L.T("menus do botão direito e de organizar", "right-click and arrange menus"), () => { WarmMenus(); return Task.CompletedTask; });
         yield return new PreloadStep(L.T("janela 3D, campo de força e renderizador", "3D window, force field and renderer"), () => { _viewer3D.Warm(Inorganic.Build("ferrocene")!); return Task.CompletedTask; }, 2);
@@ -121,7 +123,7 @@ public partial class MainWindow : Window
             }
             return Task.CompletedTask;
         });
-        yield return new PreloadStep(L.T("configurações, modelos, formas, vidraria, licenças e caixas de mensagem", "settings, templates, shapes, glassware, licenses and message boxes"), () => { WarmPopups(); return Task.CompletedTask; });
+        yield return new PreloadStep(L.T("configurações, tabela periódica, modelos, formas, vidraria, licenças e caixas de mensagem", "settings, periodic table, templates, shapes, glassware, licenses and message boxes"), () => { WarmPopups(); return Task.CompletedTask; });
         yield return new PreloadStep(L.T("painel de setas, propriedades do documento e cursor da borracha", "arrow panel, document properties and eraser cursor"), () => { Infrastructure.ToolCursors.Warm(); return Task.CompletedTask; });
         yield return new PreloadStep(L.T("exportação da página (imagens, EMF, SVG, CDX, SDF)", "page export (images, EMF, SVG, CDX, SDF)"), () =>
         {
@@ -233,7 +235,7 @@ public partial class MainWindow : Window
         try { _licenses.Warm(); } catch { }
         try { _properties.Warm(); } catch { }
         if (SetupWindow.Needed) try { Setup.Warm(); } catch { }
-        try { _templates.BuildAll(); _templates.Warm(); _shapePicker.Warm(); _arrowPicker.Warm(); } catch { }
+        try { _templates.BuildAll(); _templates.Warm(); _shapePicker.Warm(); _arrowPicker.Warm(); _chargePicker.Warm(); } catch { }
         try { _glassware.BuildAll(); _glassware.Warm(); } catch { }
         try
         {
@@ -251,6 +253,7 @@ public partial class MainWindow : Window
         }
         catch { }
         try { Dialog.Warm(); } catch { }
+        try { Views.PeriodicTablePopup.Shared.Warm(); } catch { }
     }
 
     // ================================================================== janelas de documento
@@ -262,7 +265,7 @@ public partial class MainWindow : Window
         if (molecule is not null) doc.Replace(molecule, path);
         var w = Workspace.Add(doc, ZoomSlider.Value / 100);
         doc.Changed += () => { if (ReferenceEquals(doc, _document)) OnDocumentChanged(); };
-        w.Canvas.SelectionChanged += () => { if (w == Workspace.Active) UpdateProperties(); };
+        w.Canvas.SelectionChanged += () => { if (w == Workspace.Active) { UpdateProperties(); UpdateCleanButton(); } };
         w.Canvas.Hint += text => { if (w == Workspace.Active) StatusText.Text = text; };
         w.Canvas.ContextMenu = _canvasMenu;
         w.Canvas.Tool = _tool;
@@ -388,6 +391,7 @@ public partial class MainWindow : Window
         AngleSnapSwitch.IsChecked = Editing.AngleSnap = s.AngleSnap;
         GuidesSwitch.IsChecked = MoleculeCanvas.SmartGuides = s.SmartGuides;
         (s.ExportLook switch { "screen" => LookScreen, "light" => LookLight, _ => LookAsk }).IsChecked = true;
+        (s.SaveFormat == "hxd" ? SaveHxd : SaveCdx).IsChecked = true;
     }
 
     private void OnViewSettingChanged(object sender, RoutedEventArgs e)
@@ -401,6 +405,7 @@ public partial class MainWindow : Window
         s.AngleSnap = Editing.AngleSnap = AngleSnapSwitch.IsChecked == true;
         s.SmartGuides = MoleculeCanvas.SmartGuides = GuidesSwitch.IsChecked == true;
         s.ExportLook = LookScreen.IsChecked == true ? "screen" : LookLight.IsChecked == true ? "light" : "ask";
+        s.SaveFormat = SaveHxd.IsChecked == true ? "hxd" : "cdx";
         Settings.Save();
         ApplyViewToAll();
     }
@@ -452,8 +457,8 @@ public partial class MainWindow : Window
         Add(Tool.Select, "Selecionar e mover (Shift soma à seleção)", "Select and move (Shift adds to selection)", "M5,2.5 L5,16 L8.6,12.6 L11.2,18 L13.3,17 L10.8,11.6 L15.5,11.6 Z", fill: true);
         Add(Tool.Lasso, "Seleção em laço (contorne o que quer selecionar)", "Lasso selection (draw around what you want)", "M10,3 C15.5,3 18,5.5 17.5,8.5 C17,11.5 12.5,12.5 9,12 C5,11.5 2.5,9.5 3,7 C3.5,4.5 6,3 10,3 Z M6,11.5 C4.5,13 5,15 7,15.5 L6.5,18");
         Add(Tool.Eraser, "Borracha", "Eraser", glyph: "");
-        Action("Selecionar tudo (Ctrl+A)", "Select all (Ctrl+A)", "M3,3 L7,3 M9,3 L11,3 M13,3 L17,3 L17,7 M17,9 L17,11 M17,13 L17,17 L13,17 M11,17 L9,17 M7,17 L3,17 L3,13 M3,11 L3,9 M3,7 L3,3 M7,7 L13,7 L13,13 L7,13 Z",
-            () => { SelectTool(Tool.Select); Canvas.SelectAll(); });
+        Action("Selecionar o último objeto editado e mover (para tudo: Ctrl+A ou botão direito, Selecionar tudo)", "Select the last edited object and move it (for everything: Ctrl+A or right-click, Select all)", "M3,3 L7,3 M9,3 L11,3 M13,3 L17,3 L17,7 M17,9 L17,11 M17,13 L17,17 L13,17 M11,17 L9,17 M7,17 L3,17 L3,13 M3,11 L3,9 M3,7 L3,3 M7,7 L13,7 L13,13 L7,13 Z",
+            () => { SelectTool(Tool.Select); if (Canvas.SelectRecent()) StatusText.Text = L.T("Último objeto editado selecionado: arraste para mover. Para selecionar tudo, Ctrl+A ou botão direito.", "Last edited object selected: drag to move it. To select everything, Ctrl+A or right-click."); });
         Sep();
         Add(Tool.Single, "Ligação simples (clique de novo: dupla, tripla)", "Single bond (click again: double, triple)", "M4,16 L16,4");
         Add(Tool.Double, "Ligação dupla", "Double bond", "M3,14 L14,3 M6,17 L17,6");
@@ -478,12 +483,13 @@ public partial class MainWindow : Window
         Add(Tool.Shape, "Formas geométricas, com ou sem sombra", "Geometric shapes, with or without shadow", "M2,3 L11,3 L11,10 L2,10 Z M14.5,7.5 A4.5,4.5 0 1 1 14.49,7.5 M5,18 L9,12 L13,18 Z");
         Add(Tool.Apparatus, "Vidraria e equipamentos: balões, condensadores, funis, colunas, placas… que se encaixam", "Glassware and equipment: flasks, condensers, funnels, columns, hotplates… that snap together", "M8,1.5 L12,1.5 M8.6,1.5 L8.6,7.4 A6,6 0 1 0 11.4,7.4 L11.4,1.5 M4.6,13 L15.4,13");
         Sep();
-        Add(Tool.Text, "Rótulo de átomo (N, O, Cl…)", "Atom label (N, O, Cl…)", text: "N");
-        Add(Tool.ChargePlus, "Carga positiva", "Positive charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M10,7 L10,13 M7,10 L13,10");
+        Add(Tool.Text, "Tabela periódica: escolha o elemento do átomo", "Periodic table: choose the atom's element", "M2,3 L5,3 L5,6.5 L2,6.5 Z M15,3 L18,3 L18,6.5 L15,6.5 Z M2,6.5 L18,6.5 L18,14 L2,14 Z M5,6.5 L5,14 M8.5,8.5 L8.5,14 M12,8.5 L12,14 M15,6.5 L15,14 M5,8.5 L15,8.5 M2,10.3 L18,10.3 M4,16.5 L16,16.5 M4,18.5 L16,18.5");
+        Add(Tool.Note, "Texto: caixas de texto formatadas e abreviações nos átomos (Bn, OMe, CO2Et…)", "Text: formatted text boxes and abbreviations on atoms (Bn, OMe, CO2Et…)", text: "T");
+        Add(Tool.ChargePlus, "Cargas, radicais e pares de elétrons (clique de novo para escolher: ⊕, ⊖, •+, •−, •, ••)", "Charges, radicals and lone pairs (click again to choose: ⊕, ⊖, •+, •−, •, ••)", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M10,7 L10,13 M7,10 L13,10");
         Add(Tool.ChargeMinus, "Carga negativa", "Negative charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M7,10 L13,10");
 
         // Modelos e formas abrem um painel ao lado; clicar de novo no botão já escolhido também abre.
-        foreach (var (tool, flyout) in new (Tool, ToolFlyout)[] { (Tool.Template, _templates), (Tool.Shape, _shapePicker), (Tool.Apparatus, _glassware), (Tool.Arrow, _arrowPicker) })
+        foreach (var (tool, flyout) in new (Tool, ToolFlyout)[] { (Tool.Template, _templates), (Tool.Shape, _shapePicker), (Tool.Apparatus, _glassware), (Tool.Arrow, _arrowPicker), (Tool.ChargePlus, _chargePicker) })
         {
             // Dentro da árvore da janela, o painel acompanha a troca de tema e de idioma.
             Toolbox.Children.Add(flyout.Popup);
@@ -502,6 +508,14 @@ public partial class MainWindow : Window
         };
         _shapePicker.Changed += ApplyShapeOptions;
         _arrowPicker.Chosen += ChooseArrow;
+        _chargePicker.Chosen += mark =>
+        {
+            foreach (var w in Workspace.Windows) w.Canvas.ChargeMark = mark;
+            // Átomos selecionados recebem a marca na hora; depois cada clique num átomo também.
+            if (Canvas.SelectedAtoms.Count > 0 && Canvas.SelectedArrows.Count == 0 && Canvas.SelectedShapes.Count == 0)
+                Canvas.ApplyFormat(atom: a => MoleculeCanvas.ApplyChargeMark(a, mark));
+            SelectTool(Tool.ChargePlus);
+        };
         _glassware.Chosen += ChooseApparatus;
     }
 
@@ -534,6 +548,24 @@ public partial class MainWindow : Window
             StatusText.Text = L.T("Desenhe ou selecione uma molécula para ver em 3D.", "Draw or select a molecule to view in 3D.");
             return;
         }
+        if (MoleculeCanvas.HasVariableBonds(mol))
+        {
+            StatusText.Text = L.T("Moléculas com substituinte de posição variável (R cruzando o anel) não têm 3D: a posição do grupo não é definida.", "Molecules with a variable-position substituent (R across the ring) have no 3D: the group position is not defined.");
+            return;
+        }
+        // Abreviações viram a estrutura completa; rótulos que não são estrutura (R, Ar, texto livre) impedem o 3D.
+        if (mol.Atoms.Any(a => !Elements.IsElement(a.Element)))
+        {
+            var expanded = Abbreviations.ExpandAll(mol, null, out var problems);
+            if (problems.Count > 0)
+            {
+                Dialog.Warn(this, L.T("Não dá para montar o 3D", "Cannot build the 3D model"),
+                    L.T($"O desenho tem rótulos que não são uma estrutura definida: {string.Join(", ", problems)}.\n\nGrupos genéricos (R, R¹, Ar, X) e textos livres não têm posição no espaço. Troque-os por átomos ou por abreviações conhecidas (Me, Ph, Bn, OMe, CO2Et, Boc, Ts…) e tente de novo.",
+                        $"The drawing has labels that are not a defined structure: {string.Join(", ", problems)}.\n\nGeneric groups (R, R¹, Ar, X) and free text have no position in space. Replace them with atoms or known abbreviations (Me, Ph, Bn, OMe, CO2Et, Boc, Ts…) and try again."));
+                return;
+            }
+            mol = expanded;
+        }
         _viewer3D.Open(this, mol, "");
     }
     private readonly LicensesWindow _licenses = new();
@@ -551,6 +583,7 @@ public partial class MainWindow : Window
     internal ShapePicker ShapesFlyout => _shapePicker;
     private readonly ShapePicker _shapePicker = new();
     private readonly ArrowPicker _arrowPicker = new();
+    private readonly ChargePicker _chargePicker = new();
     internal ArrowPicker ArrowsFlyout => _arrowPicker;
     private readonly GlasswareLibrary _glassware = new();
     internal GlasswareLibrary GlasswareFlyout => _glassware;
@@ -562,6 +595,9 @@ public partial class MainWindow : Window
         c.ShapeKind = _shapePicker.Kind;
         c.ShapeShadow = _shapePicker.Shadow;
         c.ShapeFilled = _shapePicker.Filled;
+        c.ShapeBelow = _shapePicker.Below;
+        c.ShapeAbove = _shapePicker.Above;
+        c.ChargeMark = _chargePicker.Current;
         c.ArrowKind = _arrowPicker.Current.Kind;
         c.ArrowHead = _arrowPicker.Current.Head;
         c.ArrowBend = _arrowPicker.Current.Bend;
@@ -621,9 +657,10 @@ public partial class MainWindow : Window
         Tool.Benzene or Tool.Cyclohexane or Tool.Cyclopentane or Tool.Cyclobutane or Tool.Cyclopropane or Tool.Cycloheptane =>
             L.T("Anel: clique num ponto vazio, num átomo (anel ligado) ou numa ligação (anel fundido).",
                 "Ring: click an empty spot, an atom (attached ring) or a bond (fused ring)."),
-        Tool.Text => L.T("Rótulo: clique num átomo e digite o símbolo. Também dá para passar o mouse e apertar a letra.",
-                         "Label: click an atom and type the symbol. You can also hover and press the letter."),
-        Tool.ChargePlus or Tool.ChargeMinus => L.T("Carga: clique no átomo.", "Charge: click the atom."),
+        Tool.Text => L.T("Rótulo: clique num átomo (ou num lugar vazio) e escolha o elemento na tabela periódica. Também dá para passar o mouse e apertar a letra (S maiúsculo = Se, T = Te).",
+                         "Label: click an atom (or an empty spot) and pick the element in the periodic table. You can also hover and press the letter (capital S = Se, T = Te)."),
+        Tool.Note => L.T("Texto: clique num lugar vazio para escrever (a barra em cima formata: fórmula química, subscrito, sobrescrito, negrito, cor). Clique num átomo para escrever uma abreviação (Bn, OMe, CO2Et, Ts, Boc…): ela fica escrita, mas o 3D e o nome a entendem.", "Text: click an empty spot to type (the bar above formats: chemical formula, subscript, superscript, bold, color). Click an atom to type an abbreviation (Bn, OMe, CO2Et, Ts, Boc…): it stays written, but 3D and naming understand it."),
+        Tool.ChargePlus or Tool.ChargeMinus => L.T("Carga: clique no átomo. Clique de novo no botão para escolher carga em círculo, cátion ou ânion radical, radical ou par de elétrons.", "Charge: click the atom. Click the button again to choose a circled charge, radical cation or anion, radical or lone pair."),
         Tool.Arrow => L.T("Seta: clique ou arraste. Clique no botão de novo para escolher o tipo (equilíbrio, ressonância, meia seta, curvas). Com a seta selecionada, o losango do meio entorta e mostra os graus.", "Arrow: click or drag. Click the button again to pick the type (equilibrium, resonance, half arrow, curves). With the arrow selected, the middle diamond bends it and shows the degrees."),
         Tool.Eraser => L.T("Borracha: clique num átomo, ligação, seta, forma ou ligação háptica.", "Eraser: click an atom, bond, arrow, shape or hapto bond."),
         Tool.Lasso => L.T("Laço: contorne com o mouse o que quer selecionar. Arraste a seleção para mover; Shift soma.", "Lasso: draw around what you want to select. Drag the selection to move it; Shift adds."),
@@ -825,6 +862,7 @@ public partial class MainWindow : Window
         }
         var transform = TransformSubmenu(Item);
         var glass = GlasswareSubmenu(Item);
+        BuildSelectionMenus(Item);
         _canvasMenu = new ContextMenu
         {
             Items =
@@ -837,7 +875,18 @@ public partial class MainWindow : Window
                 Item("Selecionar tudo", "Select all", "Ctrl+A", (_, _) => { SelectTool(Tool.Select); Canvas.SelectAll(); }, "\uE8B3"),
                 Item("Identificar no PubChem", "Identify on PubChem", "", OnIdentify, "\uE721"),
                 Item("Ver em 3D", "View in 3D", "Ctrl+3", OnView3D, "\uE7B5"),
+                _cleanItem!,
+                _nameItem!,
+                _expandItem!,
+                _convertItem!,
+                _variableItem!,
                 new Separator(),
+                _bondMenu!,
+                _arrowMenu!,
+                _shapeMenu!,
+                _cycleMenu!,
+                _bracketMenu!,
+                _highlightMenu!,
                 ArrangeSubmenu(),
                 transform,
                 glass,
@@ -850,6 +899,7 @@ public partial class MainWindow : Window
         _canvasMenu.Opened += (_, _) =>
         {
             transform.IsEnabled = Canvas.HasSelection;
+            UpdateSelectionMenus(Item, glass);
             var hasGlass = Canvas.SelectionHasApparatus;
             var hasHose = Canvas.SelectedShapes.Any(Hoses.IsHose);
             foreach (var child in glass.Items.OfType<MenuItem>())
@@ -874,6 +924,15 @@ public partial class MainWindow : Window
 
     private void UpdateProperties()
     {
+        if (View3DButton is not null)
+        {
+            // Substituinte de posição variável: não há como montar o 3D, então o botão fica desligado.
+            var variable = MoleculeCanvas.HasVariableBonds(CurrentSelectionOrAll());
+            View3DButton.IsEnabled = !variable;
+            View3DButton.ToolTip = variable
+                ? L.T("Sem 3D: a molécula tem substituinte de posição variável (R cruzando o anel).", "No 3D: the molecule has a variable-position substituent (R across the ring).")
+                : L.T("Ver em 3D, otimizar a geometria e exportar MOL2 ou PDBQT (Ctrl+3)", "View in 3D, optimize the geometry and export MOL2 or PDBQT (Ctrl+3)");
+        }
         _format?.Update();
         var mol = _document.Molecule;
         var atoms = Canvas.SelectedAtoms.Count > 0 ? Canvas.SelectedAtoms.ToList() : mol.Atoms;
@@ -896,7 +955,13 @@ public partial class MainWindow : Window
             formula.Inlines.Add(new Run((Math.Abs(p.Charge) > 1 ? Math.Abs(p.Charge).ToString(c) : "") + (p.Charge > 0 ? "+" : "−")) { BaselineAlignment = BaselineAlignment.Superscript, FontSize = 10 });
 
         var errors = atoms.Count(mol.HasValenceError);
-        var smiles = Smiles.Write(mol, atoms);
+        string smiles;
+        if (atoms.Any(a => Abbreviations.IsKnown(a.Element)))
+        {
+            var expanded = Abbreviations.ExpandAll(mol, atoms, out _, out var inCopy);
+            smiles = Smiles.Write(expanded, expanded.Atoms.Where(inCopy.Contains).ToList());
+        }
+        else smiles = Smiles.Write(mol, atoms);
         AddRows(PropsGrid,
             (L.T("Fórmula", "Formula"), formula),
             (L.T("Massa molar", "Molar mass"), Value($"{p.AverageMass.ToString("0.00", c)} g/mol")),
@@ -1133,6 +1198,11 @@ public partial class MainWindow : Window
                                    "There is more than one molecule. Select only the one to identify (Select tool)."));
             return;
         }
+        if (atoms.Any(a => Abbreviations.IsKnown(a.Element)))
+        {
+            mol = Abbreviations.ExpandAll(mol, atoms, out _, out var inCopy);
+            atoms = mol.Atoms.Where(inCopy.Contains).ToList();
+        }
         var smiles = Smiles.Write(mol, atoms);
         SetBusy(L.T("Identificando o desenho no PubChem…", "Identifying the drawing on PubChem…"));
         try
@@ -1140,8 +1210,9 @@ public partial class MainWindow : Window
             var cid = await PubChemClient.Shared.FindCidAsync(smiles);
             if (cid is null)
             {
-                var msg = L.T("Esta estrutura não está no PubChem (pode ser inédita). O nome IUPAC automático offline chega numa próxima versão.",
-                                       "This structure is not on PubChem (it may be new). Offline automatic IUPAC naming comes in a later version.");
+                var local = IupacNamer.Name(mol, atoms).Name;
+                var msg = L.T("Esta estrutura não está no PubChem (pode ser inédita).", "This structure is not on PubChem (it may be new).")
+                          + (local is null ? "" : "\n\n" + L.T("Nome IUPAC calculado aqui: ", "IUPAC name computed here: ") + local);
                 ShowPubChemMessage(msg);
                 StatusText.Text = "";
                 Dialog.ShowDetails(this, L.T("Não encontrado no PubChem", "Not found on PubChem"), msg, DialogKind.Info,
@@ -1219,8 +1290,8 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Filter = L.T("Desenhos (*.hxd;*.mol;*.sdf)|*.hxd;*.mol;*.sdf|HexaDraw (*.hxd)|*.hxd|MOL/SDF (*.mol;*.sdf)|*.mol;*.sdf",
-                         "Drawings (*.hxd;*.mol;*.sdf)|*.hxd;*.mol;*.sdf|HexaDraw (*.hxd)|*.hxd|MOL/SDF (*.mol;*.sdf)|*.mol;*.sdf"),
+            Filter = L.T("Desenhos (*.cdx;*.hxd;*.mol;*.sdf)|*.cdx;*.hxd;*.mol;*.sdf|CDX (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd|MOL/SDF (*.mol;*.sdf)|*.mol;*.sdf",
+                         "Drawings (*.cdx;*.hxd;*.mol;*.sdf)|*.cdx;*.hxd;*.mol;*.sdf|CDX (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd|MOL/SDF (*.mol;*.sdf)|*.mol;*.sdf"),
             Multiselect = true,
         };
         if (dialog.ShowDialog(this) != true) return;
@@ -1234,18 +1305,23 @@ public partial class MainWindow : Window
         if (existing is not null) { Workspace.Activate(existing); return; }
         try
         {
-            var text = File.ReadAllText(path);
             Molecule mol;
             DrawingStyle style;
             string? docPath;
-            if (path.EndsWith(DocumentFile.Extension, StringComparison.OrdinalIgnoreCase))
+            if (path.EndsWith(".cdx", StringComparison.OrdinalIgnoreCase))
             {
-                mol = DocumentFile.Deserialize(text, out style);
+                // CDX: salvo pelo HexaDraw, traz o desenho completo dentro; de outro editor, lê o que o formato tem.
+                (mol, style) = DocumentFormats.ReadCdx(File.ReadAllBytes(path));
+                docPath = path;
+            }
+            else if (path.EndsWith(DocumentFile.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                mol = DocumentFile.Deserialize(File.ReadAllText(path), out style);
                 docPath = path;
             }
             else
             {
-                mol = MolFile.Read(text);
+                mol = MolFile.Read(File.ReadAllText(path));
                 Editing.CenterAt(mol, _placeholder.PageCenter);
                 style = DrawingStyle.Acs1996;
                 docPath = null;
@@ -1271,9 +1347,19 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnSave(object sender, RoutedEventArgs e) => Save(false);
+    private void OnSave(object sender, RoutedEventArgs e) { if (CanSaveHere()) Save(false); }
 
-    private void OnSaveAs(object sender, RoutedEventArgs e) => Save(true);
+    private void OnSaveAs(object sender, RoutedEventArgs e) { if (CanSaveHere()) Save(true); }
+
+    private bool CanSaveHere()
+    {
+        if (OnDocumentTab) return true;
+        StatusText.Text = L.T("Abra um desenho para salvar: a tela inicial e o PubChem não são documentos.", "Open a drawing to save: the start screen and PubChem are not documents.");
+        return false;
+    }
+
+    /// <summary>Salvar e exportar só valem com um documento na frente (não na tela inicial nem no PubChem).</summary>
+    private bool OnDocumentTab => DrawTab.IsChecked == true && Workspace.Active is not null;
 
     private bool Save(bool askPath)
     {
@@ -1287,13 +1373,24 @@ public partial class MainWindow : Window
         var path = _document.FilePath;
         if (askPath || path is null)
         {
-            var dialog = new SaveFileDialog { Filter = "HexaDraw (*.hxd)|*.hxd", FileName = _document.DisplayName, DefaultExt = DocumentFile.Extension };
+            // Formato padrão nas Configurações: CDX (abre nos outros editores de estruturas) ou o do HexaDraw.
+            var cdx = Settings.Current.SaveFormat != "hxd";
+            var name = Path.GetFileNameWithoutExtension(_document.DisplayName);
+            var dialog = new SaveFileDialog
+            {
+                Filter = cdx
+                    ? L.T("CDX, abre em outros editores de estruturas (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd", "CDX, opens in other structure editors (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd")
+                    : L.T("HexaDraw (*.hxd)|*.hxd|CDX, abre em outros editores de estruturas (*.cdx)|*.cdx", "HexaDraw (*.hxd)|*.hxd|CDX, opens in other structure editors (*.cdx)|*.cdx"),
+                FileName = name,
+                DefaultExt = cdx ? ".cdx" : DocumentFile.Extension,
+                AddExtension = true,
+            };
             if (dialog.ShowDialog(this) != true) return false;
             path = dialog.FileName;
         }
         try
         {
-            File.WriteAllText(path, DocumentFile.Serialize(_document.Molecule, _document.Style));
+            DocumentFormats.Write(path, _document.Molecule, _document.Style);
             _document.FilePath = path;
             _document.IsDirty = false;
             RecentDrawings.Save(_document);
@@ -1311,6 +1408,7 @@ public partial class MainWindow : Window
 
     private void OnExport(object sender, RoutedEventArgs e)
     {
+        if (!OnDocumentTab) return;
         var mol = CurrentSelectionOrAll();
         if (mol.IsEmpty) return;
         // A página inteira (ou só a seleção) como imagem, vetor ou estrutura; o formato sai da janela de salvar.
@@ -1418,6 +1516,7 @@ public partial class MainWindow : Window
         var alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (ctrl && Keyboard.FocusedElement is not TextBox && ArrangeShortcut(key, shift, alt)) { e.Handled = true; return; }
+        if (ctrl && shift && e.Key == Key.K) { Clean2D(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.K) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return; }
         if (ctrl && (e.Key == Key.D3 || e.Key == Key.NumPad3)) { OnView3D(null, e); e.Handled = true; return; }
         // Na aba PubChem, o colar vai para o campo de busca dela, e os atalhos de desenho não mexem no documento escondido.
@@ -1440,7 +1539,7 @@ public partial class MainWindow : Window
             {
                 case Key.N: OnNew(this, e); break;
                 case Key.O: OnOpen(this, e); break;
-                case Key.S: Save(shift); break;
+                case Key.S: if (CanSaveHere()) Save(shift); break;
                 case Key.Z when shift: _document.Redo(); break;
                 case Key.Z: _document.Undo(); break;
                 case Key.Y: _document.Redo(); break;
@@ -1465,7 +1564,7 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Escape) { Canvas.ClearSelection(); SelectTool(Tool.Select); e.Handled = true; }
         else if (Canvas.HasSelection && e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
         {
-            var step = shift ? 0.5 : 0.05;
+            var step = shift ? 0.25 : 0.02;   // ajuste fino; com Shift, passo maior
             Canvas.Nudge(e.Key == Key.Left ? -step : e.Key == Key.Right ? step : 0, e.Key == Key.Up ? -step : e.Key == Key.Down ? step : 0);
             e.Handled = true;
         }
@@ -1661,6 +1760,9 @@ public partial class MainWindow : Window
         if (DocTabs is not null) SyncDocTabs();
         var web = WebTab.IsChecked == true;
         var start = StartTab.IsChecked == true;
+        foreach (var b in new[] { TitleSaveButton, SaveAsButton, ExportButton }) if (b is not null) b.IsEnabled = !web && !start;
+        if (Clean2DButton is not null) UpdateCleanButton();
+        if (NameButton is not null) NameButton.IsEnabled = !web && !start;
         if (Start is not null) Start.Visibility = start ? Visibility.Visible : Visibility.Collapsed;
         if (start) { Browser.Visibility = Visibility.Collapsed; Workspace.Visibility = Visibility.Collapsed; CascadeButton.Visibility = Visibility.Collapsed; Toolbox.IsEnabled = false; return; }
         Browser.Visibility = web ? Visibility.Visible : Visibility.Collapsed;
@@ -1688,8 +1790,34 @@ public partial class MainWindow : Window
     private void SetLanguage(bool english)
     {
         if (!_ready) return;
+        // O idioma escolhido vale na próxima abertura: trocar a interface inteira com documentos abertos deixava textos
+        // pela metade. O botão Reiniciar agora aparece enquanto a escolha for diferente do idioma em uso.
+        Settings.Current.Language = english ? "en" : "pt";
+        Settings.Save();
+        LangRestartButton.Visibility = english != L.IsEnglish ? Visibility.Visible : Visibility.Collapsed;
+        StatusText.Text = english != L.IsEnglish
+            ? L.T("O novo idioma vale depois de reiniciar o HexaDraw.", "The new language takes effect after restarting HexaDraw.")
+            : StatusText.Text;
+    }
+
+    /// <summary>Troca o idioma na hora (só o autoteste usa: o usuário troca nas Configurações e reinicia).</summary>
+    internal void SetLanguageNowForTest(bool english)
+    {
         Settings.Current.Language = english ? "en" : "pt";
         L.SetEnglish(english);
+        (english ? EnButton : PtButton).IsChecked = true;
+        LangRestartButton.Visibility = Visibility.Collapsed;
+    }
+
+    private bool _restartOnClose;
+
+    private void OnLangRestart(object sender, RoutedEventArgs e)
+    {
+        SettingsPopup.IsOpen = false;
+        _restartOnClose = true;
+        Close();
+        // Se o usuário cancelou o fechamento (documento sem salvar), não reinicia depois.
+        if (IsLoaded && IsVisible) _restartOnClose = false;
     }
 
     // ================================================================== janela

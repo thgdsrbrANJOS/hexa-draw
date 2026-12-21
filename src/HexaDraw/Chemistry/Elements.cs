@@ -26,7 +26,7 @@ public static class Elements
         Add("Si", 14, 28.085, 27.97692653465, 4);
         Add("P", 15, 30.974, 30.97376199842, 3, 5);
         Add("S", 16, 32.06, 31.9720711744, 2, 4, 6);
-        Add("Cl", 17, 35.45, 34.968852682, 1);
+        Add("Cl", 17, 35.45, 34.968852682, 1, 3, 5, 7);
         Add("Ar", 18, 39.95, 39.9623831237);
         Add("K", 19, 39.098, 38.9637064864);
         Add("Ca", 20, 40.078, 39.962590863);
@@ -42,7 +42,7 @@ public static class Elements
         Add("Ge", 32, 72.630, 73.921177761, 4);
         Add("As", 33, 74.922, 74.92159457, 3, 5);
         Add("Se", 34, 78.971, 79.9165218, 2, 4, 6);
-        Add("Br", 35, 79.904, 78.9183376, 1);
+        Add("Br", 35, 79.904, 78.9183376, 1, 3, 5);
         Add("Rb", 37, 85.468, 84.9117897379);
         Add("Sr", 38, 87.62, 87.9056125);
         Add("Ru", 44, 101.07, 101.9043441);
@@ -54,7 +54,7 @@ public static class Elements
         Add("Sn", 50, 118.71, 119.90220163, 4);
         Add("Sb", 51, 121.76, 120.903812, 3, 5);
         Add("Te", 52, 127.60, 129.906222748, 2, 4, 6);
-        Add("I", 53, 126.90, 126.9044719, 1, 3, 5);
+        Add("I", 53, 126.90, 126.9044719, 1, 3, 5, 7);
         Add("Cs", 55, 132.91, 132.905451961);
         Add("Ba", 56, 137.33, 137.905247);
         Add("Pt", 78, 195.08, 194.9647917);
@@ -71,7 +71,7 @@ public static class Elements
         Add("Nb", 41, 92.906, 92.906373);
         Add("Mo", 42, 95.95, 97.90540482);
         Add("Tc", 43, 97.0, 96.9063667);
-        Add("Xe", 54, 131.29, 131.9041550856);
+        Add("Xe", 54, 131.29, 131.9041550856, 0, 2, 4, 6, 8);
         Add("La", 57, 138.91, 138.9063563);
         Add("Ce", 58, 140.12, 139.9054431);
         Add("Pr", 59, 140.91, 140.9076576);
@@ -94,11 +94,47 @@ public static class Elements
         Add("Ir", 77, 192.22, 192.9629216);
         Add("Tl", 81, 204.38, 204.9744278);
         Add("U", 92, 238.03, 238.0507884);
+        // O resto da tabela periódica (a tabela do rótulo mostra todos): radioativos com a massa do isótopo mais estável.
+        Add("Pm", 61, 145, 144.9127559);
+        Add("Po", 84, 209, 208.9824308);
+        Add("At", 85, 210, 209.9871479);
+        Add("Rn", 86, 222, 222.0175782);
+        Add("Fr", 87, 223, 223.019736);
+        Add("Ra", 88, 226, 226.0254103);
+        Add("Ac", 89, 227, 227.0277523);
+        Add("Th", 90, 232.04, 232.0380558);
+        Add("Pa", 91, 231.04, 231.0358842);
+        Add("Np", 93, 237, 237.0481736);
+        Add("Pu", 94, 244, 244.0642053);
+        Add("Am", 95, 243, 243.0613813);
+        Add("Cm", 96, 247, 247.0703541);
+        Add("Bk", 97, 247, 247.0703073);
+        Add("Cf", 98, 251, 251.0795886);
+        Add("Es", 99, 252, 252.08298);
+        Add("Fm", 100, 257, 257.0951061);
+        Add("Md", 101, 258, 258.0984315);
+        Add("No", 102, 259, 259.10103);
+        Add("Lr", 103, 262, 262.10961);
+        Add("Rf", 104, 267, 267.12179);
+        Add("Db", 105, 268, 268.12567);
+        Add("Sg", 106, 269, 269.12863);
+        Add("Bh", 107, 270, 270.13336);
+        Add("Hs", 108, 269, 269.13375);
+        Add("Mt", 109, 278, 278.156);
+        Add("Ds", 110, 281, 281.165);
+        Add("Rg", 111, 282, 282.169);
+        Add("Cn", 112, 285, 285.177);
+        Add("Nh", 113, 286, 286.182);
+        Add("Fl", 114, 289, 289.19);
+        Add("Mc", 115, 290, 290.196);
+        Add("Lv", 116, 293, 293.205);
+        Add("Ts", 117, 294, 294.211);
+        Add("Og", 118, 294, 294.214);
     }
 
     private static readonly HashSet<string> Nonmetals = new(StringComparer.Ordinal)
     {
-        "H", "He", "B", "C", "N", "O", "F", "Ne", "Si", "P", "S", "Cl", "Ar", "Ge", "As", "Se", "Br", "Kr", "Sb", "Te", "I", "Xe",
+        "H", "He", "B", "C", "N", "O", "F", "Ne", "Si", "P", "S", "Cl", "Ar", "Ge", "As", "Se", "Br", "Kr", "Sb", "Te", "I", "Xe", "At", "Rn", "Ts", "Og",
     };
 
     /// <summary>
@@ -130,6 +166,9 @@ public static class Elements
     /// Lê um rótulo digitado ("OH", "NH2", "Cl", "Br", "OMe" não) e devolve só o elemento do átomo; os hidrogênios
     /// são recalculados pela valência.
     /// </summary>
+    /// <summary>É o símbolo de um elemento da tabela periódica?</summary>
+    public static bool IsElement(string? symbol) => symbol is not null && Get(symbol) is not null;
+
     public static string? ParseLabel(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;

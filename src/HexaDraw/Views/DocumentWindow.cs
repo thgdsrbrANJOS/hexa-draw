@@ -252,6 +252,8 @@ public sealed class DocumentWindow : Border
         catch (InvalidOperationException) { }
     }
 
+    public void RefreshTitle() => UpdateTitle();
+
     private void UpdateTitle()
     {
         _title.Inlines.Clear();

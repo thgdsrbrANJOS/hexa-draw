@@ -53,7 +53,20 @@ public static class CdxFile
 
     // ================================================================== escrita
 
-    public static byte[] Write(Molecule mol, CdxDocument? template = null)
+    /// <summary>Propriedade própria (fora da especificação) com o desenho completo do HexaDraw: os outros editores a ignoram,
+    /// e o HexaDraw reabre o arquivo sem perder caixas de texto, colchetes, vidraria e estilos.</summary>
+    private const ushort PropHexaDocument = 0x7E48;
+
+    /// <summary>Lê o desenho do HexaDraw guardado dentro do CDX, se houver.</summary>
+    public static string? EmbeddedDocument(byte[] data)
+    {
+        if (!LooksLikeCdx(data)) return null;
+        var root = Parse(data, out _);
+        var doc = root.Children.FirstOrDefault(o => o.Tag == ObjDocument);
+        return doc?.Get(PropHexaDocument) is { } raw ? Encoding.UTF8.GetString(raw) : null;
+    }
+
+    public static byte[] Write(Molecule mol, CdxDocument? template = null, string? embedded = null)
     {
         var ppb = template?.PointsPerBond ?? DefaultPointsPerBond;
         using var ms = new MemoryStream();
@@ -74,6 +87,14 @@ public static class CdxFile
         Begin(ObjDocument);
         if (template?.DocumentProps is { } dp) w.Write(dp);
         else Prop(PropCreationProgram, Encoding.ASCII.GetBytes("HexaDraw"));
+        if (embedded is not null)
+        {
+            var raw = Encoding.UTF8.GetBytes(embedded);
+            w.Write(PropHexaDocument);
+            if (raw.Length < 0xFFFF) w.Write((ushort)raw.Length);
+            else { w.Write((ushort)0xFFFF); w.Write(raw.Length); }
+            w.Write(raw);
+        }
         Begin(ObjPage);
         if (template?.PageProps is { } pp) w.Write(pp);
         var ids = new Dictionary<Atom, uint>();
@@ -83,9 +104,21 @@ public static class CdxFile
             Begin(ObjFragment);
             foreach (var a in fragment)
             {
+                if (a.Element == "*") continue;   // âncora invisível da ligação de posição variável
                 ids[a] = nextId;
                 Begin(ObjNode);
                 Prop(Prop2DPosition, Point(a.X, a.Y));
+                if (Elements.Get(a.Element) is null)
+                {
+                    // Rótulo que não é elemento (R1, Ar, Bn, OMe…): nó genérico com o texto.
+                    Prop(PropNodeType, BitConverter.GetBytes((short)7));
+                    Begin(ObjText);
+                    Prop(Prop2DPosition, Point(a.X - 0.12, a.Y + 0.12));
+                    Prop(PropText, [0, 0, .. Encoding.UTF8.GetBytes(a.Element)]);
+                    End();
+                    End();
+                    continue;
+                }
                 var z = Elements.Get(a.Element)?.Number ?? 6;
                 if (z != 6) Prop(PropNodeElement, BitConverter.GetBytes((short)z));
                 if (a.Charge != 0) Prop(PropAtomCharge, [unchecked((byte)(sbyte)a.Charge)]);
@@ -103,7 +136,7 @@ public static class CdxFile
                 }
                 End();
             }
-            foreach (var b in mol.Bonds.Where(b => fragment.Contains(b.A)))
+            foreach (var b in mol.Bonds.Where(b => fragment.Contains(b.A) && ids.ContainsKey(b.A) && ids.ContainsKey(b.B)))
             {
                 Begin(ObjBond);
                 Prop(PropBondBegin, BitConverter.GetBytes(ids[b.A]));
@@ -140,6 +173,14 @@ public static class CdxFile
             Point(s.X2, s.Y2).CopyTo(box, 8);
             Prop(PropBoundingBox, box);
             Prop(PropGraphicType, BitConverter.GetBytes((ushort)(s.Kind == ShapeKind.Line ? 1 : 3)));
+            End();
+        }
+        // Caixas de texto: só o texto, sem formatação (o desenho completo vai na propriedade própria).
+        foreach (var s in mol.Shapes.Where(s => s.Kind == ShapeKind.Text && !string.IsNullOrWhiteSpace(s.Text)))
+        {
+            Begin(ObjText);
+            Prop(Prop2DPosition, Point(s.Rect.X, s.Rect.Y + 0.4));
+            Prop(PropText, [0, 0, .. Encoding.UTF8.GetBytes(Drawing.RichText.Plain(s.Text!).Replace("\n", "\r"))]);
             End();
         }
         if (template is not null) foreach (var raw in template.Passthrough) w.Write(raw);

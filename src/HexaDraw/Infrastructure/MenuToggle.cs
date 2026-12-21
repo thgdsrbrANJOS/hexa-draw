@@ -46,6 +46,26 @@ public static class MenuToggle
         menu.Closed += (_, _) => Closed(button);
     }
 
+    /// <summary>
+    /// Liga um botão de alternância a um popup sem depender do clique do próprio botão: o aperto abre se estiver fechado
+    /// e fecha se estiver aberto. Se o popup acabou de fechar por causa deste mesmo aperto (clique fora dele, que é o
+    /// botão), fica fechado. O botão só mostra o estado do popup.
+    /// </summary>
+    public static void Bind(ToggleButton button, Popup popup)
+    {
+        long closedAt = long.MinValue;
+        popup.Opened += (_, _) => button.IsChecked = true;
+        popup.Closed += (_, _) => { closedAt = Environment.TickCount64; button.IsChecked = false; };
+        button.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            if (popup.IsOpen) popup.IsOpen = false;
+            else if (Environment.TickCount64 - closedAt > 350) popup.IsOpen = true;
+        };
+        // Teclado (Enter/Espaço) também alterna.
+        button.Click += (_, _) => { popup.IsOpen = !popup.IsOpen; button.IsChecked = popup.IsOpen; };
+    }
+
     private static void Closed(UIElement button)
     {
         var s = Of(button);

@@ -70,9 +70,71 @@ public partial class MainWindow
             Workspace.Activate(w);
             SyncDocTabs();
         };
+        // Botão direito: renomear ou fechar. Renomear edita o nome ali mesmo, na aba.
+        tab.ContextMenu = new ContextMenu();
+        tab.ContextMenuOpening += (_, _) =>
+        {
+            var menu = tab.ContextMenu!;
+            menu.Items.Clear();
+            var rename = new MenuItem { Header = L.T("Renomear", "Rename"), Icon = new TextBlock { Text = "\uE8AC", FontFamily = (FontFamily)FindResource("F.Icons") } };
+            rename.Click += (_, _) => BeginRenameTab(w, row, name);
+            var closeItem = new MenuItem { Header = L.T("Fechar", "Close"), Icon = new TextBlock { Text = "\uE711", FontFamily = (FontFamily)FindResource("F.Icons") } };
+            closeItem.Click += (_, _) => CloseDocument(w);
+            menu.Items.Add(rename);
+            menu.Items.Add(closeItem);
+        };
         // Clique do meio fecha, como nos navegadores.
         tab.MouseDown += (_, e) => { if (e.ChangedButton == System.Windows.Input.MouseButton.Middle) { e.Handled = true; CloseDocument(w); } };
         DocTabs.Children.Add(tab);
         return (tab, name);
+    }
+
+    /// <summary>
+    /// Troca o nome da aba por uma caixa de texto. Enter ou clicar fora confirma; Esc cancela. Desenho já salvo tem o
+    /// arquivo renomeado na mesma pasta; desenho sem arquivo guarda o nome, que vira o nome sugerido ao salvar.
+    /// </summary>
+    internal void BeginRenameTab(DocumentWindow w, StackPanel row, TextBlock name)
+    {
+        var doc = w.Document;
+        if (doc.Embedded is not null) { StatusText.Text = L.T("Objetos do Word e do PowerPoint ficam com o nome do documento de origem.", "Word and PowerPoint objects keep the name of their source document."); return; }
+        var box = new TextBox { Text = doc.DisplayName, MinWidth = 120, MaxWidth = 220, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 0, 2, 0) };
+        var index = row.Children.IndexOf(name);
+        name.Visibility = Visibility.Collapsed;
+        row.Children.Insert(index + 1, box);
+        var done = false;
+        void Finish(bool apply)
+        {
+            if (done) return;
+            done = true;
+            row.Children.Remove(box);
+            name.Visibility = Visibility.Visible;
+            if (apply) RenameDocument(doc, box.Text.Trim());
+            SyncDocTabs();
+            w.RefreshTitle();
+            OnDocumentChanged();
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; Finish(true); }
+            else if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; Finish(false); }
+        };
+        box.LostKeyboardFocus += (_, _) => Finish(true);
+        Dispatcher.BeginInvoke(() => { box.Focus(); box.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    internal bool RenameDocument(Drawing.DrawingDocument doc, string newName)
+    {
+        foreach (var c in System.IO.Path.GetInvalidFileNameChars()) newName = newName.Replace(c.ToString(), "");
+        if (newName.Length == 0 || newName == doc.DisplayName) return false;
+        if (doc.FilePath is null) { doc.CustomName = newName; return true; }
+        var target = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(doc.FilePath)!, newName + System.IO.Path.GetExtension(doc.FilePath));
+        try
+        {
+            if (System.IO.File.Exists(target)) { Dialog.Warn(this, L.T("Renomear", "Rename"), L.T($"Já existe um arquivo chamado {System.IO.Path.GetFileName(target)} nesta pasta.", $"A file named {System.IO.Path.GetFileName(target)} already exists in this folder.")); return false; }
+            if (System.IO.File.Exists(doc.FilePath)) System.IO.File.Move(doc.FilePath, target);
+            doc.FilePath = target;
+            return true;
+        }
+        catch (Exception ex) { Dialog.Warn(this, L.T("Renomear", "Rename"), ex.Message); return false; }
     }
 }

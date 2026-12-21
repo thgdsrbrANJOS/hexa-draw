@@ -13,6 +13,8 @@ public sealed class DrawOptions
     public Atom? HoverAtom { get; init; }
     public Bond? HoverBond { get; init; }
     public bool ShowValenceErrors { get; init; } = true;
+    /// <summary>O que a borracha vai apagar se o usuário clicar (átomo, ligação, seta, forma ou ligação háptica): vai em vermelho por cima.</summary>
+    public object? EraseTarget { get; init; }
     public Brush Highlight { get; init; } = new SolidColorBrush(Color.FromArgb(0x55, 0x1A, 0x8F, 0x4E));
     public Brush HoverBrush { get; init; } = new SolidColorBrush(Color.FromArgb(0x40, 0x1A, 0x8F, 0x4E));
     public double PixelsPerDip { get; init; } = 1.0;
@@ -35,7 +37,49 @@ public static class MoleculeRenderer
     static MoleculeRenderer() => ErrorBrush.Freeze();
 
     public static bool IsLabeled(Molecule mol, Atom a) =>
-        a.Element != "C" || a.Charge != 0 || a.Radicals > 0 || mol.Degree(a) == 0;
+        a.Element != Anchor && (a.Element != "C" || a.Charge != 0 || mol.Degree(a) == 0);
+
+    /// <summary>Âncora invisível da ligação de posição variável (fica dentro do anel).</summary>
+    public const string Anchor = "*";
+
+    /// <summary>
+    /// Ligação de posição variável: sai de dentro do anel, cruza a ligação do anel bem no meio e termina no R, longe da
+    /// linha. Onde cruza, a ligação do anel ganha um corte (fica por trás), como nos esquemas dos artigos.
+    /// </summary>
+    private static void DrawVariableBond(DrawingContext dc, Molecule mol, Bond bond, DrawingStyle style, Pen pen, double labelRadius, Func<Atom, Point> P)
+    {
+        var anchor = bond.A.Element == Anchor ? bond.A : bond.B;
+        var r = bond.Other(anchor);
+        var p1 = P(anchor);
+        var p2 = P(r);
+        var v = p2 - p1;
+        if (v.Length < 1e-6) return;
+        var u = v / v.Length;
+        var k = style.BondLength;
+        var page = new SolidColorBrush((_palette ?? DrawingPalette.Light).Page);
+        // Faixa da cor da página ao longo da ligação variável: corta as linhas do anel (as duas, numa dupla) dos dois lados.
+        var knock = new Pen(page, style.LineWidth * 2.4 + k * 0.1) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat };
+        foreach (var other in mol.Bonds)
+        {
+            if (other == bond || other.Stereo is BondStereo.Hidden or BondStereo.Variable || other.Has(anchor) || other.Has(r)) continue;
+            if (Intersect(p1, p2, P(other.A), P(other.B)) is not { } x) continue;
+            var reach = style.BondSpacing * k * 1.5 + style.LineWidth;
+            dc.DrawLine(knock, x - u * reach, x + u * reach);
+        }
+        var end = IsLabeled(mol, r) ? p2 - u * LabelCut(r, style, -u, labelRadius) : p2;
+        dc.DrawLine(pen, p1, end);
+    }
+
+    private static Point? Intersect(Point a, Point b, Point c, Point d)
+    {
+        var r = b - a;
+        var s = d - c;
+        var den = r.X * s.Y - r.Y * s.X;
+        if (Math.Abs(den) < 1e-9) return null;
+        var t = ((c.X - a.X) * s.Y - (c.Y - a.Y) * s.X) / den;
+        var w = ((c.X - a.X) * r.Y - (c.Y - a.Y) * r.X) / den;
+        return t is > 0 and < 1 && w is > 0 and < 1 ? a + r * t : null;
+    }
 
     public static void Render(DrawingContext dc, Molecule mol, DrawingStyle style, DrawOptions? options = null)
     {
@@ -84,18 +128,26 @@ public static class MoleculeRenderer
             dc.DrawGeometry(brush, null, g);
         }
 
+        // Destaque do átomo: esfera colorida por trás das ligações e do rótulo.
+        foreach (var atom in mol.Atoms)
+            if (BrushOf(atom.Highlight) is { } glow)
+                dc.DrawEllipse(glow, null, P(atom), style.BondLength * 0.36, style.BondLength * 0.36);
+
         var linePen = new Pen(Ink, style.LineWidth) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         linePen.Freeze();
         var labelRadius = style.FontSize * 0.46 + style.MarginWidth;
 
         foreach (var bond in mol.Bonds)
         {
+            if (bond.Stereo is BondStereo.Hidden or BondStereo.Variable) continue;
             if (bond.Color is null && bond.Width is null) { DrawBond(dc, mol, bond, style, linePen, labelRadius, P); continue; }
             // Formatação própria da ligação (painel de formatação): cor e grossura.
             var (s2, pen2, saved) = Override(style, bond.Color, bond.Width);
             DrawBond(dc, mol, bond, s2, pen2, labelRadius, P);
             _ink = saved;
         }
+        // Ligações de posição variável por último: cortam a ligação do anel onde cruzam (ela fica por trás).
+        foreach (var bond in mol.Bonds.Where(b => b.Stereo == BondStereo.Variable)) DrawVariableBond(dc, mol, bond, style, linePen, labelRadius, P);
         foreach (var arrow in mol.Arrows)
         {
             if (arrow.Color is null && arrow.Width is null) { DrawArrow(dc, arrow, style, linePen); continue; }
@@ -107,6 +159,7 @@ public static class MoleculeRenderer
         foreach (var atom in mol.Atoms)
         {
             if (IsLabeled(mol, atom)) DrawLabel(dc, mol, atom, style, P(atom), options.PixelsPerDip);
+            if (atom.LonePairs > 0 || (atom.Radicals > 0 && !(atom.Charge != 0 && atom.Radicals == 1))) DrawElectrons(dc, mol, atom, style, P(atom));
             if (options.ShowValenceErrors && mol.HasValenceError(atom))
             {
                 var r = labelRadius + 2;
@@ -114,6 +167,7 @@ public static class MoleculeRenderer
                 dc.DrawRectangle(null, pen, new Rect(P(atom).X - r, P(atom).Y - r, 2 * r, 2 * r));
             }
         }
+        if (options.EraseTarget is { } target) DrawEraseTarget(dc, mol, target, k, P);
     }
 
     private static readonly Dictionary<string, Brush> Brushes_ = [];
@@ -154,8 +208,8 @@ public static class MoleculeRenderer
         var n = new Vector(-u.Y, u.X);
         var labeledA = IsLabeled(mol, bond.A);
         var labeledB = IsLabeled(mol, bond.B);
-        var t1 = labeledA ? labelRadius : 0;
-        var t2 = labeledB ? labelRadius : 0;
+        var t1 = labeledA ? LabelCut(bond.A, style, u, labelRadius) : 0;
+        var t2 = labeledB ? LabelCut(bond.B, style, -u, labelRadius) : 0;
         if (t1 + t2 >= len) return;
         var q1 = p1 + u * t1;
         var q2 = p2 - u * t2;
@@ -245,11 +299,15 @@ public static class MoleculeRenderer
             }
         }
 
+        // Linhas tracejadas escolhidas no menu da ligação (dupla ou tripla com uma, duas ou todas tracejadas).
+        var dashPen = new Pen(pen.Brush, pen.Thickness) { DashStyle = new DashStyle([3.0, 2.6], 0), DashCap = PenLineCap.Flat };
+        Pen Line(int bit) => (bond.Dashes & bit) != 0 ? dashPen : pen;
+
         if (bond.Order == 3)
         {
-            dc.DrawLine(pen, q1, q2);
-            dc.DrawLine(pen, q1 + n * d, q2 + n * d);
-            dc.DrawLine(pen, q1 - n * d, q2 - n * d);
+            dc.DrawLine(Line(1), q1, q2);
+            dc.DrawLine(Line(2), q1 + n * d, q2 + n * d);
+            dc.DrawLine(Line(4), q1 - n * d, q2 - n * d);
             return;
         }
 
@@ -276,20 +334,65 @@ public static class MoleculeRenderer
             }
         }
 
+        if (bond.FlipSide && ring is null) side = side == 0 ? 1 : -side;
         if (side == 0)
         {
-            dc.DrawLine(pen, q1 + n * (d / 2), q2 + n * (d / 2));
-            dc.DrawLine(pen, q1 - n * (d / 2), q2 - n * (d / 2));
+            dc.DrawLine(Line(1), q1 + n * (d / 2), q2 + n * (d / 2));
+            dc.DrawLine(Line(2), q1 - n * (d / 2), q2 - n * (d / 2));
             return;
         }
 
-        dc.DrawLine(pen, q1, q2);
+        dc.DrawLine(Line(1), q1, q2);
         var inset1 = labeledA ? 0 : d * 0.62;
         var inset2 = labeledB ? 0 : d * 0.62;
         var o = n * (d * side);
         var r1 = q1 + o + u * inset1;
         var r2 = q2 + o - u * inset2;
-        if ((r2 - r1) * u > 0) dc.DrawLine(pen, r1, r2);
+        if ((r2 - r1) * u > 0) dc.DrawLine(Line(2), r1, r2);
+    }
+
+    /// <summary>
+    /// Quanto a linha que sai do átomo na direção <paramref name="u"/> para antes do rótulo. O símbolo fica centrado no
+    /// átomo; com duas letras (Fe, Cl, Ru) ele é mais largo que o círculo de costume, e a linha que chegava na diagonal
+    /// encostava na segunda letra. Usa a caixa do símbolo com a margem, nunca menos que o círculo.
+    /// </summary>
+    private static double LabelCut(Atom atom, DrawingStyle style, Vector u, double labelRadius)
+    {
+        if (atom.Element.Length < 2 || !Elements.IsElement(atom.Element)) return labelRadius;   // abreviação: a ligação chega na letra da ponta
+        var fs = atom.FontSize is { } pt ? pt * 96 / 72 : style.FontSize;
+        var text = new FormattedText(atom.Element, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily(atom.Font ?? style.FontFamily), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), fs, Brushes.Black, 1.0);
+        var hw = text.Width / 2 + style.MarginWidth;
+        var hh = fs * 0.42 + style.MarginWidth;
+        var t = Math.Min(Math.Abs(u.X) < 1e-9 ? double.MaxValue : hw / Math.Abs(u.X), Math.Abs(u.Y) < 1e-9 ? double.MaxValue : hh / Math.Abs(u.Y));
+        return Math.Max(labelRadius, t);
+    }
+
+    /// <summary>Prévia da borracha: o item que sairá com o clique, em vermelho translúcido por cima do desenho.</summary>
+    private static void DrawEraseTarget(DrawingContext dc, Molecule mol, object target, double k, Func<Atom, Point> P)
+    {
+        var red = new SolidColorBrush(Color.FromArgb(0x70, 0xE0, 0x30, 0x30));
+        var pen = new Pen(red, k * 0.3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        switch (target)
+        {
+            case Atom a:
+                foreach (var b in mol.BondsOf(a)) dc.DrawLine(pen, P(b.A), P(b.B));
+                dc.DrawEllipse(red, null, P(a), k * 0.3, k * 0.3);
+                break;
+            case Bond b: dc.DrawLine(pen, P(b.A), P(b.B)); break;
+            case Arrow r: dc.DrawGeometry(null, pen, Polyline(ArrowPath.Points(r).Select(p => new Point(p.X * k, p.Y * k)).ToList())); break;
+            case HaptoBond h when h.Atoms.Count > 0:
+                dc.DrawLine(pen, new Point(h.Atoms.Average(x => P(x).X), h.Atoms.Average(x => P(x).Y)), P(h.Metal));
+                break;
+            case Shape s:
+                {
+                    var r = s.Rect;
+                    var box = new Rect(r.X * k, r.Y * k, r.Width * k, r.Height * k);
+                    box.Inflate(k * 0.08, k * 0.08);
+                    dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x30, 0xE0, 0x30, 0x30)), new Pen(red, k * 0.08), box, k * 0.1, k * 0.1);
+                    break;
+                }
+        }
     }
 
     /// <summary>Ligação háptica: do centro do anel (ou da cadeia π) até o metal.</summary>
@@ -302,7 +405,7 @@ public static class MoleculeRenderer
         var v = metal - center;
         if (v.Length < 1e-6) return;
         var u = v / v.Length;
-        var end = metal - u * (IsLabeled(mol, h.Metal) ? labelRadius : 0);
+        var end = metal - u * (IsLabeled(mol, h.Metal) ? LabelCut(h.Metal, style, -u, labelRadius) + style.MarginWidth : 0);
         if ((end - center) * u <= 0) return;
         dc.DrawLine(pen, center, end);
     }
@@ -342,6 +445,11 @@ public static class MoleculeRenderer
             Hoses.Draw(dc, s, k, Ink, style.LineWidth, highlight);
             return;
         }
+        if (s.Kind == ShapeKind.Text)
+        {
+            DrawTextBox(dc, s, style, highlight);
+            return;
+        }
         if (s.Kind == ShapeKind.Apparatus)
         {
             var pal = _palette ?? DrawingPalette.Light;
@@ -357,23 +465,119 @@ public static class MoleculeRenderer
             ShapeKind.RoundedRectangle => new RectangleGeometry(r, Math.Min(r.Width, r.Height) * 0.18, Math.Min(r.Width, r.Height) * 0.18),
             ShapeKind.Line => new LineGeometry(new Point(s.X1 * k, s.Y1 * k), new Point(s.X2 * k, s.Y2 * k)),
             ShapeKind.Triangle => Triangle(r),
+            ShapeKind.Brackets or ShapeKind.Parens => Enclosure(r, s.Kind == ShapeKind.Parens, k),
             _ => new RectangleGeometry(r),
         };
+        var open = s.Kind is ShapeKind.Line or ShapeKind.Brackets or ShapeKind.Parens;
         if (highlight is not null) dc.DrawGeometry(null, new Pen(highlight, k * 0.3) { LineJoin = PenLineJoin.Round }, geometry);
-        if (s.Shadow)
+        if (s.Shadow && s.ShadowStyle != ShadowStyle.Inner) DrawShadow(dc, s, geometry, stroke.Thickness, k);
+        dc.DrawGeometry(open ? null : fill, stroke, geometry);
+        if (s.Shadow && s.ShadowStyle == ShadowStyle.Inner) DrawShadow(dc, s, geometry, stroke.Thickness, k);
+        if (s.Kind is ShapeKind.Brackets or ShapeKind.Parens) DrawEnclosureText(dc, s, r, k, stroke.Brush);
+    }
+
+    /// <summary>Estilo do texto de uma caixa de texto (pt do arquivo convertido em dips).</summary>
+    public static TextStyle TextStyleOf(Shape s, DrawingStyle style) =>
+        new(s.Font ?? style.FontFamily, s.FontSize is { } pt ? pt * 96 / 72 : style.FontSize * 1.15, s.Align);
+
+    /// <summary>Caixa de texto: fundo opcional com cantos arredondados e o texto formatado por cima.</summary>
+    private static void DrawTextBox(DrawingContext dc, Shape s, DrawingStyle style, Brush? highlight)
+    {
+        var k = style.BondLength;
+        var st = TextStyleOf(s, style);
+        var size = RichText.Measure(st, s.Text);
+        var tl = new Point(Math.Min(s.X1, s.X2) * k, Math.Min(s.Y1, s.Y2) * k);
+        var box = new Rect(tl.X - 3, tl.Y - 2, size.Width + 6, size.Height + 4);
+        if (highlight is not null) dc.DrawRoundedRectangle(highlight, null, Rect.Inflate(box, 2, 2), 5, 5);
+        var fill = BrushOf(s.Fill) ?? (s.Filled ? new SolidColorBrush((_palette ?? DrawingPalette.Light).Page) : null);
+        if (s.Shadow) dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(50, 0, 0, 0)), null, new Rect(box.X + 2, box.Y + 2.5, box.Width, box.Height), 5, 5);
+        if (fill is not null || s.Shadow) dc.DrawRoundedRectangle(fill ?? new SolidColorBrush((_palette ?? DrawingPalette.Light).Page), null, box, 5, 5);
+        RichText.Draw(dc, st, s.Text, tl, BrushOf(s.Color) ?? Ink, 1.25);
+    }
+
+    /// <summary>Colchetes ou parênteses grandes nas laterais do retângulo (moldáveis: acompanham a caixa).</summary>
+    private static Geometry Enclosure(Rect r, bool parens, double k)
+    {
+        var g = new StreamGeometry();
+        var h = Math.Min(Math.Max(r.Height * 0.08, k * 0.12), Math.Min(k * 0.35, r.Width * 0.2));
+        using (var c = g.Open())
         {
-            var shadowColor = (_palette ?? DrawingPalette.Light).IsDark ? Colors.Black : Color.FromRgb(0x20, 0x28, 0x24);
-            for (var i = 3; i >= 1; i--)
+            if (parens)
             {
-                var offset = k * 0.07 * i;
-                dc.PushTransform(new TranslateTransform(offset, offset));
-                var brush = new SolidColorBrush(Color.FromArgb((byte)(26 + 12 * (3 - i)), shadowColor.R, shadowColor.G, shadowColor.B));
-                if (s.Kind == ShapeKind.Line) dc.DrawGeometry(null, new Pen(brush, stroke.Thickness * 2), geometry);
-                else dc.DrawGeometry(brush, null, geometry);
-                dc.Pop();
+                var w = Math.Min(Math.Max(r.Height * 0.12, k * 0.15), Math.Min(k * 0.5, r.Width * 0.25));
+                c.BeginFigure(new Point(r.Left + w, r.Top), false, false);
+                c.BezierTo(new Point(r.Left - w * 0.15, r.Top + r.Height * 0.2), new Point(r.Left - w * 0.15, r.Bottom - r.Height * 0.2), new Point(r.Left + w, r.Bottom), true, true);
+                c.BeginFigure(new Point(r.Right - w, r.Top), false, false);
+                c.BezierTo(new Point(r.Right + w * 0.15, r.Top + r.Height * 0.2), new Point(r.Right + w * 0.15, r.Bottom - r.Height * 0.2), new Point(r.Right - w, r.Bottom), true, true);
+            }
+            else
+            {
+                c.BeginFigure(new Point(r.Left + h, r.Top), false, false);
+                c.PolyLineTo([new Point(r.Left, r.Top), new Point(r.Left, r.Bottom), new Point(r.Left + h, r.Bottom)], true, true);
+                c.BeginFigure(new Point(r.Right - h, r.Top), false, false);
+                c.PolyLineTo([new Point(r.Right, r.Top), new Point(r.Right, r.Bottom), new Point(r.Right - h, r.Bottom)], true, true);
             }
         }
-        dc.DrawGeometry(s.Kind == ShapeKind.Line ? null : fill, stroke, geometry);
+        g.Freeze();
+        return g;
+    }
+
+    /// <summary>Texto dos colchetes: embaixo à direita (n do polímero) e em cima à direita (‡ do intermediário, carga).</summary>
+    private static void DrawEnclosureText(DrawingContext dc, Shape s, Rect r, double k, Brush brush)
+    {
+        var size = k * 0.42;
+        void Put(string? text, bool top)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            var italic = text.Length <= 2 && text.All(char.IsLetter);
+            var ft = new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Arial"), italic ? FontStyles.Italic : FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, brush, 1.25);
+            var x = r.Right + k * 0.08;
+            var y = top ? r.Top - ft.Height * 0.35 : r.Bottom - ft.Height * 0.6;
+            dc.DrawText(ft, new Point(x, y));
+        }
+        Put(s.Below, false);
+        Put(s.Above, true);
+    }
+
+    /// <summary>
+    /// Sombra da forma no estilo escolhido: suave (degradê curto), sólida (deslocada, sem desfoque), longa (rastro em
+    /// diagonal), brilho (halo em volta) e interna (por dentro da borda).
+    /// </summary>
+    private static bool IsOpenShape(Shape s) => s.Kind is ShapeKind.Line or ShapeKind.Brackets or ShapeKind.Parens;
+
+    private static void DrawShadow(DrawingContext dc, Shape s, Geometry geometry, double strokeWidth, double k)
+    {
+        var dark = (_palette ?? DrawingPalette.Light).IsDark;
+        var c = dark ? Colors.Black : Color.FromRgb(0x20, 0x28, 0x24);
+        SolidColorBrush B(int alpha) => new(Color.FromArgb((byte)Math.Clamp(alpha, 0, 255), c.R, c.G, c.B));
+        void Put(Brush brush, double dx, double dy, double grow = 0)
+        {
+            dc.PushTransform(new TranslateTransform(dx, dy));
+            if (IsOpenShape(s) || grow > 0) dc.DrawGeometry(IsOpenShape(s) ? null : brush, new Pen(brush, IsOpenShape(s) ? strokeWidth * 2 + grow : grow) { LineJoin = PenLineJoin.Round }, geometry);
+            else dc.DrawGeometry(brush, null, geometry);
+            dc.Pop();
+        }
+        switch (s.ShadowStyle)
+        {
+            case ShadowStyle.Hard:
+                Put(B(90), k * 0.14, k * 0.14);
+                break;
+            case ShadowStyle.Long:
+                for (var i = 12; i >= 1; i--) Put(B(10 + (12 - i) * 2), k * 0.05 * i, k * 0.05 * i);
+                break;
+            case ShadowStyle.Glow:
+                for (var i = 4; i >= 1; i--) Put(B(18 + (4 - i) * 10), 0, 0, k * 0.09 * i);
+                break;
+            case ShadowStyle.Inner when !IsOpenShape(s):
+                dc.PushClip(geometry);
+                for (var i = 4; i >= 1; i--) dc.DrawGeometry(null, new Pen(B(16 + (4 - i) * 12), k * 0.08 * i), geometry);
+                dc.Pop();
+                break;
+            default:
+                for (var i = 3; i >= 1; i--) Put(B(26 + 12 * (3 - i)), k * 0.07 * i, k * 0.07 * i);
+                break;
+        }
     }
 
     private static Geometry Triangle(Rect r)
@@ -558,6 +762,7 @@ public static class MoleculeRenderer
     /// <summary>Rótulo do átomo: símbolo centrado no átomo, hidrogênios do lado livre, carga sobrescrita.</summary>
     private static void DrawLabel(DrawingContext dc, Molecule mol, Atom atom, DrawingStyle style, Point at, double ppd)
     {
+        if (!Elements.IsElement(atom.Element)) { DrawAbbreviation(dc, mol, atom, style, at, ppd); return; }
         var typeface = new Typeface(new FontFamily(atom.Font ?? style.FontFamily), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         var color = BrushOf(atom.Color) ?? (_palette ?? DrawingPalette.Light).For(atom.Element);
         FormattedText Text(string s, double size) =>
@@ -604,7 +809,18 @@ public static class MoleculeRenderer
         if (atom.Charge != 0)
         {
             var mag = Math.Abs(atom.Charge);
-            var chargeText = Text((mag > 1 ? mag.ToString(CultureInfo.InvariantCulture) : "") + (atom.Charge > 0 ? "+" : "−"), fs * 0.75);
+            // Cátion ou ânion radical: o ponto vem antes do sinal (•+, •−).
+            var sign = atom.Charge > 0 ? "+" : "−";
+            var chargeText = Text((atom.Radicals == 1 ? "•" : "") + (mag > 1 ? mag.ToString(CultureInfo.InvariantCulture) : "") + sign, fs * 0.75);
+            var signWidth = Text(sign, fs * 0.75).Width;
+            void PutCharge(Point tl)
+            {
+                dc.DrawText(chargeText, tl);
+                if (!atom.CircledCharge) return;
+                // Carga em círculo (⊕, ⊖): o círculo envolve só o sinal.
+                var c = new Point(tl.X + chargeText.Width - signWidth / 2, tl.Y + chargeText.Height * 0.54);
+                dc.DrawEllipse(null, new Pen(color, Math.Max(0.6, fs * 0.055)), c, fs * 0.34, fs * 0.34);
+            }
             if (neighbors.Count >= 3)
             {
                 // Átomo cercado (metal em complexo): a carga vai para o maior espaço livre entre as ligações, para não
@@ -620,9 +836,96 @@ public static class MoleculeRenderer
                 }
                 var r = fs * 1.3;
                 var c = new Point(at.X + Math.Cos(bestAngle) * r, at.Y + Math.Sin(bestAngle) * r);
-                dc.DrawText(chargeText, new Point(c.X - chargeText.Width / 2, c.Y - chargeText.Height / 2));
+                PutCharge(new Point(c.X - chargeText.Width / 2, c.Y - chargeText.Height / 2));
             }
-            else dc.DrawText(chargeText, new Point(right + fs * 0.02, baseline - fs * 0.32));
+            else PutCharge(new Point(right + fs * (atom.CircledCharge ? 0.14 : 0.02), baseline - fs * 0.32));
+        }
+    }
+
+    /// <summary>
+    /// Abreviação ou rótulo livre (Bn, OMe, CO2Et, R1): números viram subscrito; a letra da ponta fica sobre o átomo, do
+    /// lado de onde vem a ligação (com a ligação pela direita, OMe vira MeO e termina no átomo).
+    /// </summary>
+    private static void DrawAbbreviation(DrawingContext dc, Molecule mol, Atom atom, DrawingStyle style, Point at, double ppd)
+    {
+        var color = BrushOf(atom.Color) ?? Ink;
+        var fs = atom.FontSize is { } pt ? pt * 96 / 72 : style.FontSize;
+        var neighbors = mol.Neighbors(atom).ToList();
+        var fromRight = neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1;
+        var text = Abbreviations.Display(atom.Element, fromRight);
+        var pieces = RichText.ChemFormat(text);
+        // R1, R2… dos substituintes genéricos: número sobrescrito (R¹), como nos artigos.
+        if (Abbreviations.IsGeneric(atom.Element) && text.Length > 1 && text[0] == 'R') pieces = [new TextPiece("R"), new TextPiece(text[1..], Shift: 1)];
+        // Prefixos n-, s-, t-, i- em itálico (tBu, iPr, nBu).
+        if (pieces.Count > 0 && pieces[0].Text.Length > 1 && pieces[0].Text[0] is 'n' or 's' or 't' or 'i' && char.IsUpper(pieces[0].Text[1]))
+        {
+            var first = pieces[0];
+            pieces.RemoveAt(0);
+            pieces.Insert(0, first with { Text = first.Text[1..] });
+            pieces.Insert(0, first with { Text = first.Text[..1], Italic = true });
+        }
+        var font = new FontFamily(atom.Font ?? style.FontFamily);
+        var laid = new List<(FormattedText Ft, double Dy)>();
+        foreach (var p in pieces)
+        {
+            var tf = new Typeface(font, p.Italic ? FontStyles.Italic : FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            var ft = new FormattedText(p.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, p.Shift == 0 ? fs : fs * 0.7, color, ppd);
+            laid.Add((ft, p.Shift < 0 ? fs * 0.32 : p.Shift > 0 ? -fs * 0.3 : 0));
+        }
+        if (laid.Count == 0) return;
+        var total = laid.Sum(l => l.Ft.WidthIncludingTrailingWhitespace);
+        var edge = new FormattedText(fromRight ? text[^1..] : text[..1], CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), fs, color, ppd).Width;
+        var x = fromRight ? at.X + edge / 2 - total : at.X - edge / 2;
+        var baseNormal = at.Y + fs * 0.36;
+        foreach (var (ft, dy) in laid)
+        {
+            dc.DrawText(ft, new Point(x, baseNormal - ft.Baseline + dy));
+            x += ft.WidthIncludingTrailingWhitespace;
+        }
+    }
+
+    /// <summary>
+    /// Pontos dos elétrons: cada radical é um ponto e cada par livre, dois pontos lado a lado. Vão para os espaços sem
+    /// ligação, longe dos hidrogênios escritos e da carga (em cima à direita), como nos mecanismos desenhados à mão.
+    /// </summary>
+    private static void DrawElectrons(DrawingContext dc, Molecule mol, Atom atom, DrawingStyle style, Point at)
+    {
+        var fs = atom.FontSize is { } pt ? pt * 96 / 72 : style.FontSize;
+        var labeled = IsLabeled(mol, atom);
+        var neighbors = mol.Neighbors(atom).ToList();
+        var busy = neighbors.Select(n => Math.Atan2(n.Y - atom.Y, n.X - atom.X)).ToList();
+        if (labeled && mol.ImplicitHydrogens(atom) > 0)
+            busy.Add(neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1 ? Math.PI : 0);
+        if (atom.Charge != 0) busy.Add(-Math.PI / 4);
+        static double Gap(double a, double b) { var d = Math.Abs(a - b) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; }
+        var marks = new List<bool>();   // true = par, false = ponto só
+        for (var i = 0; i < atom.LonePairs; i++) marks.Add(true);
+        var dots = atom.Charge != 0 && atom.Radicals == 1 ? 0 : atom.Radicals;
+        for (var i = 0; i < dots; i++) marks.Add(false);
+        var r = labeled ? fs * 0.82 : fs * 0.5;
+        var dot = Math.Max(0.9, fs * 0.09);
+        var ink = BrushOf(atom.Color) ?? Ink;
+        foreach (var pair in marks)
+        {
+            // A direção livre mais afastada de tudo (testa de 15 em 15°, preferindo os eixos).
+            double best = -Math.PI / 2, bestScore = double.MinValue;
+            for (var k = 0; k < 24; k++)
+            {
+                var a = -Math.PI / 2 + k * Math.PI / 12;
+                var score = busy.Count == 0 ? 0 : busy.Min(b => Gap(a, b));
+                if (k % 6 == 0) score += 0.05;
+                if (score > bestScore + 1e-9) { bestScore = score; best = a; }
+            }
+            busy.Add(best);
+            var u = new Vector(Math.Cos(best), Math.Sin(best));
+            // Em cima e embaixo do rótulo a letra é mais baixa que larga: os pontos chegam mais perto.
+            var reach = labeled ? r * (0.78 + 0.22 * Math.Abs(u.X)) : r;
+            var c = at + u * reach;
+            if (!pair) { dc.DrawEllipse(ink, null, c, dot, dot); continue; }
+            var n = new Vector(-u.Y, u.X) * (fs * 0.17);
+            dc.DrawEllipse(ink, null, c + n, dot, dot);
+            dc.DrawEllipse(ink, null, c - n, dot, dot);
         }
     }
 

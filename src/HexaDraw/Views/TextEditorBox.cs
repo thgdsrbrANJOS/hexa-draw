@@ -1,0 +1,322 @@
+using HexaDraw.Drawing;
+using HexaDraw.Infrastructure;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using Shapes = System.Windows.Shapes;
+
+namespace HexaDraw.Views;
+
+/// <summary>
+/// Caixa de texto do documento, com a cara do programa: cantos arredondados, borda verde e sombra suave. Em cima dela
+/// fica a barra de formatação (fonte, tamanho, alinhamento, negrito, itálico, sublinhado, fórmula química, subscrito,
+/// sobrescrito e cor). Enter quebra a linha; Ctrl+Enter ou clicar fora confirma; Esc cancela.
+/// </summary>
+public sealed class TextEditorBox : Border
+{
+    private readonly RichTextBox _box;
+    private readonly Popup _barPopup = new() { AllowsTransparency = true, Placement = PlacementMode.Top, VerticalOffset = -6, StaysOpen = true };
+    private readonly ComboBox _font = new() { Width = 132, IsEditable = false, Margin = new Thickness(0, 0, 4, 0) };
+    private readonly ComboBox _size = new() { Width = 58, IsEditable = true, Margin = new Thickness(0, 0, 6, 0) };
+    private readonly double _zoom;
+    private bool _closed;
+    private bool _menuOpen;
+
+    public string FontName { get; private set; }
+    public double FontPoints { get; private set; }
+    public int Align { get; private set; }
+    public string? Color { get; private set; }
+
+    /// <summary>Confirmado (marcação) ou cancelado (null).</summary>
+    public event Action<string?>? Done;
+
+    public static readonly string[] Fonts = ["Arial", "Calibri", "Segoe UI", "Times New Roman", "Cambria", "Georgia", "Verdana", "Consolas", "Cambria Math"];
+
+    public TextEditorBox(string? markup, string font, double points, int align, string? color, double zoom)
+    {
+        _zoom = zoom;
+        FontName = font;
+        FontPoints = points;
+        Align = align;
+        Color = color;
+        CornerRadius = new CornerRadius(8);
+        BorderThickness = new Thickness(1.5);
+        Padding = new Thickness(6, 3, 6, 3);
+        SetResourceReference(BorderBrushProperty, "B.Accent");
+        Background = Brushes.White;
+        Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.22, Direction = 270 };
+        _box = new RichTextBox
+        {
+            BorderThickness = new Thickness(0), Background = Brushes.Transparent, MinWidth = 60, AcceptsReturn = true,
+            Padding = new Thickness(0), Foreground = Brushes.Black,
+        };
+        _box.Document.PagePadding = new Thickness(0);
+        _box.Document.LineHeight = double.NaN;
+        Child = _box;
+        Load(markup);
+        ApplyWholeStyle();
+        _box.PreviewKeyDown += OnKey;
+        _box.TextChanged += (_, _) => Resize();
+        _barPopup.PlacementTarget = this;
+        _barPopup.Child = BuildBar();
+        Loaded += (_, _) =>
+        {
+            _barPopup.IsOpen = true;
+            _box.Focus();
+            _box.SelectAll();
+            Resize();
+        };
+        Unloaded += (_, _) => _barPopup.IsOpen = false;
+        LostKeyboardFocus += (_, e) =>
+        {
+            // Clicar na barra de formatação não fecha a caixa.
+            if (_menuOpen) return;
+            if (e.NewFocus is DependencyObject d && (IsAncestorOf(d) || IsInBar(d))) return;
+            Dispatcher.BeginInvoke(() => { if (!_menuOpen && !IsKeyboardFocusWithin && !IsInBar(Keyboard.FocusedElement as DependencyObject)) Close(true); });
+        };
+    }
+
+    private bool IsInBar(DependencyObject? d)
+    {
+        while (d is not null)
+        {
+            if (d == _barPopup.Child) return true;
+            d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) ?? LogicalTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+        }
+        return false;
+    }
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { Close(false); e.Handled = true; }
+        else if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0) { Close(true); e.Handled = true; }
+    }
+
+    public void Close(bool apply)
+    {
+        if (_closed) return;
+        _closed = true;
+        _barPopup.IsOpen = false;
+        Done?.Invoke(apply ? Save() : null);
+    }
+
+    private void Resize()
+    {
+        var text = new TextRange(_box.Document.ContentStart, _box.Document.ContentEnd).Text;
+        var longest = text.Split('\n').Max(l => l.TrimEnd('\r').Length);
+        _box.Width = Math.Max(60, (longest + 2) * FontPoints * 96 / 72 * _zoom * 0.62);
+    }
+
+    private void ApplyWholeStyle()
+    {
+        _box.FontFamily = new FontFamily(FontName);
+        _box.FontSize = Math.Max(8, FontPoints * 96 / 72 * _zoom);
+        foreach (var block in _box.Document.Blocks) block.TextAlignment = Align switch { 1 => TextAlignment.Center, 2 => TextAlignment.Right, _ => TextAlignment.Left };
+        _box.Foreground = MoleculeRenderer.BrushOf(Color) is { } b ? b : Brushes.Black;
+        Resize();
+    }
+
+    // ------------------------------------------------------------------ carregar e salvar
+
+    private void Load(string? markup)
+    {
+        _box.Document.Blocks.Clear();
+        foreach (var line in RichText.Parse(markup))
+        {
+            var para = new Paragraph { Margin = new Thickness(0) };
+            foreach (var p in line) para.Inlines.Add(MakeRun(p));
+            _box.Document.Blocks.Add(para);
+        }
+    }
+
+    private static Run MakeRun(TextPiece p)
+    {
+        var r = new Run(p.Text);
+        if (p.Bold) r.FontWeight = FontWeights.Bold;
+        if (p.Italic) r.FontStyle = FontStyles.Italic;
+        if (p.Underline) r.TextDecorations = TextDecorations.Underline;
+        if (p.Shift != 0) r.BaselineAlignment = p.Shift < 0 ? BaselineAlignment.Subscript : BaselineAlignment.Superscript;
+        return r;
+    }
+
+    /// <summary>Lê o documento da caixa de volta para a marcação.</summary>
+    public string Save()
+    {
+        var lines = new List<List<TextPiece>>();
+        foreach (var block in _box.Document.Blocks)
+        {
+            var line = new List<TextPiece>();
+            if (block is Paragraph para) Walk(para.Inlines, line, false);
+            lines.Add(line);
+        }
+        while (lines.Count > 1 && lines[^1].All(p => p.Text.Length == 0)) lines.RemoveAt(lines.Count - 1);
+        return RichText.Write(lines);
+    }
+
+    private static void Walk(InlineCollection inlines, List<TextPiece> line, bool _)
+    {
+        foreach (var inline in inlines)
+        {
+            switch (inline)
+            {
+                case Run r when r.Text.Length > 0:
+                    var shift = 0;
+                    var underline = false;
+                    for (DependencyObject? d = r; d is Inline i; d = i.Parent)
+                    {
+                        if (shift == 0 && i.BaselineAlignment is BaselineAlignment.Subscript) shift = -1;
+                        else if (shift == 0 && i.BaselineAlignment is BaselineAlignment.Superscript) shift = 1;
+                        if (i.TextDecorations is { Count: > 0 }) underline = true;
+                    }
+                    line.Add(new TextPiece(r.Text, r.FontWeight >= FontWeights.SemiBold, r.FontStyle == FontStyles.Italic, underline, shift));
+                    break;
+                case Span s: Walk(s.Inlines, line, false); break;
+                case LineBreak: line.Add(new TextPiece("\n")); break;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ barra de formatação
+
+    private FrameworkElement BuildBar()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var f in Fonts) _font.Items.Add(new ComboBoxItem { Content = f, FontFamily = new FontFamily(f) });
+        _font.SelectedIndex = Math.Max(0, Array.IndexOf(Fonts, FontName));
+        if (_font.SelectedIndex == 0 && FontName != Fonts[0]) { _font.Items.Insert(0, new ComboBoxItem { Content = FontName }); _font.SelectedIndex = 0; }
+        _font.SelectionChanged += (_, _) => { if (_font.SelectedItem is ComboBoxItem { Content: string f }) { FontName = f; ApplyWholeStyle(); _box.Focus(); } };
+        foreach (var s in new[] { 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36 }) _size.Items.Add(s.ToString());
+        _size.Text = FontPoints.ToString("0.#");
+        _size.SelectionChanged += (_, _) => { if (_size.SelectedItem is string t && double.TryParse(t, out var v)) { FontPoints = v; ApplyWholeStyle(); _box.Focus(); } };
+        _size.LostKeyboardFocus += (_, _) => { if (double.TryParse(_size.Text, out var v) && v is >= 4 and <= 200) { FontPoints = v; ApplyWholeStyle(); } };
+        row.Children.Add(_font);
+        row.Children.Add(_size);
+        row.Children.Add(Sep());
+        row.Children.Add(Btn("M2,3 L14,3 M2,6 L10,6 M2,9 L14,9 M2,12 L10,12", "Alinhar à esquerda", "Align left", () => { Align = 0; ApplyWholeStyle(); }));
+        row.Children.Add(Btn("M2,3 L14,3 M4,6 L12,6 M2,9 L14,9 M4,12 L12,12", "Centralizar", "Center", () => { Align = 1; ApplyWholeStyle(); }));
+        row.Children.Add(Btn("M2,3 L14,3 M6,6 L14,6 M2,9 L14,9 M6,12 L14,12", "Alinhar à direita", "Align right", () => { Align = 2; ApplyWholeStyle(); }));
+        row.Children.Add(Sep());
+        row.Children.Add(TextBtn("B", FontWeights.Bold, FontStyles.Normal, false, "Negrito (Ctrl+B)", "Bold (Ctrl+B)", () => EditingCommands.ToggleBold.Execute(null, _box)));
+        row.Children.Add(TextBtn("I", FontWeights.Normal, FontStyles.Italic, false, "Itálico (Ctrl+I)", "Italic (Ctrl+I)", () => EditingCommands.ToggleItalic.Execute(null, _box)));
+        row.Children.Add(TextBtn("U", FontWeights.Normal, FontStyles.Normal, true, "Sublinhado (Ctrl+U)", "Underline (Ctrl+U)", () => EditingCommands.ToggleUnderline.Execute(null, _box)));
+        row.Children.Add(Sep());
+        row.Children.Add(Rich([("CH", 0), ("2", -1)], "Fórmula química: números viram subscrito e cargas viram sobrescrito (CH2Cl2 → CH₂Cl₂)",
+                               "Chemical formula: numbers become subscripts and charges superscripts (CH2Cl2 → CH₂Cl₂)", ChemFormatSelection));
+        row.Children.Add(Rich([("X", 0), ("2", -1)], "Subscrito (Ctrl+=)", "Subscript (Ctrl+=)", () => ToggleShift(BaselineAlignment.Subscript)));
+        row.Children.Add(Rich([("X", 0), ("2", 1)], "Sobrescrito (Ctrl+Shift+=)", "Superscript (Ctrl+Shift+=)", () => ToggleShift(BaselineAlignment.Superscript)));
+        row.Children.Add(Sep());
+        row.Children.Add(ColorButton());
+        _box.InputBindings.Add(new KeyBinding(new RelayCommand(() => ToggleShift(BaselineAlignment.Subscript)), Key.OemPlus, ModifierKeys.Control));
+        _box.InputBindings.Add(new KeyBinding(new RelayCommand(() => ToggleShift(BaselineAlignment.Superscript)), Key.OemPlus, ModifierKeys.Control | ModifierKeys.Shift));
+
+        var card = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 4, 6, 4), BorderThickness = new Thickness(1), Child = row, Margin = new Thickness(6) };
+        card.SetResourceReference(BackgroundProperty, "B.Window");
+        card.SetResourceReference(BorderBrushProperty, "B.Border");
+        card.Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 2, Opacity = 0.2, Direction = 270 };
+        TextElement.SetFontSize(card, 12);
+        card.SetResourceReference(TextElement.ForegroundProperty, "B.Text");
+        return card;
+    }
+
+    private static Border Sep() => new() { Width = 1, Margin = new Thickness(5, 3, 5, 3), Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(60, 128, 128, 128)) };
+
+    private Button Base(object content, string pt, string en, Action run)
+    {
+        var b = new Button { Content = content, Width = 28, Height = 26, Margin = new Thickness(1, 0, 1, 0), Focusable = false };
+        b.SetResourceReference(StyleProperty, "ToolAction");
+        b.ToolTip = L.T(pt, en);
+        b.Click += (_, _) => { run(); _box.Focus(); };
+        return b;
+    }
+
+    private Button Btn(string path, string pt, string en, Action run)
+    {
+        var shape = new Shapes.Path { Data = Geometry.Parse(path), Width = 16, Height = 16, StrokeThickness = 1.4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        shape.SetResourceReference(Shapes.Shape.StrokeProperty, "B.Text");
+        return Base(shape, pt, en, run);
+    }
+
+    private Button TextBtn(string text, FontWeight w, FontStyle s, bool underline, string pt, string en, Action run) =>
+        Base(new TextBlock { Text = text, FontWeight = w, FontStyle = s, FontSize = 15, FontFamily = new FontFamily("Georgia"), TextDecorations = underline ? TextDecorations.Underline : null }, pt, en, run);
+
+    private Button Rich((string Text, int Shift)[] parts, string pt, string en, Action run)
+    {
+        var tb = new TextBlock { FontFamily = new FontFamily("Georgia"), FontSize = 13 };
+        foreach (var (t, shift) in parts) tb.Inlines.Add(new Run(t) { BaselineAlignment = shift < 0 ? BaselineAlignment.Subscript : shift > 0 ? BaselineAlignment.Superscript : BaselineAlignment.Baseline, FontSize = shift == 0 ? 13 : 9.5 });
+        var b = Base(tb, pt, en, run);
+        b.Width = parts[0].Text.Length > 1 ? 36 : 28;
+        return b;
+    }
+
+    private Button ColorButton()
+    {
+        var swatch = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1), BorderBrush = Brushes.Gray, Background = MoleculeRenderer.BrushOf(Color) ?? Brushes.Black };
+        Button? button = null;
+        button = Base(swatch, "Cor do texto", "Text color", () =>
+        {
+            var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+            foreach (var (hex, pt, en) in new[] { ("#000000", "Preto", "Black"), ("#1F6FD1", "Azul", "Blue"), ("#C62828", "Vermelho", "Red"), ("#1E8E4F", "Verde", "Green"), ("#7B3FB5", "Roxo", "Purple"), ("#E07B12", "Laranja", "Orange"), ("#6B7280", "Cinza", "Gray") })
+            {
+                var item = new MenuItem { Header = L.T(pt, en), Icon = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(2), Background = MoleculeRenderer.BrushOf(hex) } };
+                item.Click += (_, _) => { Color = hex == "#000000" ? null : hex; swatch.Background = MoleculeRenderer.BrushOf(hex); ApplyWholeStyle(); _box.Focus(); };
+                menu.Items.Add(item);
+            }
+            _menuOpen = true;
+            menu.Closed += (_, _) => { _menuOpen = false; _box.Focus(); };
+            menu.IsOpen = true;
+        });
+        return button;
+    }
+
+    private void ToggleShift(BaselineAlignment target)
+    {
+        var sel = _box.Selection;
+        var current = sel.GetPropertyValue(Inline.BaselineAlignmentProperty);
+        sel.ApplyPropertyValue(Inline.BaselineAlignmentProperty, current is BaselineAlignment b && b == target ? BaselineAlignment.Baseline : target);
+    }
+
+    /// <summary>Aplica a formatação química no trecho selecionado (ou no texto todo, sem seleção).</summary>
+    private void ChemFormatSelection()
+    {
+        var range = _box.Selection.IsEmpty ? new TextRange(_box.Document.ContentStart, _box.Document.ContentEnd) : new TextRange(_box.Selection.Start, _box.Selection.End);
+        var lines = range.Text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+        var bold = range.GetPropertyValue(TextElement.FontWeightProperty) is FontWeight w && w >= FontWeights.SemiBold;
+        var italic = range.GetPropertyValue(TextElement.FontStyleProperty) is FontStyle s && s == FontStyles.Italic;
+        if (_box.Selection.IsEmpty)
+        {
+            _box.Document.Blocks.Clear();
+            foreach (var l in lines)
+            {
+                var para = new Paragraph { Margin = new Thickness(0) };
+                foreach (var p in RichText.ChemFormat(l, bold, italic)) para.Inlines.Add(MakeRun(p));
+                _box.Document.Blocks.Add(para);
+            }
+            ApplyWholeStyle();
+            return;
+        }
+        range.Text = "";
+        var pos = range.Start;
+        foreach (var p in RichText.ChemFormat(string.Join(" ", lines), bold, italic))
+        {
+            var run = MakeRun(p);
+            var insert = pos.GetInsertionPosition(LogicalDirection.Forward);
+            if (insert.Paragraph is { } para)
+            {
+                var r = new Run(p.Text, insert) { FontWeight = run.FontWeight, FontStyle = run.FontStyle, BaselineAlignment = run.BaselineAlignment };
+                pos = r.ContentEnd.GetNextInsertionPosition(LogicalDirection.Forward) ?? r.ContentEnd;
+                _ = para;
+            }
+        }
+    }
+
+    private sealed class RelayCommand(Action run) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => run();
+    }
+}

@@ -3,8 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HexaDraw: editor de estruturas químicas grátis e de código aberto</title>
-<meta name="description" content="HexaDraw é um editor de estruturas químicas para Windows 11, grátis e de código aberto. Desenhe moléculas, vidraria de laboratório, veja em 3D e cole no Word.">
+<title>HexaDraw: editor de estruturas químicas grátis, alternativa ao ChemDraw, de código aberto</title>
+<meta name="description" content="HexaDraw é um editor de estruturas químicas grátis e de código aberto para Windows 11, alternativa gratuita ao ChemDraw: abre e salva arquivos CDX, desenha moléculas, mecanismos, ciclos catalíticos e vidraria, dá nomes IUPAC, mostra em 3D e cola no Word e no PowerPoint.">
+<meta name="keywords" content="ChemDraw grátis, alternativa ao ChemDraw, ChemDraw gratuito, free ChemDraw alternative, editor de estruturas químicas, chemical structure editor, desenhar moléculas, arquivo CDX, CDX editor, nome IUPAC, ciclo catalítico, vidraria de laboratório, química orgânica, HexaDraw">
+<meta name="author" content="Thiago Anjos">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://thgdsrbranjos.github.io/hexa-draw/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="HexaDraw">
+<meta property="og:title" content="HexaDraw: editor de estruturas químicas grátis, alternativa ao ChemDraw">
+<meta property="og:description" content="Grátis e de código aberto: abre e salva CDX, nomes IUPAC, ciclos catalíticos, substituintes de posição variável, vidraria, 3D e Word.">
+<meta property="og:url" content="https://thgdsrbranjos.github.io/hexa-draw/">
+<meta property="og:image" content="https://thgdsrbranjos.github.io/hexa-draw/img/janela-claro-pt.png">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="HexaDraw: free chemical structure editor, a ChemDraw alternative">
+<meta name="twitter:description" content="Free and open source for Windows 11: opens and saves CDX files, IUPAC names, catalytic cycles, glassware, 3D and Word objects.">
+<meta name="twitter:image" content="https://thgdsrbranjos.github.io/hexa-draw/img/janela-claro-pt.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "HexaDraw",
+  "alternateName": ["Hexa Draw", "HexaDraw chemical structure editor"],
+  "applicationCategory": "EducationalApplication",
+  "applicationSubCategory": "Chemical structure editor",
+  "operatingSystem": "Windows 11, Windows 10",
+  "description": "Free, open-source chemical structure editor for Windows, a free alternative to ChemDraw: opens and saves CDX files, draws molecules, reaction mechanisms, catalytic cycles and lab glassware, generates IUPAC names, shows 3D models and pastes editable objects into Word and PowerPoint.",
+  "url": "https://thgdsrbranjos.github.io/hexa-draw/",
+  "downloadUrl": "https://github.com/thgdsrbrANJOS/hexa-draw/releases/latest/download/HexaDraw-win-Setup.exe",
+  "softwareHelp": "https://github.com/thgdsrbrANJOS/hexa-draw",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "inLanguage": ["pt-BR", "en"],
+  "author": { "@type": "Person", "name": "Thiago Anjos" },
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "BRL" },
+  "screenshot": "https://thgdsrbranjos.github.io/hexa-draw/img/janela-claro-pt.png",
+  "featureList": "CDX files, IUPAC naming, SMILES, abbreviations, variable-position substituents, catalytic cycles, brackets, rich text, lab glassware, orbitals, 3D viewer, Word and PowerPoint objects"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "O HexaDraw é uma alternativa gratuita ao ChemDraw?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Sim. O HexaDraw é um editor de estruturas químicas grátis e de código aberto. Ele abre e salva arquivos CDX, o formato usado pelo ChemDraw, então professores e alunos trocam arquivos mesmo usando programas diferentes." } },
+    { "@type": "Question", "name": "O HexaDraw abre arquivos .cdx?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Sim. O HexaDraw abre arquivos .cdx e salva em CDX por padrão. Também abre com clique duplo os desenhos CDX que já estão em documentos do Word." } },
+    { "@type": "Question", "name": "Is HexaDraw a free ChemDraw alternative?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. HexaDraw is a free, open-source chemical structure editor for Windows that opens and saves CDX files, the format used by ChemDraw." } }
+  ]
+}
+</script>
 <link rel="icon" href="favicon.ico">
 <style>
   :root {
@@ -102,6 +154,7 @@
       <a href="#funcionalidades">Funcionalidades</a>
       <a href="#office">Word e PowerPoint</a>
       <a href="#fotos">Fotos</a>
+      <a href="#perguntas">Perguntas</a>
       <a href="#instalar">Instalar</a>
       <a href="#licencas">Licenças</a>
       <a href="https://github.com/thgdsrbrANJOS/hexa-draw">Código</a>
@@ -113,12 +166,12 @@
 <div class="hero">
   <div class="wrap">
     <h1>Desenhe química sem pagar licença</h1>
-    <p class="lead">O HexaDraw é um editor de estruturas químicas para Windows 11, grátis e de código aberto. Moléculas, reações, vidraria de laboratório, visualização em 3D e cópia para o Word e o PowerPoint (com clique duplo para editar), inclusive abrindo desenhos CDX feitos em outros editores.</p>
+    <p class="lead">O HexaDraw é um editor de estruturas químicas para Windows 11, grátis e de código aberto. Moléculas, reações, vidraria de laboratório, visualização em 3D e cópia para o Word e o PowerPoint (com clique duplo para editar), e arquivos CDX: abre e salva no mesmo formato do ChemDraw, então professor e aluno trocam arquivos mesmo com programas diferentes.</p>
     <a class="cta" href="https://github.com/thgdsrbrANJOS/hexa-draw/releases/latest/download/HexaDraw-win-Setup.exe">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      Baixar o HexaDraw 1.7.0
+      Baixar o HexaDraw
     </a>
-    <div class="meta">Windows 11 (64 bits) · instalador de 69 MB · atualiza sozinho · <a href="https://github.com/thgdsrbrANJOS/hexa-draw/releases">todas as versões</a></div>
+    <div class="meta">Windows 11 (64 bits) · atualiza sozinho · <a href="https://github.com/thgdsrbrANJOS/hexa-draw/releases">todas as versões</a></div>
     <div class="badges"><span class="badge">Grátis</span><span class="badge">Código aberto (MIT)</span><span class="badge">Português e inglês</span><span class="badge">Tema claro e escuro</span><span class="badge">Funciona sem internet</span><span class="badge">Atualiza sozinho</span></div>
     <div class="shot"><img src="img/janela-claro-pt.png" alt="Janela do HexaDraw com a síntese da aspirina e uma montagem com balão de três bocas, condensador, funil de adição e termocirculador"></div>
   </div>
@@ -134,7 +187,13 @@
       <div class="card"><h3><i>⚗</i>Vidraria de laboratório</h3><p>Mais de 90 peças desenhadas do zero (balões, condensadores, funis, mantas, placas) que se encaixam sozinhas, com mangueiras e líquidos coloridos.</p></div>
       <div class="card"><h3><i>◎</i>Visualização em 3D</h3><p>Bolas e varetas, varetas, volumes e arame, com sombras e oclusão ambiente. Campo de força embutido e cálculo opcional com GFN2-xTB e PM7.</p></div>
       <div class="card"><h3><i>W</i>Word e PowerPoint</h3><p>Cole no Word ou no PowerPoint em vetor. Com clique duplo, o desenho abre de novo no HexaDraw para editar, e volta atualizado.</p></div>
-      <div class="card"><h3><i>⇄</i>Compatível com o formato CDX</h3><p>Copia e cola com outros editores de estruturas pelo formato CDX e abre no HexaDraw os desenhos CDX que já estão nos seus documentos do Word.</p></div>
+      <div class="card"><h3><i>⇄</i>Compatível com o formato CDX</h3><p>Salva em CDX por padrão (dá para trocar em Configurações), abre arquivos .cdx de outros editores de estruturas, copia e cola com eles e abre no HexaDraw os desenhos CDX que já estão no Word.</p></div>
+      <div class="card"><h3><i>Aa</i>Nomes IUPAC sem internet</h3><p>Clique com o botão direito numa estrutura e peça o nome: cadeias, anéis, ésteres, amidas, nitrilas e substituintes, em inglês, como nos artigos.</p></div>
+      <div class="card"><h3><i>R</i>Substituintes de posição variável</h3><p>R¹, R², R³ cruzando a ligação do anel, com o corte por trás, do jeito das tabelas de escopo dos artigos de síntese.</p></div>
+      <div class="card"><h3><i>↻</i>Ciclos catalíticos</h3><p>Desenhe um círculo, ponha as moléculas sobre ele e escolha "Converter em ciclo catalítico": as setas curvas aparecem entre elas, cada uma editável.</p></div>
+      <div class="card"><h3><i>T</i>Texto e abreviações</h3><p>Caixa de texto com fonte, tamanho, negrito, itálico, índices e fórmula química automática. Bn, OMe, Ts, Boc e [Cp*RhCl2]2 viram estrutura de verdade.</p></div>
+      <div class="card"><h3><i>[ ]</i>Colchetes e parênteses</h3><p>Colchetes ajustáveis para polímeros (n embaixo) e intermediários (‡ em cima), com o texto que você quiser.</p></div>
+      <div class="card"><h3><i>∞</i>Orbitais e resumo gráfico</h3><p>Orbitais s, p, d, híbridos e moleculares; vírus, bactérias, DNA, anticorpos, camundongos e remédios para o resumo gráfico.</p></div>
       <div class="card"><h3><i>Σ</i>Propriedades na hora</h3><p>Fórmula, massa molar, massa exata e análise elementar, além de Verificar (valências) e Identificar (nome da estrutura).</p></div>
       <div class="card"><h3><i>⤓</i>Exportação</h3><p>PNG em alta resolução, MOL, SDF, SMILES, MOL2, XYZ e PDBQT para AutoDock e Vina. No Word, vai em vetor (EMF).</p></div>
       <div class="card"><h3><i>▦</i>Biblioteca de modelos</h3><p>Aromáticos, açúcares, aminoácidos, nucleotídeos, grupos funcionais, metalocenos e geometrias de coordenação, sem nada sobreposto.</p></div>
@@ -158,6 +217,59 @@
       <figure><img src="img/office-word.png" alt="Documento do Word com a síntese da aspirina e a montagem coladas"><figcaption>No Word: o desenho colado, já com a edição feita no HexaDraw</figcaption></figure>
       <figure><img src="img/office-editar.png" alt="HexaDraw aberto pelo clique duplo no Word, editando o objeto"><figcaption>Clique duplo no Word: o HexaDraw abre o objeto para editar</figcaption></figure>
       <figure><img src="img/office-powerpoint.png" alt="Slide do PowerPoint com o mesmo desenho"><figcaption>No PowerPoint: o mesmo objeto, centralizado no slide</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Pronto para artigos, aulas e provas</h2>
+    <p class="sub">O que aparece nos artigos de síntese, desenhado em poucos cliques.</p>
+    <div class="feature">
+      <div class="text">
+        <h3>Substituintes de posição variável</h3>
+        <ul>
+          <li>Clique com o botão direito numa ligação do anel e escolha "Substituinte de posição variável (R)".</li>
+          <li>A ligação cruza o meio da ligação do anel, que fica cortada por trás; o R fica afastado da linha.</li>
+          <li>Troque o rótulo com a ferramenta T: R¹, Ar, X ou o grupo que quiser.</li>
+          <li>O 3D fica desligado para essas estruturas, porque a posição do grupo não é definida.</li>
+        </ul>
+      </div>
+      <img src="img/r-variaveis.png" alt="1-fenil-7-azaindol com R1, R2 e R3 de posição variável cruzando as ligações dos anéis">
+    </div>
+    <div class="feature">
+      <div class="text">
+        <h3>Ciclos catalíticos em um clique</h3>
+        <ul>
+          <li>Desenhe um círculo e ponha as espécies sobre a linha: moléculas ou caixas de texto.</li>
+          <li>Botão direito no círculo › "Converter em ciclo catalítico": as setas seguem o círculo e param antes de cada espécie.</li>
+          <li>Cada seta continua editável: curvatura, ponta, cor e espessura.</li>
+        </ul>
+      </div>
+      <img src="img/ciclo-catalitico.png" alt="Ciclo catalítico do paládio com quatro setas curvas entre as espécies">
+    </div>
+    <div class="feature">
+      <div class="text">
+        <h3>Colchetes, texto e abreviações</h3>
+        <ul>
+          <li>Colchetes e parênteses ajustáveis, com n para polímeros e ‡ para estados de transição.</li>
+          <li>Ferramenta T com barra de formatação: fonte, tamanho, alinhamento, negrito, itálico, sublinhado, índices e cor.</li>
+          <li>Abreviações como Bn, Ph, OMe, CO2Et e Boc ficam abreviadas no desenho e viram a estrutura completa no 3D e nas propriedades.</li>
+          <li>Botão direito › "Converter texto em estrutura" transforma até complexos como [Cp*RhCl2]2.</li>
+        </ul>
+      </div>
+      <img src="img/colchetes.png" alt="Estado de transição entre colchetes com o símbolo duplo punhal e polietileno entre parênteses com n">
+    </div>
+    <div class="feature">
+      <div class="text">
+        <h3>Orbitais e resumo gráfico</h3>
+        <ul>
+          <li>Orbitais atômicos, híbridos e moleculares, com as fases em duas cores.</li>
+          <li>Peças de bioquímica para o resumo gráfico: vírus, bactérias, DNA, anticorpos, camundongos, cápsulas e seringas.</li>
+          <li>Geometrias VSEPR prontas na biblioteca de modelos, de CO₂ a IF₇.</li>
+        </ul>
+      </div>
+      <img src="img/orbitais-bioquimica.png" alt="Orbitais s, p, sp3, d e moleculares e peças de bioquímica como coronavírus, bactéria, DNA, anticorpo, camundongo, cápsula e seringa">
     </div>
   </div>
 </section>
@@ -262,13 +374,25 @@
   </div>
 </section>
 
+<section id="perguntas">
+  <div class="wrap">
+    <h2>Perguntas frequentes</h2>
+    <div class="steps">
+      <div class="step"><b>É uma alternativa gratuita ao ChemDraw?</b><span>O HexaDraw é um editor de estruturas químicas grátis e de código aberto. Ele abre e salva arquivos .cdx, o formato usado pelo ChemDraw, então dá para trocar arquivos com quem usa o outro programa.</span></div>
+      <div class="step"><b>Abre arquivos .cdx?</b><span>Sim, e salva em CDX por padrão. Os desenhos CDX colados no Word também abrem no HexaDraw com clique duplo.</span></div>
+      <div class="step"><b>Precisa de internet?</b><span>Não. Desenho, nomes IUPAC, 3D e exportação funcionam sem rede. O PubChem só é consultado quando você busca algo.</span></div>
+      <div class="step"><b>É grátis para escolas e empresas?</b><span>Sim. A licença MIT permite usar, copiar e modificar sem custo, inclusive comercialmente.</span></div>
+    </div>
+  </div>
+</section>
+
 <section class="final">
   <div class="wrap">
     <h2>Pronto para começar?</h2>
     <p class="sub" style="margin-left:auto;margin-right:auto">Baixe, instale e desenhe. O código está no GitHub para quem quiser contribuir.</p>
     <a class="cta" href="https://github.com/thgdsrbrANJOS/hexa-draw/releases/latest/download/HexaDraw-win-Setup.exe">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      Baixar o HexaDraw 1.7.0
+      Baixar o HexaDraw
     </a>
     <div class="meta"><a href="https://github.com/thgdsrbrANJOS/hexa-draw">Código-fonte</a> · <a href="https://github.com/thgdsrbrANJOS/hexa-draw/issues">Relatar um problema</a> · <a href="https://github.com/thgdsrbrANJOS/hexa-draw/releases">Notas de versão</a></div>
   </div>
@@ -278,7 +402,7 @@
 <footer>
   <div class="wrap">
     <span>HexaDraw · código aberto sob a licença MIT</span>
-    <span>Microsoft, Windows e Word são marcas da Microsoft. O HexaDraw não tem relação com a Microsoft.</span>
+    <span>Microsoft, Windows, Word e PowerPoint são marcas da Microsoft. ChemDraw é marca de seu respectivo dono. O HexaDraw é independente e não tem relação com essas empresas; os nomes aparecem só para indicar compatibilidade.</span>
   </div>
 </footer>
 

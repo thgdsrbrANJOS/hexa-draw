@@ -38,7 +38,7 @@
                                FontFamily="{StaticResource F.Display}" Foreground="{DynamicResource B.TitleText}" />
                     <!-- Barra de acesso rápido -->
                     <StackPanel Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button Style="{StaticResource TitleButton}" Content="&#xE74E;" Click="OnSave" ToolTip="{l:T 'Salvar (Ctrl+S)', 'Save (Ctrl+S)'}" />
+                        <Button x:Name="TitleSaveButton" Style="{StaticResource TitleButton}" Content="&#xE74E;" Click="OnSave" ToolTip="{l:T 'Salvar (Ctrl+S)', 'Save (Ctrl+S)'}" />
                         <Button x:Name="UndoButton" Style="{StaticResource TitleButton}" Content="&#xE7A7;" Click="OnUndo" ToolTip="{l:T 'Desfazer (Ctrl+Z)', 'Undo (Ctrl+Z)'}" />
                         <Button x:Name="RedoButton" Style="{StaticResource TitleButton}" Content="&#xE7A6;" Click="OnRedo" ToolTip="{l:T 'Refazer (Ctrl+Y)', 'Redo (Ctrl+Y)'}" />
                     </StackPanel>
@@ -67,15 +67,31 @@
                         <TextBlock Text="&#xE713;" FontFamily="{StaticResource F.Icons}" FontSize="15" />
                     </ToggleButton>
                     <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom"
-                           HorizontalOffset="-300" VerticalOffset="4" AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade"
-                           IsOpen="{Binding IsChecked, ElementName=SettingsButton, Mode=TwoWay}">
-                        <Border Margin="12,4,12,16" Width="340" Background="{DynamicResource B.Menu}" BorderBrush="{DynamicResource B.MenuBorder}"
+                           HorizontalOffset="-340" VerticalOffset="4" AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade"
+                           >
+                        <Border Margin="12,4,12,16" Width="380" Background="{DynamicResource B.Menu}" BorderBrush="{DynamicResource B.MenuBorder}"
                                 BorderThickness="1" CornerRadius="8" Padding="18,14,18,16" TextElement.Foreground="{DynamicResource B.Text}">
                             <Border.Effect>
                                 <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.22" />
                             </Border.Effect>
                             <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" MaxHeight="640" Margin="0,0,-10,0" Padding="0,0,10,0"><StackPanel>
                                 <TextBlock Text="{l:T 'Configurações', 'Settings'}" FontSize="16" FontWeight="SemiBold" FontFamily="{StaticResource F.Display}" Margin="0,0,0,10" />
+                                <TextBlock Text="{l:T 'Idioma', 'Language'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,4,0,6" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <Border DockPanel.Dock="Right" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
+                                            Background="{DynamicResource B.Surface}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="PtButton" Style="{StaticResource PillButton}" GroupName="Lang" Content="Português" Checked="OnLangPt" />
+                                            <RadioButton x:Name="EnButton" Style="{StaticResource PillButton}" GroupName="Lang" Content="English" Checked="OnLangEn" />
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Text="{l:T 'Interface', 'Interface'}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock x:Name="LangNote" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,0,4"
+                                           Text="{l:T 'A troca de idioma vale depois de reiniciar o programa. Os nomes químicos ficam sempre em inglês.', 'The language change takes effect after restarting the program. Chemical names always stay in English.'}" />
+                                <Button x:Name="LangRestartButton" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,4,0,4" Visibility="Collapsed"
+                                        Click="OnLangRestart" Content="{l:T 'Reiniciar agora', 'Restart now'}" />
+                                <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,10" />
 
                                 <TextBlock Text="{l:T 'Página', 'Page'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,4,0,6" />
                                 <CheckBox x:Name="RulerSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnViewSettingChanged"
@@ -90,7 +106,7 @@
                                 <TextBlock Text="{l:T 'Segure Alt para desenhar ou mover livre, sem encaixe.', 'Hold Alt to draw or move freely, without snapping.'}"
                                            FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,0,4" />
                                 <DockPanel Margin="0,8,0,4">
-                                    <Border DockPanel.Dock="Right" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
+                                <Border DockPanel.Dock="Right" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
                                             Background="{DynamicResource B.Surface}">
                                         <StackPanel Orientation="Horizontal">
                                             <RadioButton x:Name="UnitCm" Style="{StaticResource PillButton}" GroupName="RulerUnit" Content="cm" Click="OnViewSettingChanged" />
@@ -119,6 +135,16 @@
                                 </Border>
                                 <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,14,0,10" />
                                 <TextBlock Text="{l:T 'Word e outros programas', 'Word and other programs'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
+                                <TextBlock Text="{l:T 'Formato padrão ao salvar', 'Default format when saving'}" Margin="0,4,0,6" />
+                                <Border HorizontalAlignment="Left" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
+                                        Background="{DynamicResource B.Surface}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="SaveCdx" Style="{StaticResource PillButton}" GroupName="SaveFormat" Click="OnViewSettingChanged" Content="{l:T 'CDX (compatível)', 'CDX (compatible)'}" />
+                                        <RadioButton x:Name="SaveHxd" Style="{StaticResource PillButton}" GroupName="SaveFormat" Click="OnViewSettingChanged" Content="{l:T 'HexaDraw (.hxd)', 'HexaDraw (.hxd)'}" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,4,52,8"
+                                           Text="{l:T 'O CDX abre nos outros editores de estruturas, então professor e aluno trocam arquivos mesmo usando programas diferentes. O HexaDraw guarda o desenho completo dentro do CDX e reabre tudo como estava. O .hxd é texto legível, bom para versionar.', 'CDX opens in other structure editors, so teachers and students can swap files even with different programs. HexaDraw keeps the full drawing inside the CDX and reopens everything as it was. .hxd is readable text, good for version control.'}" />
                                 <CheckBox x:Name="CdxSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnCdxCompatibilityChanged"
                                           Content="{l:T 'Abrir no HexaDraw os desenhos CDX do Word', 'Open CDX drawings in Word with HexaDraw'}" />
                                 <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,52,4"
@@ -154,13 +180,6 @@
                             </RadioButton>
                         </StackPanel>
                     </Border>
-                    <Border Background="#22000000" CornerRadius="6" Padding="2" Margin="0,0,10,0" VerticalAlignment="Center"
-                            WindowChrome.IsHitTestVisibleInChrome="True">
-                        <StackPanel Orientation="Horizontal">
-                            <RadioButton x:Name="PtButton" Style="{StaticResource SegButton}" GroupName="Lang" Content="PT" Checked="OnLangPt" />
-                            <RadioButton x:Name="EnButton" Style="{StaticResource SegButton}" GroupName="Lang" Content="EN" Checked="OnLangEn" />
-                        </StackPanel>
-                    </Border>
                     <StackPanel Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
                         <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="OnMinimize" ToolTip="{l:T 'Minimizar', 'Minimize'}" />
                         <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="OnMaximize" />
@@ -179,7 +198,7 @@
                 <Button Style="{StaticResource CmdButton}" Click="OnOpen" ToolTip="{l:T 'Abrir um desenho do HexaDraw, MOL, SDF ou CDX (Ctrl+O)', 'Open a HexaDraw drawing, MOL, SDF or CDX (Ctrl+O)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Abrir', 'Open'}" /></StackPanel>
                 </Button>
-                <Button Style="{StaticResource CmdButton}" Click="OnSaveAs" ToolTip="{l:T 'Salvar com outro nome ou em outro formato: HexaDraw, imagem, SDF, MOL ou CDX (Ctrl+Shift+S)', 'Save under another name or format: HexaDraw, image, SDF, MOL or CDX (Ctrl+Shift+S)'}">
+                <Button x:Name="SaveAsButton" Style="{StaticResource CmdButton}" Click="OnSaveAs" ToolTip="{l:T 'Salvar com outro nome ou em outro formato: HexaDraw, imagem, SDF, MOL ou CDX (Ctrl+Shift+S)', 'Save under another name or format: HexaDraw, image, SDF, MOL or CDX (Ctrl+Shift+S)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE792;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Salvar como', 'Save as'}" /></StackPanel>
                 </Button>
                 <Border Style="{StaticResource Separator}" />
@@ -193,13 +212,21 @@
                 <Button Style="{StaticResource CmdButton}" Click="OnCheck" ToolTip="{l:T 'Procura átomos com valência impossível', 'Looks for atoms with impossible valence'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Verificar', 'Check'}" /></StackPanel>
                 </Button>
+                <Button x:Name="Clean2DButton" Style="{StaticResource CmdButton}" Click="OnClean2D" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                        ToolTip="{l:T 'Arruma a geometria 2D da seleção: comprimentos e ângulos de ligação, anéis regulares, complexos e ligações hápticas (Ctrl+Shift+K). Selecione uma molécula antes.', 'Cleans up the 2D geometry of the selection: bond lengths and angles, regular rings, complexes and hapto bonds (Ctrl+Shift+K). Select a molecule first.'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE9D5;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Otimizar 2D', 'Clean 2D'}" /></StackPanel>
+                </Button>
+                <Button x:Name="NameButton" Style="{StaticResource CmdButton}" Click="OnNameStructure"
+                        ToolTip="{l:T 'Dá o nome IUPAC (em inglês) da seleção ou do desenho, calculado aqui mesmo, sem internet', 'Gives the IUPAC name (in English) of the selection or drawing, computed locally, without internet'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8EC;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Nomear', 'Name'}" /></StackPanel>
+                </Button>
                 <Button Style="{StaticResource CmdButton}" Click="OnIdentify" ToolTip="{l:T 'Identifica o desenho no PubChem (nome IUPAC em inglês, CAS)', 'Identifies the drawing on PubChem (English IUPAC name, CAS)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Identificar', 'Identify'}" /></StackPanel>
                 </Button>
-                <Button Style="{StaticResource CmdButton}" Click="OnExport">
+                <Button x:Name="ExportButton" Style="{StaticResource CmdButton}" Click="OnExport">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xEE71;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Exportar', 'Export'}" /></StackPanel>
                 </Button>
-                <Button Style="{StaticResource CmdButton}" Click="OnView3D" ToolTip="{l:T 'Ver em 3D, otimizar a geometria e exportar MOL2 ou PDBQT (Ctrl+3)', 'View in 3D, optimize the geometry and export MOL2 or PDBQT (Ctrl+3)'}">
+                <Button x:Name="View3DButton" ToolTipService.ShowOnDisabled="True" Style="{StaticResource CmdButton}" Click="OnView3D" ToolTip="{l:T 'Ver em 3D, otimizar a geometria e exportar MOL2 ou PDBQT (Ctrl+3)', 'View in 3D, optimize the geometry and export MOL2 or PDBQT (Ctrl+3)'}">
                     <StackPanel Orientation="Horizontal">
                         <Path Data="M8,1 L14.5,4.75 L14.5,12.25 L8,16 L1.5,12.25 L1.5,4.75 Z M1.5,4.75 L8,8.5 L14.5,4.75 M8,8.5 L8,16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                               StrokeThickness="1.2" StrokeLineJoin="Round" Width="16" Height="17" Margin="0,0,7,0" VerticalAlignment="Center" />

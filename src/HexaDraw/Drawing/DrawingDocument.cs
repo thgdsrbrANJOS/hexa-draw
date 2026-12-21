@@ -32,7 +32,10 @@ public sealed class DrawingDocument
     /// <summary>Nome mostrado para um objeto do Word ("Objeto em Documento1").</summary>
     public string? EmbeddedTitle { get; set; }
 
-    public string DisplayName => EmbeddedTitle is not null ? EmbeddedTitle : FilePath is null
+    /// <summary>Nome dado pelo usuário à aba de um desenho ainda sem arquivo (botão direito na aba, Renomear).</summary>
+    public string? CustomName { get; set; }
+
+    public string DisplayName => EmbeddedTitle is not null ? EmbeddedTitle : CustomName is not null && FilePath is null ? CustomName : FilePath is null
         ? Infrastructure.L.T("Sem título", "Untitled") + "-" + Number
         : System.IO.Path.GetFileNameWithoutExtension(FilePath);
 

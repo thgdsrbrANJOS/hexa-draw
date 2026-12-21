@@ -21,6 +21,8 @@ public sealed class Settings
     public bool SmartGuides { get; set; } = true;
     /// <summary>Ao exportar imagem com a página escura: "ask" (pergunta), "screen" (como na tela) ou "light".</summary>
     public string ExportLook { get; set; } = "ask";
+    /// <summary>Formato padrão de "Salvar": "cdx" (abre nos outros editores de estruturas) ou "hxd" (formato do HexaDraw).</summary>
+    public string SaveFormat { get; set; } = "cdx";
     public bool ShowRuler { get; set; } = true;
     public bool ShowGrid { get; set; } = true;
     /// <summary>"cm" (padrão) ou "in".</summary>

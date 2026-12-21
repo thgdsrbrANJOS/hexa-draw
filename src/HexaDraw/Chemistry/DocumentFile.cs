@@ -9,12 +9,12 @@ public static class DocumentFile
     public const string Extension = ".hxd";
     public const string ClipboardFormat = "HexaDraw.Document";
 
-    private sealed record AtomDto(string E, double X, double Y, int C = 0, int R = 0, int G = 0, string? Col = null, string? F = null, double? Fs = null);
-    private sealed record BondDto(int A, int B, int O = 1, BondStereo S = BondStereo.None, string? Col = null, double? W = null);
+    private sealed record AtomDto(string E, double X, double Y, int C = 0, int R = 0, int G = 0, string? Col = null, string? F = null, double? Fs = null, int Lp = 0, bool Cc = false, string? Hl = null);
+    private sealed record BondDto(int A, int B, int O = 1, BondStereo S = BondStereo.None, string? Col = null, double? W = null, int D = 0, bool F = false);
     private sealed record ArrowDto(double X1, double Y1, double X2, double Y2, ArrowKind K = ArrowKind.Reaction, int G = 0, string? Col = null, double? W = null, ArrowHead H = ArrowHead.Standard, double B = 0);
     private sealed record ShapeDto(ShapeKind K, double X1, double Y1, double X2, double Y2, bool Shadow = false, bool Filled = false, int G = 0, string? Col = null, string? Fill = null, double? W = null,
         string? Part = null, double Rot = 0, bool Flip = false, double Sc = 1, string? Lq = null, double Lv = 0.45,
-        string? Id = null, string? La = null, string? Lb = null);
+        string? Id = null, string? La = null, string? Lb = null, ShadowStyle Ss = ShadowStyle.Soft, string? Bl = null, string? Ab = null, string? Tx = null, string? Fn = null, double? Fs = null, int Al = 0);
     private sealed record HaptoDto(List<int> Atoms, int Metal, bool Circle = false);
     private sealed record RingFillDto(List<int> Atoms, string Color);
     private sealed record Dto(string Format, int Version, string Style, List<AtomDto> Atoms, List<BondDto> Bonds, List<ArrowDto> Arrows,
@@ -35,10 +35,10 @@ public static class DocumentFile
     {
         var index = mol.Atoms.Select((a, i) => (a, i)).ToDictionary(t => t.a, t => t.i);
         var dto = new Dto("hexadraw", 3, style,
-            mol.Atoms.Select(a => new AtomDto(a.Element, Math.Round(a.X, 4), Math.Round(a.Y, 4), a.Charge, a.Radicals, a.Group, a.Color, a.Font, a.FontSize)).ToList(),
-            mol.Bonds.Select(b => new BondDto(index[b.A], index[b.B], b.Order, b.Stereo, b.Color, b.Width)).ToList(),
+            mol.Atoms.Select(a => new AtomDto(a.Element, Math.Round(a.X, 4), Math.Round(a.Y, 4), a.Charge, a.Radicals, a.Group, a.Color, a.Font, a.FontSize, a.LonePairs, a.CircledCharge, a.Highlight)).ToList(),
+            mol.Bonds.Select(b => new BondDto(index[b.A], index[b.B], b.Order, b.Stereo, b.Color, b.Width, b.Dashes, b.FlipSide)).ToList(),
             mol.Arrows.Select(r => new ArrowDto(r.X1, r.Y1, r.X2, r.Y2, r.Kind, r.Group, r.Color, r.Width, r.Head, r.Bend)).ToList(),
-            mol.Shapes.Count == 0 ? null : mol.Shapes.Select(s => new ShapeDto(s.Kind, s.X1, s.Y1, s.X2, s.Y2, s.Shadow, s.Filled, s.Group, s.Color, s.Fill, s.Width, s.Part, s.Rotation, s.FlipX, s.Scale, s.Liquid, s.Level, s.Id, s.LinkA, s.LinkB)).ToList(),
+            mol.Shapes.Count == 0 ? null : mol.Shapes.Select(s => new ShapeDto(s.Kind, s.X1, s.Y1, s.X2, s.Y2, s.Shadow, s.Filled, s.Group, s.Color, s.Fill, s.Width, s.Part, s.Rotation, s.FlipX, s.Scale, s.Liquid, s.Level, s.Id, s.LinkA, s.LinkB, s.ShadowStyle, s.Below, s.Above, s.Text, s.Font, s.FontSize, s.Align)).ToList(),
             mol.Haptos.Count == 0 ? null : mol.Haptos.Select(h => new HaptoDto(h.Atoms.Select(a => index[a]).ToList(), index[h.Metal], h.Circle)).ToList(),
             mol.RingFills.Count == 0 ? null : mol.RingFills.Select(f => new RingFillDto(f.Atoms.Select(a => index[a]).ToList(), f.Color)).ToList(),
             data);
@@ -62,14 +62,14 @@ public static class DocumentFile
         style = dto.Style ?? "ACS1996";
         data = dto.S;
         var mol = new Molecule();
-        foreach (var a in dto.Atoms ?? []) mol.Atoms.Add(new Atom { Element = a.E, X = a.X, Y = a.Y, Charge = a.C, Radicals = a.R, Group = a.G, Color = a.Col, Font = a.F, FontSize = a.Fs });
+        foreach (var a in dto.Atoms ?? []) mol.Atoms.Add(new Atom { Element = a.E, X = a.X, Y = a.Y, Charge = a.C, Radicals = a.R, Group = a.G, Color = a.Col, Font = a.F, FontSize = a.Fs, LonePairs = a.Lp, CircledCharge = a.Cc, Highlight = a.Hl });
         foreach (var b in dto.Bonds ?? [])
             if (b.A >= 0 && b.B >= 0 && b.A < mol.Atoms.Count && b.B < mol.Atoms.Count)
-                mol.Bonds.Add(new Bond(mol.Atoms[b.A], mol.Atoms[b.B], b.O) { Stereo = b.S, Color = b.Col, Width = b.W });
+                mol.Bonds.Add(new Bond(mol.Atoms[b.A], mol.Atoms[b.B], b.O) { Stereo = b.S, Color = b.Col, Width = b.W, Dashes = b.D, FlipSide = b.F });
         foreach (var r in dto.Arrows ?? []) mol.Arrows.Add(new Arrow { X1 = r.X1, Y1 = r.Y1, X2 = r.X2, Y2 = r.Y2, Kind = r.K, Group = r.G, Color = r.Col, Width = r.W, Head = r.H, Bend = r.B });
         foreach (var s in dto.Shapes ?? [])
             mol.Shapes.Add(new Shape { Kind = s.K, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, Filled = s.Filled, Group = s.G, Color = s.Col, Fill = s.Fill, Width = s.W,
-                Part = s.Part, Rotation = s.Rot, FlipX = s.Flip, Scale = s.Sc <= 0 ? 1 : s.Sc, Liquid = s.Lq, Level = s.Lv, Id = s.Id, LinkA = s.La, LinkB = s.Lb });
+                Part = s.Part, Rotation = s.Rot, FlipX = s.Flip, Scale = s.Sc <= 0 ? 1 : s.Sc, Liquid = s.Lq, Level = s.Lv, Id = s.Id, LinkA = s.La, LinkB = s.Lb, ShadowStyle = s.Ss, Below = s.Bl, Above = s.Ab, Text = s.Tx, Font = s.Fn, FontSize = s.Fs, Align = s.Al });
         bool Valid(int i) => i >= 0 && i < mol.Atoms.Count;
         foreach (var f in dto.RingFills ?? [])
             if (f.Atoms.All(i => i >= 0 && i < mol.Atoms.Count))

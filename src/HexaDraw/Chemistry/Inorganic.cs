@@ -330,7 +330,8 @@ public static class Inorganic
         switch (token)
         {
             case "Cp*" or "C5Me5" or "C6Me6":
-                foreach (var a in ring) { var me = a.Position + Out(a) * 0.95; m.AddBond(a, m.AddAtom(me.X, me.Y)); }
+                // Metilas em perspectiva, como o anel: a da frente (voltada para o metal) fica curta e não encosta nele.
+                foreach (var a in ring) { var me = a.Position + (a.Position - center) / radius * 0.95; m.AddBond(a, m.AddAtom(me.X, me.Y)); }
                 break;
             case "p-cymene":
                 {

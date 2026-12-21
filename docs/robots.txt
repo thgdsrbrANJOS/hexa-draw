@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://thgdsrbranjos.github.io/hexa-draw/sitemap.xml

@@ -1,0 +1,334 @@
+using System.Windows;
+
+namespace HexaDraw.Chemistry;
+
+/// <summary>
+/// Lê SMILES (subconjunto orgânico, colchetes com carga e hidrogênios, ramos, fechamento de anel, aromáticos em
+/// minúsculas, pontos) e gera coordenadas 2D: anéis como polígonos regulares (fundidos lado a lado), cadeias em
+/// zigue-zague, triplas retas; no fim, a otimização 2D desfaz o que ficou apertado.
+/// Serve para converter abreviações em estrutura e para os testes.
+/// </summary>
+public static class SmilesReader
+{
+    private static readonly HashSet<string> Organic = ["B", "C", "N", "O", "P", "S", "F", "Cl", "Br", "I"];
+
+    public static Molecule Read(string smiles)
+    {
+        var mol = new Molecule();
+        var aromatic = new HashSet<Atom>();
+        var aromaticBonds = new HashSet<Bond>();
+        var explicitH = new Dictionary<Atom, int>();
+        var stack = new Stack<Atom?>();
+        Atom? prev = null;
+        var pendingOrder = 0;
+        var pendingArom = false;
+        var rings = new Dictionary<int, (Atom Atom, int Order)>();
+        var i = 0;
+        var s = smiles.Trim();
+
+        void Connect(Atom a)
+        {
+            if (prev is not null)
+            {
+                var order = pendingOrder == 0 ? 1 : pendingOrder;
+                var b = mol.AddBond(prev, a, order);
+                if (pendingOrder == 0 && aromatic.Contains(prev) && aromatic.Contains(a) || pendingArom) aromaticBonds.Add(b);
+            }
+            prev = a;
+            pendingOrder = 0;
+            pendingArom = false;
+        }
+
+        while (i < s.Length)
+        {
+            var c = s[i];
+            switch (c)
+            {
+                case '(': stack.Push(prev); i++; continue;
+                case ')': prev = stack.Count > 0 ? stack.Pop() : prev; i++; continue;
+                case '.': prev = null; i++; continue;
+                case '-': pendingOrder = 1; i++; continue;
+                case '=': pendingOrder = 2; i++; continue;
+                case '#': pendingOrder = 3; i++; continue;
+                case ':': pendingArom = true; i++; continue;
+                case '/' or '\\': i++; continue;
+            }
+            if (char.IsDigit(c) || c == '%')
+            {
+                int num;
+                if (c == '%') { num = int.Parse(s.AsSpan(i + 1, 2)); i += 3; }
+                else { num = c - '0'; i++; }
+                if (prev is null) throw new FormatException("ring");
+                if (rings.Remove(num, out var open))
+                {
+                    var order = pendingOrder != 0 ? pendingOrder : open.Order != 0 ? open.Order : 1;
+                    var b = mol.AddBond(open.Atom, prev, order);
+                    if (pendingOrder == 0 && open.Order == 0 && aromatic.Contains(open.Atom) && aromatic.Contains(prev)) aromaticBonds.Add(b);
+                }
+                else rings[num] = (prev, pendingOrder);
+                pendingOrder = 0;
+                continue;
+            }
+            if (c == '[')
+            {
+                var end = s.IndexOf(']', i);
+                if (end < 0) throw new FormatException("bracket");
+                var body = s[(i + 1)..end];
+                i = end + 1;
+                var k = 0;
+                while (k < body.Length && char.IsDigit(body[k])) k++;   // isótopo: ignorado
+                var symLen = k + 1 < body.Length && char.IsLower(body[k + 1]) && Elements.Normalize(body.Substring(k, 2)) is not null ? 2 : 1;
+                var sym = body.Substring(k, symLen);
+                var arom = char.IsLower(sym[0]);
+                var element = Elements.Normalize(arom ? char.ToUpper(sym[0]) + sym[1..] : sym) ?? throw new FormatException(sym);
+                k += symLen;
+                while (k < body.Length && body[k] == '@') k++;
+                var h = 0;
+                if (k < body.Length && body[k] == 'H')
+                {
+                    k++;
+                    h = 1;
+                    var st = k;
+                    while (k < body.Length && char.IsDigit(body[k])) k++;
+                    if (k > st) h = int.Parse(body[st..k]);
+                }
+                var charge = 0;
+                while (k < body.Length && body[k] is '+' or '-')
+                {
+                    var sign = body[k] == '+' ? 1 : -1;
+                    k++;
+                    var st = k;
+                    while (k < body.Length && char.IsDigit(body[k])) k++;
+                    charge += sign * (k > st ? int.Parse(body[st..k]) : 1);
+                }
+                var a = mol.AddAtom(0, 0, element);
+                a.Charge = charge;
+                explicitH[a] = h;
+                if (arom) aromatic.Add(a);
+                Connect(a);
+                continue;
+            }
+            {
+                var two = i + 1 < s.Length ? s.Substring(i, 2) : "";
+                string sym;
+                if (two is "Cl" or "Br") { sym = two; i += 2; }
+                else { sym = c.ToString(); i++; }
+                var arom = char.IsLower(sym[0]) && sym.Length == 1;
+                var element = arom ? sym.ToUpperInvariant() : sym;
+                if (!Organic.Contains(element)) throw new FormatException(sym);
+                var a = mol.AddAtom(0, 0, element);
+                if (arom) aromatic.Add(a);
+                Connect(a);
+            }
+        }
+        if (rings.Count > 0) throw new FormatException("ring");
+        Kekulize(mol, aromatic, aromaticBonds, explicitH);
+        Layout(mol);
+        return mol;
+    }
+
+    /// <summary>Distribui duplas alternadas nas ligações aromáticas (emparelhamento por busca com retrocesso).</summary>
+    private static void Kekulize(Molecule mol, HashSet<Atom> aromatic, HashSet<Bond> bonds, Dictionary<Atom, int> explicitH)
+    {
+        if (bonds.Count == 0) return;
+        // Átomos que precisam de uma dupla: carbono aromático, N sem H com dois vizinhos, etc.
+        bool Needs(Atom a)
+        {
+            if (!aromatic.Contains(a)) return false;
+            var deg = mol.Degree(a) + explicitH.GetValueOrDefault(a);
+            return a.Element switch
+            {
+                "C" => a.Charge == 0 ? deg <= 3 : false,
+                "N" => explicitH.GetValueOrDefault(a) == 0 && mol.Degree(a) == 2 && a.Charge == 0 || a.Charge == 1 && mol.Degree(a) == 3,
+                "B" => false,
+                "P" => mol.Degree(a) == 2,
+                _ => false,
+            };
+        }
+        var need = mol.Atoms.Where(Needs).ToHashSet();
+        var list = bonds.ToList();
+        var matched = new HashSet<Atom>();
+        var chosen = new HashSet<Bond>();
+        bool Solve()
+        {
+            var a = need.FirstOrDefault(x => !matched.Contains(x));
+            if (a is null) return true;
+            foreach (var b in list.Where(b => b.Has(a)))
+            {
+                var o = b.Other(a);
+                if (!need.Contains(o) || matched.Contains(o)) continue;
+                matched.Add(a); matched.Add(o); chosen.Add(b);
+                if (Solve()) return true;
+                matched.Remove(a); matched.Remove(o); chosen.Remove(b);
+            }
+            // Sem par: o átomo fica sem dupla (ex.: pirrol com H implícito).
+            need.Remove(a);
+            var ok = Solve();
+            need.Add(a);
+            return ok;
+        }
+        Solve();
+        foreach (var b in chosen) b.Order = 2;
+    }
+
+    // ------------------------------------------------------------------ coordenadas
+
+    /// <summary>Gera coordenadas 2D para uma molécula sem posições (comprimento de ligação 1).</summary>
+    public static void Layout(Molecule mol, bool clean = true)
+    {
+        var rings = new List<List<Atom>>();
+        foreach (var b in mol.Bonds)
+            if (mol.SmallestRing(b, 12) is { } r && !rings.Any(x => x.Count == r.Count && x.All(r.Contains))) rings.Add(r);
+        var placed = new HashSet<Atom>();
+        var turn = new Dictionary<Atom, int>();
+        var offsetX = 0.0;
+        foreach (var frag in mol.Fragments())
+        {
+            var start = frag.OrderByDescending(a => rings.Count(r => r.Contains(a))).ThenBy(a => mol.Degree(a)).First();
+            start.X = 0; start.Y = 0;
+            placed.Add(start);
+            turn[start] = 1;
+            var queue = new Queue<Atom>([start]);
+            var startRing = rings.FirstOrDefault(r => r.Contains(start));
+            if (startRing is not null) PlaceRingSystem(mol, rings, startRing, start, new Vector(0, -1), placed, queue);
+            while (queue.Count > 0)
+            {
+                var a = queue.Dequeue();
+                // Anel ainda não posto que passa por este átomo.
+                foreach (var r in rings.Where(r => r.Contains(a) && !r.All(placed.Contains)).ToList())
+                    if (!r.All(placed.Contains)) PlaceRingSystem(mol, rings, r, a, Outward(mol, a, placed), placed, queue);
+                var todo = mol.Neighbors(a).Where(n => !placed.Contains(n)).ToList();
+                if (todo.Count == 0) continue;
+                var used = mol.Neighbors(a).Where(placed.Contains).Select(n => Math.Atan2(n.Y - a.Y, n.X - a.X)).ToList();
+                var angles = FreeAngles(mol, a, used, todo.Count, turn.GetValueOrDefault(a, 1));
+                for (var k = 0; k < todo.Count; k++)
+                {
+                    var n = todo[k];
+                    n.X = a.X + Math.Cos(angles[k]);
+                    n.Y = a.Y + Math.Sin(angles[k]);
+                    placed.Add(n);
+                    turn[n] = -turn.GetValueOrDefault(a, 1);
+                    queue.Enqueue(n);
+                }
+            }
+            // Fragmentos lado a lado.
+            var bounds = new Rect(frag[0].Position, frag[0].Position);
+            foreach (var a in frag) bounds.Union(a.Position);
+            foreach (var a in frag) { a.X += offsetX - bounds.Left; a.Y -= bounds.Top; }
+            offsetX += bounds.Width + 1.5;
+        }
+        if (clean && mol.Atoms.Count > 2) Layout2D.Clean(mol, mol.Atoms, 300);
+    }
+
+    private static Vector Outward(Molecule mol, Atom a, HashSet<Atom> placed)
+    {
+        var sum = new Vector();
+        foreach (var n in mol.Neighbors(a).Where(placed.Contains)) { var d = n.Position - a.Position; if (d.Length > 1e-6) { d.Normalize(); sum += d; } }
+        if (sum.Length < 1e-6) return new Vector(1, 0);
+        sum.Normalize();
+        return -sum;
+    }
+
+    private static double[] FreeAngles(Molecule mol, Atom a, List<double> used, int k, int turn)
+    {
+        var result = new double[k];
+        var linear = mol.BondsOf(a).Any(b => b.Order == 3) || mol.BondsOf(a).Count(b => b.Order == 2) >= 2;
+        if (used.Count == 0)
+        {
+            for (var i = 0; i < k; i++) result[i] = -Math.PI / 6 + i * 2 * Math.PI / k;
+            return result;
+        }
+        if (used.Count == 1)
+        {
+            var back = used[0];
+            if (k == 1) { result[0] = back + Math.PI + (linear ? 0 : turn * Math.PI / 3); return result; }
+            if (k == 2) { result[0] = back + 2 * Math.PI / 3; result[1] = back - 2 * Math.PI / 3; return result; }
+            for (var i = 0; i < k; i++) result[i] = back + 2 * Math.PI * (i + 1) / (k + 1);
+            return result;
+        }
+        // Maior vão entre os vizinhos já postos.
+        var sorted = used.Select(x => (x + 2 * Math.PI) % (2 * Math.PI)).OrderBy(x => x).ToList();
+        double bestStart = 0, bestGap = -1;
+        for (var i = 0; i < sorted.Count; i++)
+        {
+            var from = sorted[i];
+            var to = i + 1 < sorted.Count ? sorted[i + 1] : sorted[0] + 2 * Math.PI;
+            if (to - from > bestGap) { bestGap = to - from; bestStart = from; }
+        }
+        for (var i = 0; i < k; i++) result[i] = bestStart + bestGap * (i + 1) / (k + 1);
+        return result;
+    }
+
+    /// <summary>Põe um anel como polígono regular a partir de um átomo (ou lado) já posto e segue para os fundidos.</summary>
+    private static void PlaceRingSystem(Molecule mol, List<List<Atom>> rings, List<Atom> first, Atom anchor, Vector outward, HashSet<Atom> placed, Queue<Atom> queue)
+    {
+        var todo = new Queue<List<Atom>>([first]);
+        var done = new HashSet<List<Atom>>();
+        while (todo.Count > 0)
+        {
+            var ring = todo.Dequeue();
+            if (done.Contains(ring) || ring.All(placed.Contains)) { done.Add(ring); continue; }
+            done.Add(ring);
+            var n = ring.Count;
+            var radius = 0.5 / Math.Sin(Math.PI / n);
+            var known = ring.Where(placed.Contains).ToList();
+            // Lado compartilhado: dois átomos vizinhos no anel já postos.
+            (int I, int J)? edge = null;
+            for (var i = 0; i < n && edge is null; i++)
+                if (placed.Contains(ring[i]) && placed.Contains(ring[(i + 1) % n])) edge = (i, (i + 1) % n);
+            Point center;
+            int startIdx;
+            double startAngle;
+            int dir;
+            if (edge is { } e)
+            {
+                var p = ring[e.I].Position;
+                var q = ring[e.J].Position;
+                var mid = new Point((p.X + q.X) / 2, (p.Y + q.Y) / 2);
+                var nrm = new Vector(-(q.Y - p.Y), q.X - p.X);
+                nrm.Normalize();
+                // O centro vai para o lado oposto ao que já tem átomos postos perto.
+                var others = placed.Where(a => !ring.Contains(a) || true).Where(a => a != ring[e.I] && a != ring[e.J]).ToList();
+                var apothem = 0.5 / Math.Tan(Math.PI / n);
+                var c1 = mid + nrm * apothem;
+                var c2 = mid - nrm * apothem;
+                double Crowd(Point c) => others.Sum(a => 1 / (0.1 + (a.Position - c).LengthSquared));
+                center = Crowd(c1) <= Crowd(c2) ? c1 : c2;
+                startIdx = e.I;
+                startAngle = Math.Atan2(p.Y - center.Y, p.X - center.X);
+                var aj = Math.Atan2(q.Y - center.Y, q.X - center.X);
+                var step = 2 * Math.PI / n;
+                dir = Math.Abs(Norm(aj - (startAngle + step))) < Math.Abs(Norm(aj - (startAngle - step))) ? 1 : -1;
+            }
+            else
+            {
+                var a0 = known.Contains(anchor) ? anchor : known.FirstOrDefault() ?? anchor;
+                if (!placed.Contains(a0)) { a0.X = 0; a0.Y = 0; placed.Add(a0); }
+                var o = outward.Length < 1e-6 ? new Vector(0, -1) : outward;
+                o.Normalize();
+                center = a0.Position + o * radius;
+                startIdx = ring.IndexOf(a0);
+                startAngle = Math.Atan2(a0.Y - center.Y, a0.X - center.X);
+                dir = 1;
+            }
+            for (var k = 0; k < n; k++)
+            {
+                var atom = ring[(startIdx + k) % n];
+                if (placed.Contains(atom)) continue;
+                var ang = startAngle + dir * k * 2 * Math.PI / n;
+                atom.X = center.X + radius * Math.Cos(ang);
+                atom.Y = center.Y + radius * Math.Sin(ang);
+                placed.Add(atom);
+                queue.Enqueue(atom);
+            }
+            foreach (var r in rings.Where(r => !done.Contains(r) && r.Any(ring.Contains))) todo.Enqueue(r);
+        }
+    }
+
+    private static double Norm(double a)
+    {
+        while (a > Math.PI) a -= 2 * Math.PI;
+        while (a < -Math.PI) a += 2 * Math.PI;
+        return a;
+    }
+}

@@ -1,0 +1,224 @@
+using HexaDraw.Chemistry;
+using HexaDraw.Drawing;
+using HexaDraw.Infrastructure;
+using HexaDraw.Views;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace HexaDraw;
+
+/// <summary>
+/// Partes do menu do botão direito que dependem do que está selecionado: ligação dupla ou tripla (linhas tracejadas,
+/// lado da segunda linha), setas (inverter, tipo, ponta e curva), formas (sombras) e átomos (destaque). Cada uma só
+/// aparece quando faz sentido: com formas ou setas selecionadas, a vidraria some do menu.
+/// </summary>
+public partial class MainWindow
+{
+    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem;
+
+    private void BuildSelectionMenus(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
+    {
+        // Ligação: as opções mudam com a ordem (montadas na hora de abrir o menu).
+        _bondMenu = item("Ligação", "Bond", "", (_, _) => { }, "\uE71B");
+
+        // Seta: sentido, tipo, ponta e curva.
+        _arrowMenu = item("Seta", "Arrow", "", (_, _) => { }, "\uE72A");
+        _arrowMenu.Items.Add(item("Inverter o sentido", "Reverse direction", "", (_, _) => ArrowEdit(r =>
+        {
+            (r.X1, r.Y1, r.X2, r.Y2) = (r.X2, r.Y2, r.X1, r.Y1);
+            r.Bend = -r.Bend;   // a curva continua do mesmo lado depois de trocar as pontas
+        }, "Sentido das setas invertido.", "Arrow direction reversed."), "\uE8CB"));
+        _arrowMenu.Items.Add(item("Pontas nos dois lados", "Heads on both ends", "", (_, _) => ArrowEdit(r => r.Kind = ArrowKind.Resonance,
+            "Setas com ponta nos dois lados.", "Arrows with heads on both ends."), "\uE8AB"));
+        _arrowMenu.Items.Add(new Separator());
+        var kinds = item("Tipo", "Type", "", (_, _) => { }, "");
+        foreach (var (kind, pt, en) in new (ArrowKind, string, string)[]
+        {
+            (ArrowKind.Reaction, "Reação (→)", "Reaction (→)"), (ArrowKind.Half, "Meia seta, um elétron (⇀)", "Half arrow, one electron (⇀)"),
+            (ArrowKind.Equilibrium, "Equilíbrio, meias setas (⇌)", "Equilibrium, half arrows (⇌)"), (ArrowKind.EquilibriumFull, "Equilíbrio, setas cheias (⇄)", "Equilibrium, full arrows (⇄)"),
+            (ArrowKind.Resonance, "Ressonância (↔)", "Resonance (↔)"), (ArrowKind.Retrosynthesis, "Retrossíntese (⇒)", "Retrosynthesis (⇒)"),
+            (ArrowKind.NoReaction, "Não ocorre (→ cortada)", "No reaction (crossed →)"),
+        })
+            kinds.Items.Add(item(pt, en, "", (_, _) => ArrowEdit(r => { r.Kind = kind; if (!r.CanBend) r.Bend = 0; }, $"Tipo: {pt}.", $"Type: {en}."), ""));
+        _arrowMenu.Items.Add(kinds);
+        var heads = item("Ponta", "Head", "", (_, _) => { }, "");
+        foreach (var (head, pt, en) in new (ArrowHead, string, string)[]
+        {
+            (ArrowHead.Standard, "Cheia", "Solid"), (ArrowHead.Large, "Cheia grande", "Large solid"), (ArrowHead.Open, "Aberta (só os traços)", "Open (lines only)"), (ArrowHead.Hollow, "Vazada (contorno)", "Hollow (outline)"),
+        })
+            heads.Items.Add(item(pt, en, "", (_, _) => ArrowEdit(r => r.Head = head, $"Ponta: {pt}.", $"Head: {en}."), ""));
+        _arrowMenu.Items.Add(heads);
+        var curves = item("Curva", "Curve", "", (_, _) => { }, "");
+        foreach (var bend in new[] { 0.0, 60, 90, 120, 180, 270 })
+            curves.Items.Add(item(bend == 0 ? "Reta" : $"{bend:0}°", bend == 0 ? "Straight" : $"{bend:0}°", "", (_, _) => ArrowEdit(r => { if (r.CanBend) r.Bend = Math.Sign(r.Bend == 0 ? 1 : r.Bend) * bend; },
+                bend == 0 ? "Setas retas." : $"Curva de {bend:0}°.", bend == 0 ? "Straight arrows." : $"{bend:0}° curve."), ""));
+        curves.Items.Add(new Separator());
+        curves.Items.Add(item("Curvar para o outro lado", "Curve to the other side", "", (_, _) => ArrowEdit(r => r.Bend = -r.Bend, "Curva para o outro lado.", "Curve flipped."), ""));
+        _arrowMenu.Items.Add(curves);
+
+        // Forma: sombras e preenchimento.
+        _shapeMenu = item("Forma", "Shape", "", (_, _) => { }, "\uE91F");
+        _shapeMenu.Items.Add(item("Sem sombra", "No shadow", "", (_, _) => ShapeEdit(s => s.Shadow = false, "Formas sem sombra.", "Shapes without shadow."), ""));
+        foreach (var (style, pt, en) in new (ShadowStyle, string, string)[]
+        {
+            (ShadowStyle.Soft, "Sombra suave", "Soft shadow"), (ShadowStyle.Hard, "Sombra sólida", "Solid shadow"), (ShadowStyle.Long, "Sombra longa", "Long shadow"),
+            (ShadowStyle.Glow, "Brilho em volta", "Outer glow"), (ShadowStyle.Inner, "Sombra interna", "Inner shadow"),
+        })
+            _shapeMenu.Items.Add(item(pt, en, "", (_, _) => ShapeEdit(s => { s.Shadow = true; s.ShadowStyle = style; }, $"{pt} nas formas.", $"{en} on the shapes."), ""));
+        _shapeMenu.Items.Add(new Separator());
+        _shapeMenu.Items.Add(item("Preencher com a cor da página", "Fill with the page color", "", (_, _) => ShapeEdit(s => s.Filled = !s.Filled, "Preenchimento trocado.", "Fill toggled."), ""));
+        var kindsMenu = item("Trocar a forma", "Change the shape", "", (_, _) => { }, "");
+        foreach (var (kind, pt, en) in new (ShapeKind, string, string)[]
+        {
+            (ShapeKind.Rectangle, "Retângulo", "Rectangle"), (ShapeKind.RoundedRectangle, "Retângulo arredondado", "Rounded rectangle"), (ShapeKind.Ellipse, "Elipse", "Ellipse"), (ShapeKind.Triangle, "Triângulo", "Triangle"),
+        })
+            kindsMenu.Items.Add(item(pt, en, "", (_, _) => ShapeEdit(s => { if (s.Kind != ShapeKind.Line) s.Kind = kind; }, $"Forma: {pt}.", $"Shape: {en}."), ""));
+        _shapeMenu.Items.Add(kindsMenu);
+
+        // Ciclo catalítico: o círculo vira setas curvas que seguem o próprio círculo, deixando espaço para as moléculas.
+        _cycleMenu = item("Converter em ciclo catalítico", "Convert to catalytic cycle", "", (_, _) => { }, "\uE895");
+        _cycleMenu.Items.Add(item("Setas entre as moléculas sobre o círculo", "Arrows between the molecules on the circle", "", (_, _) => MakeCycle(0), ""));
+        foreach (var n in new[] { 3, 4, 5, 6, 8 })
+            _cycleMenu.Items.Add(item($"{n} setas iguais", $"{n} equal arrows", "", (_, _) => MakeCycle(n), ""));
+
+        // Colchetes e parênteses: texto embaixo (polímero) e em cima (intermediário, carga).
+        _bracketMenu = item("Colchetes e parênteses", "Brackets and parentheses", "", (_, _) => { }, "\uE943");
+        var below = item("Texto embaixo", "Text below", "", (_, _) => { }, "");
+        foreach (var t in new[] { "n", "m", "x", "y" }) below.Items.Add(item(t, t, "", (_, _) => EnclosureEdit(s => s.Below = t), ""));
+        below.Items.Add(item("Outro…", "Other…", "", (_, _) => AskEnclosureText(below: true), ""));
+        below.Items.Add(item("Nenhum", "None", "", (_, _) => EnclosureEdit(s => s.Below = null), ""));
+        var above = item("Texto em cima", "Text above", "", (_, _) => { }, "");
+        foreach (var (t, pt, en) in new[] { ("‡", "‡ (estado de transição)", "‡ (transition state)"), ("+", "+", "+"), ("−", "−", "−"), ("•+", "•+ (cátion radical)", "•+ (radical cation)"), ("•−", "•− (ânion radical)", "•− (radical anion)"), ("2+", "2+", "2+"), ("2−", "2−", "2−") })
+            above.Items.Add(item(pt, en, "", (_, _) => EnclosureEdit(s => s.Above = t), ""));
+        above.Items.Add(item("Outro…", "Other…", "", (_, _) => AskEnclosureText(below: false), ""));
+        above.Items.Add(item("Nenhum", "None", "", (_, _) => EnclosureEdit(s => s.Above = null), ""));
+        _bracketMenu.Items.Add(below);
+        _bracketMenu.Items.Add(above);
+        _bracketMenu.Items.Add(new Separator());
+        _bracketMenu.Items.Add(item("Trocar para colchetes [ ]", "Switch to brackets [ ]", "", (_, _) => EnclosureEdit(s => s.Kind = ShapeKind.Brackets), ""));
+        _bracketMenu.Items.Add(item("Trocar para parênteses ( )", "Switch to parentheses ( )", "", (_, _) => EnclosureEdit(s => s.Kind = ShapeKind.Parens), ""));
+
+        // Destaque dos átomos: esfera pastel atrás do átomo.
+        _highlightMenu = item("Destacar átomo", "Highlight atom", "", (_, _) => { }, "\uE7E6");
+        _highlightMenu.Items.Add(item("Sem destaque", "No highlight", "", (_, _) => AtomEdit(a => a.Highlight = null, "Destaque tirado.", "Highlight removed."), ""));
+        foreach (var (hex, pt, en) in Views.FormatPanel.RingColors.Take(8))
+        {
+            var m = item(pt, en, "", (_, _) => AtomEdit(a => a.Highlight = hex, $"Destaque {pt.ToLowerInvariant()} atrás do átomo.", $"{en} highlight behind the atom."), "");
+            m.Icon = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, Fill = MoleculeRenderer.BrushOf(hex) };
+            _highlightMenu.Items.Add(m);
+        }
+
+        _expandItem = item("Expandir abreviação", "Expand abbreviation", "", (_, _) => { var n = Canvas.ExpandSelectedAbbreviations(); StatusText.Text = L.T($"{n} abreviação(ões) expandida(s). Ctrl+Z desfaz.", $"{n} abbreviation(s) expanded. Ctrl+Z undoes."); }, "\uE8A3");
+        _convertItem = item("Converter texto em estrutura", "Convert text to structure", "", (_, _) => ConvertTexts(), "\uE8AB");
+        _variableItem = item("Substituinte de posição variável (R)", "Variable-position substituent (R)", "", (_, _) => AddVariable(), "\uE8C8");
+        _cleanItem = item("Otimizar a geometria 2D", "Clean up 2D geometry", "Ctrl+Shift+K", (_, _) => Clean2D(), "\uE9D5");
+        _nameItem = item("Nomear a estrutura (IUPAC)", "Name the structure (IUPAC)", "", (_, _) => NameSelection(), "\uE8EC");
+    }
+
+    /// <summary>Monta as opções da ligação conforme a ordem da ligação selecionada.</summary>
+    private void FillBondMenu(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
+    {
+        var menu = _bondMenu!;
+        menu.Items.Clear();
+        var bonds = Canvas.SelectedBonds.ToList();
+        var order = bonds.Count == 0 ? 0 : bonds.Max(b => b.Order);
+        void Dash(string pt, string en, int mask) => menu.Items.Add(item(pt, en, "", (_, _) => BondEdit(b => { if (b.Order == order) b.Dashes = mask; }, pt + ".", en + "."), ""));
+        foreach (var (o, pt, en) in new[] { (1, "Simples", "Single"), (2, "Dupla", "Double"), (3, "Tripla", "Triple") })
+            menu.Items.Add(item(pt, en, o.ToString(), (_, _) => BondEdit(b => { b.Order = o; b.Stereo = BondStereo.None; b.Dashes = 0; Editing.StraightenTriple(Canvas.Molecule, b); }, $"Ligação {pt.ToLowerInvariant()}.", $"{en} bond."), ""));
+        if (order == 2)
+        {
+            menu.Items.Add(new Separator());
+            Dash("Duas linhas cheias", "Both lines solid", 0);
+            Dash("Só a linha principal tracejada", "Only the main line dashed", 1);
+            Dash("Só a segunda linha tracejada", "Only the second line dashed", 2);
+            Dash("As duas linhas tracejadas", "Both lines dashed", 3);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(item("Segunda linha do outro lado", "Second line on the other side", "", (_, _) => BondEdit(b => b.FlipSide = !b.FlipSide, "Lado da segunda linha trocado.", "Second line side flipped."), ""));
+        }
+        else if (order == 3)
+        {
+            menu.Items.Add(new Separator());
+            Dash("Três linhas cheias", "All three lines solid", 0);
+            Dash("Uma linha de fora tracejada (um lado)", "One outer line dashed (one side)", 2);
+            Dash("Uma linha de fora tracejada (outro lado)", "One outer line dashed (other side)", 4);
+            Dash("As duas de fora tracejadas", "Both outer lines dashed", 6);
+            Dash("Só a do meio tracejada", "Only the middle line dashed", 1);
+            Dash("As três tracejadas", "All three dashed", 7);
+        }
+    }
+
+    private void EnclosureEdit(Action<Shape> change)
+    {
+        if (Canvas.ApplyFormat(shape: s => { if (s.Kind is ShapeKind.Brackets or ShapeKind.Parens) change(s); }))
+            StatusText.Text = L.T("Colchetes alterados.", "Brackets changed.");
+    }
+
+    private void AskEnclosureText(bool below)
+    {
+        var current = Canvas.SelectedShapes.FirstOrDefault(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens);
+        var text = Dialog.Prompt(this, below ? L.T("Texto embaixo", "Text below") : L.T("Texto em cima", "Text above"),
+            below ? L.T("Escreva o que vai embaixo, à direita (por exemplo n, 2 ou x + y).", "Type what goes below, on the right (for example n, 2 or x + y).")
+                  : L.T("Escreva o que vai em cima, à direita (por exemplo ‡, 2+ ou •+).", "Type what goes above, on the right (for example ‡, 2+ or •+)."),
+            (below ? current?.Below : current?.Above) ?? "");
+        if (text is null) return;
+        var value = string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        EnclosureEdit(s => { if (below) s.Below = value; else s.Above = value; });
+    }
+
+    private void ConvertTexts()
+    {
+        var (done, failed) = Canvas.ConvertTextToStructure();
+        if (failed.Count > 0)
+            Dialog.Warn(this, L.T("Texto não reconhecido", "Text not recognized"),
+                L.T($"Não deu para entender: {string.Join(", ", failed)}.\n\nEntendo fórmulas de complexos ([Cp*RhCl2]2, Cp2Fe, RhCl(PPh3)3), abreviações (Bn, Ph, OMe, Boc, Ts…) e SMILES (por exemplo CCO). Grupos genéricos como R e Ar não têm estrutura.",
+                    $"Could not understand: {string.Join(", ", failed)}.\n\nI understand complex formulas ([Cp*RhCl2]2, Cp2Fe, RhCl(PPh3)3), abbreviations (Bn, Ph, OMe, Boc, Ts…) and SMILES (for example CCO). Generic groups such as R and Ar have no structure."));
+        if (done > 0) StatusText.Text = L.T($"{done} texto(s) convertido(s) em estrutura. Ctrl+Z desfaz.", $"{done} text(s) converted to structure. Ctrl+Z undoes.");
+    }
+
+    private void AddVariable()
+    {
+        var label = Canvas.AddVariableSubstituent();
+        StatusText.Text = label is null
+            ? L.T("Selecione uma ligação de anel (clique nela) para pôr o substituinte de posição variável.", "Select a ring bond (click it) to add the variable-position substituent.")
+            : L.T($"{label} de posição variável adicionado. Use T no R para trocar o rótulo (R1, R², Ar, X…); a ligação do anel fica cortada por trás. Estruturas assim não têm 3D.",
+                  $"Variable-position {label} added. Use T on the R to change the label (R1, Ar, X…); the ring bond is cut behind it. Such structures have no 3D.");
+    }
+
+    private void MakeCycle(int count)
+    {
+        var made = Canvas.ConvertToCycle(count);
+        StatusText.Text = made > 0
+            ? L.T($"Ciclo catalítico com {made} setas. Clique numa seta para trocar o tipo, a ponta ou a curva; arraste as pontas para ajustar.",
+                  $"Catalytic cycle with {made} arrows. Click an arrow to change its type, head or curve; drag the ends to adjust.")
+            : L.T("Selecione um círculo (elipse) para converter.", "Select a circle (ellipse) to convert.");
+    }
+
+    private void BondEdit(Action<Bond> change, string pt, string en) { if (Canvas.ApplyFormat(bond: change)) StatusText.Text = L.T(pt, en); }
+    private void ArrowEdit(Action<Arrow> change, string pt, string en) { if (Canvas.ApplyFormat(arrow: change)) StatusText.Text = L.T(pt, en); }
+    private void ShapeEdit(Action<Shape> change, string pt, string en) { if (Canvas.ApplyFormat(shape: s => { if (!Glassware.IsApparatus(s) && !Hoses.IsHose(s)) change(s); })) StatusText.Text = L.T(pt, en); }
+    private void AtomEdit(Action<Atom> change, string pt, string en) { if (Canvas.ApplyFormat(atom: change)) StatusText.Text = L.T(pt, en); }
+
+    /// <summary>Mostra no menu só o que vale para a seleção atual.</summary>
+    private void UpdateSelectionMenus(Func<string, string, string, RoutedEventHandler, string, MenuItem> item, MenuItem glass)
+    {
+        var c = Canvas;
+        var bonds = c.SelectedBonds.ToList();
+        var plainShapes = c.SelectedShapes.Any(s => !Glassware.IsApparatus(s) && !Hoses.IsHose(s) && s.Kind is not (ShapeKind.Brackets or ShapeKind.Parens));
+        var glassware = c.SelectionHasApparatus || c.SelectedShapes.Any(Hoses.IsHose);
+        static Visibility V(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
+        FillBondMenu(item);
+        _bondMenu!.Visibility = V(bonds.Count > 0 && c.SelectedArrows.Count == 0 && c.SelectedShapes.Count == 0);
+        _arrowMenu!.Visibility = V(c.SelectedArrows.Count > 0);
+        _shapeMenu!.Visibility = V(plainShapes);
+        _bracketMenu!.Visibility = V(c.SelectedShapes.Any(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens));
+        _cycleMenu!.Visibility = V(c.SelectedShapes.Count == 1 && c.SelectedShapes.First().Kind == ShapeKind.Ellipse);
+        _highlightMenu!.Visibility = V(c.SelectedAtoms.Count > 0);
+        // Vidraria só com vidraria selecionada, ou sem nada selecionado (para "Desenhar mangueira").
+        glass.Visibility = V(glassware || !c.HasSelection);
+        _cleanItem!.Visibility = V(c.SelectedAtoms.Count > 1);
+        _variableItem!.Visibility = V(bonds.Count == 1 && c.SelectedAtoms.Count == 2 && c.Molecule.SmallestRing(bonds[0]) is not null);
+        _expandItem!.Visibility = V(c.SelectedAbbreviations.Any());
+        _convertItem!.Visibility = V(c.HasConvertibleText);
+        _nameItem!.IsEnabled = c.SelectedAtoms.Count > 0 || c.Molecule.Atoms.Count > 0;
+    }
+}

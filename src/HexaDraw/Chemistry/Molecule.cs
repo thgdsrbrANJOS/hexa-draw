@@ -6,7 +6,9 @@ namespace HexaDraw.Chemistry;
 /// Estilo da ligação simples: cunhas (estereoquímica), ondulada, tracejada (ligação parcial, de hidrogênio ou
 /// de coordenação fraca), negrito e dativa (seta do doador para o aceptor, comum em complexos).
 /// </summary>
-public enum BondStereo { None, Wedge, Hash, Wavy, Dashed, Bold, Dative }
+/// <para>Variable: ligação de posição variável (substituinte R que cruza a ligação do anel, sem posição definida).
+/// Hidden: ligação invisível que só prende a âncora da ligação variável ao anel (não é desenhada nem clicável).</para>
+public enum BondStereo { None, Wedge, Hash, Wavy, Dashed, Bold, Dative, Variable, Hidden }
 
 /// <summary>Átomo. As coordenadas são em "comprimentos de ligação" (1,0 = uma ligação), com o y para baixo.</summary>
 public sealed class Atom
@@ -15,7 +17,14 @@ public sealed class Atom
     public double X { get; set; }
     public double Y { get; set; }
     public int Charge { get; set; }
+    /// <summary>Elétrons desemparelhados (pontos): 1 = radical; com carga vira cátion ou ânion radical (•+, •−).</summary>
     public int Radicals { get; set; }
+    /// <summary>Pares de elétrons livres desenhados (dois pontos cada) em volta do átomo.</summary>
+    public int LonePairs { get; set; }
+    /// <summary>Carga desenhada dentro de um círculo (⊕, ⊖), como nos mecanismos.</summary>
+    public bool CircledCharge { get; set; }
+    /// <summary>Esfera colorida atrás do átomo, para destacá-lo (#RRGGBB ou #AARRGGBB); null = sem destaque.</summary>
+    public string? Highlight { get; set; }
 
     /// <summary>Grupo (Ctrl+G): objetos com o mesmo número se selecionam, movem e alinham juntos. 0 = sem grupo.</summary>
     public int Group { get; set; }
@@ -52,6 +61,13 @@ public sealed class Bond
     public int Order { get; set; }
     /// <summary>Cunha e tracejado começam em <see cref="A"/> (o estereocentro).</summary>
     public BondStereo Stereo { get; set; }
+    /// <summary>
+    /// Linhas tracejadas de duplas e triplas (bits): na dupla, 1 = a linha principal e 2 = a segunda; na tripla, 1 = a
+    /// do meio, 2 e 4 = as de fora. 0 = todas cheias.
+    /// </summary>
+    public int Dashes { get; set; }
+    /// <summary>Dupla fora do anel: a segunda linha vai para o outro lado.</summary>
+    public bool FlipSide { get; set; }
 
     public Atom Other(Atom atom) => atom == A ? B : A;
     public bool Has(Atom atom) => atom == A || atom == B;
@@ -99,7 +115,10 @@ public sealed class RingFill(IEnumerable<Atom> atoms, string color)
     public string Color { get; set; } = color;
 }
 
-public enum ShapeKind { Rectangle, RoundedRectangle, Ellipse, Line, Triangle, Apparatus, Hose }
+public enum ShapeKind { Rectangle, RoundedRectangle, Ellipse, Line, Triangle, Apparatus, Hose, Brackets, Parens, Text }
+
+/// <summary>Estilo da sombra de uma forma: suave, sólida, longa, brilho em volta ou interna.</summary>
+public enum ShadowStyle { Soft, Hard, Long, Glow, Inner }
 
 /// <summary>Forma geométrica (moldura, destaque, caixa de texto), com ou sem preenchimento e sombra.</summary>
 public sealed class Shape
@@ -110,6 +129,7 @@ public sealed class Shape
     public double X2 { get; set; }
     public double Y2 { get; set; }
     public bool Shadow { get; set; }
+    public ShadowStyle ShadowStyle { get; set; }
     public bool Filled { get; set; }
     public int Group { get; set; }
     /// <summary>Cor do contorno; null = cor da página.</summary>
@@ -117,6 +137,14 @@ public sealed class Shape
     /// <summary>Cor do preenchimento; null = cor da página (quando Filled).</summary>
     public string? Fill { get; set; }
     public double? Width { get; set; }
+    /// <summary>Colchetes e parênteses: texto embaixo, à direita (polímero: "n") e em cima, à direita (intermediário: "‡").</summary>
+    public string? Below { get; set; }
+    public string? Above { get; set; }
+    /// <summary>Caixa de texto (Kind = Text): texto com marcação simples (&lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;sub&gt;, &lt;sup&gt;), fonte, tamanho (pt) e alinhamento (0 esquerda, 1 centro, 2 direita).</summary>
+    public string? Text { get; set; }
+    public string? Font { get; set; }
+    public double? FontSize { get; set; }
+    public int Align { get; set; }
 
     // Vidraria e equipamentos (Kind = Apparatus): a caixa X1..X2 é o retângulo da peça já girada.
     /// <summary>Identificador da peça na biblioteca de vidraria (por exemplo "rbf-1").</summary>
@@ -383,7 +411,7 @@ public sealed class Molecule
             copy.Atoms.Add(c);
         }
         foreach (var b in Bonds)
-            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width });
+            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Dashes = b.Dashes, FlipSide = b.FlipSide });
         foreach (var r in Arrows)
             copy.Arrows.Add(r.Clone());
         foreach (var s in Shapes) copy.Shapes.Add(CopyShape(s));
@@ -396,13 +424,13 @@ public sealed class Molecule
     private static Shape CopyShape(Shape s) =>
         new()
         {
-            Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width,
+            Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, ShadowStyle = s.ShadowStyle, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width, Below = s.Below, Above = s.Above, Text = s.Text, Font = s.Font, FontSize = s.FontSize, Align = s.Align,
             Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level,
             Id = s.Id, LinkA = s.LinkA, LinkB = s.LinkB, DirA = s.DirA, DirB = s.DirB,
         };
 
     private static Atom CopyAtom(Atom a) =>
-        new() { Element = a.Element, X = a.X, Y = a.Y, Charge = a.Charge, Radicals = a.Radicals, Group = a.Group, Color = a.Color, Font = a.Font, FontSize = a.FontSize };
+        new() { Element = a.Element, X = a.X, Y = a.Y, Charge = a.Charge, Radicals = a.Radicals, LonePairs = a.LonePairs, CircledCharge = a.CircledCharge, Highlight = a.Highlight, Group = a.Group, Color = a.Color, Font = a.Font, FontSize = a.FontSize };
 
     /// <summary>Cópia só dos átomos escolhidos e das ligações entre eles.</summary>
     public Molecule Subset(IReadOnlySet<Atom> atoms, IEnumerable<Arrow>? arrows = null, IEnumerable<Shape>? shapes = null)
@@ -416,7 +444,7 @@ public sealed class Molecule
             copy.Atoms.Add(c);
         }
         foreach (var b in Bonds.Where(b => atoms.Contains(b.A) && atoms.Contains(b.B)))
-            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width });
+            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Dashes = b.Dashes, FlipSide = b.FlipSide });
         foreach (var r in arrows ?? [])
             copy.Arrows.Add(r.Clone());
         foreach (var s in shapes ?? []) copy.Shapes.Add(CopyShape(s));

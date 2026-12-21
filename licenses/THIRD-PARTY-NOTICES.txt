@@ -115,6 +115,11 @@ Gasteiger-Marsili charges: Gasteiger J., Marsili M. Tetrahedron 1980, 36, 3219-3
 AutoDock PDBQT format and atom types: Morris G. M. et al. J. Comput. Chem. 2009, 30, 2785-2791.
 CDX file format (copy and paste with other structure editors since 1.4.0; inside Word objects since 1.5.0): public
   CDX file format specification published by CambridgeSoft. Implemented from the public specification; no third-party code.
+IUPAC nomenclature (local naming, since 1.8.0): Favre H. A., Powell W. H. Nomenclature of Organic Chemistry: IUPAC
+  Recommendations and Preferred Names 2013, RSC, 2014. Rules implemented from the recommendations; no third-party code.
+SMILES (since 1.8.0): Weininger D. J. Chem. Inf. Comput. Sci. 1988, 28, 31-36. Reader and 2D layout written for HexaDraw.
+Structure alignment in 2D cleanup (since 1.8.0): Kabsch W. Acta Crystallogr. A 1976, 32, 922-923.
+VSEPR geometries in the templates (since 1.8.0): Gillespie R. J., Nyholm R. S. Q. Rev. Chem. Soc. 1957, 11, 339-380.
 MDL CT clipboard format: the MDL molfile (CTfile Formats, BIOVIA) with each line prefixed by its length.
 EMF vector copy to Word (since 1.4.0): written with GDI+ (System.Drawing.Common, part of .NET, MIT; see dotnet-LICENSE.txt).
 

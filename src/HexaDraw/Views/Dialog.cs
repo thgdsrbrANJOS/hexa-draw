@@ -18,9 +18,10 @@ public enum DialogKind { Info, Question, Warning, Error }
 public sealed class Dialog : Window
 {
     private int _result = -1;
+    private TextBox? _input;
 
     private Dialog(string title, string message, DialogKind kind, string[] buttons, int primary, int cancel,
-        IReadOnlyList<(string Key, string Value)>? details = null, int copyButton = -1)
+        IReadOnlyList<(string Key, string Value)>? details = null, int copyButton = -1, string? input = null)
     {
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -82,6 +83,13 @@ public sealed class Dialog : Window
             texts.Children.Add(grid);
             texts.MaxWidth = 520;
         }
+        if (input is not null)
+        {
+            _input = new TextBox { Text = input, FontSize = 14, Margin = new Thickness(0, 12, 0, 0), Padding = new Thickness(6, 4, 6, 4), MinWidth = 300 };
+            WindowChrome.SetIsHitTestVisibleInChrome(_input, true);
+            texts.Children.Add(_input);
+            Loaded += (_, _) => { _input.Focus(); _input.SelectAll(); };
+        }
         var top = new DockPanel { Margin = new Thickness(24, 22, 24, 22) };
         top.Children.Add(icon);
         top.Children.Add(texts);
@@ -133,6 +141,16 @@ public sealed class Dialog : Window
         else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         d.ShowDialog();
         return d._result < 0 ? (cancel < 0 ? buttons.Length - 1 : cancel) : d._result;
+    }
+
+    /// <summary>Pede um texto curto (OK devolve o texto; Esc ou Cancelar devolve null).</summary>
+    public static string? Prompt(Window? owner, string title, string message, string initial = "")
+    {
+        var d = new Dialog(title, message, DialogKind.Question, ["OK", L.T("Cancelar", "Cancel")], 0, 1, input: initial);
+        if (owner is { IsVisible: true }) d.Owner = owner;
+        else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        d.ShowDialog();
+        return d._result == 0 ? d._input!.Text : null;
     }
 
     /// <summary>Mensagem com uma tabela de detalhes e um botão que copia todos eles (fica aberta ao copiar).</summary>

@@ -47,11 +47,16 @@ function New-LogoBitmap([int]$size) {
     # "HD" no centro.
     $fontName = 'Segoe UI Variable Display'
     if (-not ([System.Drawing.FontFamily]::Families | Where-Object Name -eq $fontName)) { $fontName = 'Segoe UI' }
-    $font = New-Object System.Drawing.Font $fontName, ([float]($size * 0.36)), ([System.Drawing.FontStyle]::Bold), ([System.Drawing.GraphicsUnit]::Pixel)
-    $fmt = New-Object System.Drawing.StringFormat
-    $fmt.Alignment = 'Center'; $fmt.LineAlignment = 'Center'
-    $rect = New-Object System.Drawing.RectangleF 0, ([float]($size * 0.015)), $size, $size
-    $g.DrawString('HD', $font, [System.Drawing.Brushes]::White, $rect, $fmt)
+    # O texto vira contorno e é centrado pelos limites reais das letras: DrawString deixa folga desigual e, em 16-32 px,
+    # o "HD" ficava deslocado para a direita e para baixo na barra de tarefas.
+    $family = New-Object System.Drawing.FontFamily $fontName
+    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $path.AddString('HD', $family, [int][System.Drawing.FontStyle]::Bold, [float]($size * 0.36), (New-Object System.Drawing.PointF 0, 0), [System.Drawing.StringFormat]::GenericTypographic)
+    $b = $path.GetBounds()
+    $m = New-Object System.Drawing.Drawing2D.Matrix
+    $m.Translate([float]($cx - ($b.X + $b.Width / 2)), [float]($cy - ($b.Y + $b.Height / 2)))
+    $path.Transform($m)
+    $g.FillPath([System.Drawing.Brushes]::White, $path)
     $g.Dispose()
     return $bmp
 }

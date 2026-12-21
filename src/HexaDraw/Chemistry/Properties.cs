@@ -14,6 +14,13 @@ public sealed class MolecularProperties
 
     public static MolecularProperties Of(Molecule molecule, IEnumerable<Atom>? atoms = null)
     {
+        // Abreviações (Bn, OMe, CO2Et) contam pela estrutura completa.
+        var chosen = (atoms ?? molecule.Atoms).ToList();
+        if (chosen.Any(a => Abbreviations.IsKnown(a.Element)))
+        {
+            var expanded = Abbreviations.ExpandAll(molecule, chosen, out _, out var inCopy);
+            return Of(expanded, inCopy);
+        }
         var p = new MolecularProperties();
         foreach (var a in atoms ?? molecule.Atoms)
         {

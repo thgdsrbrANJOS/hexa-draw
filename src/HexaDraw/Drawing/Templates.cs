@@ -116,9 +116,36 @@ public static class Templates
             new("octahedral: Cr(CO)6", Inorganic.Build("Cr(CO)6")!),
             new("[Ru(bpy)3]2+", Inorganic.Build("[Ru(bpy)3]2+")!),
         ]),
+        new("Geometria molecular (VSEPR)", "Molecular geometry (VSEPR)", "",
+        [
+            new("linear (AX2): CO2", Vsepr("C", "O", [(180, BondStereo.None), (0, BondStereo.None)], 0, order: 2)),
+            new("trigonal planar (AX3): BF3", Vsepr("B", "F", [(270, BondStereo.None), (30, BondStereo.None), (150, BondStereo.None)], 0)),
+            new("bent (AX2E): SO2", Vsepr("S", "O", [(150, BondStereo.None), (30, BondStereo.None)], 1, order: 2)),
+            new("bent (AX2E2): H2O", Vsepr("O", "H", [(142, BondStereo.None), (38, BondStereo.None)], 2)),
+            new("tetrahedral (AX4): CH4", Vsepr("C", "H", [(270, BondStereo.None), (150, BondStereo.None), (10, BondStereo.Wedge), (70, BondStereo.Hash)], 0)),
+            new("trigonal pyramidal (AX3E): NH3", Vsepr("N", "H", [(150, BondStereo.None), (30, BondStereo.Wedge), (90, BondStereo.Hash)], 1)),
+            new("trigonal bipyramidal (AX5): PCl5", Vsepr("P", "Cl", [(270, BondStereo.None), (90, BondStereo.None), (180, BondStereo.None), (30, BondStereo.Wedge), (330, BondStereo.Hash)], 0)),
+            new("seesaw (AX4E): SF4", Vsepr("S", "F", [(270, BondStereo.None), (90, BondStereo.None), (30, BondStereo.Wedge), (330, BondStereo.Hash)], 1)),
+            new("T-shaped (AX3E2): ClF3", Vsepr("Cl", "F", [(270, BondStereo.None), (90, BondStereo.None), (0, BondStereo.None)], 2)),
+            new("linear (AX2E3): XeF2", Vsepr("Xe", "F", [(270, BondStereo.None), (90, BondStereo.None)], 3)),
+            new("octahedral (AX6): SF6", Vsepr("S", "F", [(270, BondStereo.None), (90, BondStereo.None), (210, BondStereo.Hash), (330, BondStereo.Hash), (150, BondStereo.Wedge), (30, BondStereo.Wedge)], 0)),
+            new("square pyramidal (AX5E): BrF5", Vsepr("Br", "F", [(270, BondStereo.None), (210, BondStereo.Hash), (330, BondStereo.Hash), (150, BondStereo.Wedge), (30, BondStereo.Wedge)], 1)),
+            new("square planar (AX4E2): XeF4", Vsepr("Xe", "F", [(210, BondStereo.Hash), (330, BondStereo.Hash), (150, BondStereo.Wedge), (30, BondStereo.Wedge)], 2)),
+            new("pentagonal bipyramidal (AX7): IF7", Vsepr("I", "F", [(270, BondStereo.None), (90, BondStereo.None), (180, BondStereo.None), (0, BondStereo.None), (130, BondStereo.Wedge), (50, BondStereo.Wedge), (220, BondStereo.Hash)], 0)),
+        ]),
     ];
 
     // ================================================================== ajudantes
+
+    /// <summary>Geometria VSEPR: átomo central, ligantes nas direções dadas (com cunha ou hachura) e pares isolados.</summary>
+    private static Molecule Vsepr(string center, string ligand, (double Angle, BondStereo Stereo)[] bonds, int lonePairs, int order = 1)
+    {
+        var m = new Molecule();
+        var c = m.AddAtom(0, 0, center);
+        c.LonePairs = lonePairs;
+        foreach (var (angle, stereo) in bonds) G(m, c, angle, ligand, order, stereo);
+        return m;
+    }
 
     private static Molecule Flat(Func<Molecule> build)
     {

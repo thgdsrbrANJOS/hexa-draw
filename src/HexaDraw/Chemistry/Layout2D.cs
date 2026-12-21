@@ -1,0 +1,223 @@
+using System.Windows;
+
+namespace HexaDraw.Chemistry;
+
+/// <summary>
+/// "Otimizar a geometria 2D": arruma comprimentos e ângulos de ligação da seleção sem mudar quem está ligado a quem.
+/// Funciona por restrições de distância resolvidas aos poucos (cada passo puxa ou empurra os dois átomos):
+/// <list type="bullet">
+/// <item>ligações com 1 comprimento de ligação;</item>
+/// <item>ângulos ideais pela distância entre vizinhos consecutivos (120° no sp², 180° no sp, 90° na cruz de quatro
+/// ligações, 360°/n em volta de um metal, o ângulo interno do anel dentro dele);</item>
+/// <item>anéis regulares (todas as distâncias do polígono);</item>
+/// <item>ligações hápticas: o anel vai inteiro, sem deformar, a uma distância fixa do metal, e o centro dele conta
+/// como um ligante do metal na hora de repartir os ângulos (o Cp fica oposto aos outros ligantes);</item>
+/// <item>átomos sem ligação entre si não ficam encostados.</item>
+/// </list>
+/// Átomos fora da seleção ficam parados e servem de âncora. Sem âncoras, o resultado é girado e levado de volta para
+/// onde a molécula estava, para não "pular" na página.
+/// </summary>
+public static class Layout2D
+{
+    /// <summary>Distância do metal ao centro de um anel em ligação háptica, em comprimentos de ligação.</summary>
+    public const double HaptoDistance = 1.55;
+
+    /// <summary>Um ponto que se move: um átomo ou o centro de um anel háptico (que leva o anel inteiro junto).</summary>
+    private sealed class Node(Atom? atom, List<Atom>? ring)
+    {
+        public Atom? Atom { get; } = atom;
+        public List<Atom>? Ring { get; } = ring;
+        public Point P => Atom?.Position ?? new Point(Ring!.Average(a => a.X), Ring!.Average(a => a.Y));
+        public bool Free(HashSet<Atom> free) => Atom is not null ? free.Contains(Atom) : Ring!.All(free.Contains);
+        public void Move(Vector d)
+        {
+            if (Atom is not null) { Atom.X += d.X; Atom.Y += d.Y; return; }
+            foreach (var a in Ring!) { a.X += d.X; a.Y += d.Y; }
+        }
+    }
+
+    private readonly record struct Rule(Node A, Node B, double Target, double Weight, bool MinOnly = false);
+
+    /// <summary>Arruma os átomos <paramref name="selection"/>. Devolve quantos átomos se moveram.</summary>
+    public static int Clean(Molecule mol, IReadOnlyCollection<Atom> selection, int iterations = 500)
+    {
+        var free = new HashSet<Atom>(selection);
+        if (free.Count < 2) return 0;
+        var start = mol.Atoms.ToDictionary(a => a, a => a.Position);
+        var nodes = mol.Atoms.ToDictionary(a => a, a => new Node(a, null));
+        var rules = new List<Rule>();
+
+        // Anéis hápticos: corpo rígido (distâncias atuais) e distância fixa ao metal pelo centro.
+        var haptoRing = new HashSet<Atom>();
+        var centroids = new List<(Node Center, Atom Metal)>();
+        foreach (var h in mol.Haptos)
+        {
+            if (!h.Atoms.Any(free.Contains) && !free.Contains(h.Metal)) continue;
+            var ring = h.Atoms.ToList();
+            haptoRing.UnionWith(ring);
+            for (var i = 0; i < ring.Count; i++)
+                for (var j = i + 1; j < ring.Count; j++)
+                    rules.Add(new Rule(nodes[ring[i]], nodes[ring[j]], (ring[i].Position - ring[j].Position).Length, 1));
+            var center = new Node(null, ring);
+            centroids.Add((center, h.Metal));
+            rules.Add(new Rule(center, nodes[h.Metal], HaptoDistance, 1));
+        }
+
+        // Ligações.
+        foreach (var b in mol.Bonds)
+            if (free.Contains(b.A) || free.Contains(b.B)) rules.Add(new Rule(nodes[b.A], nodes[b.B], 1, 1));
+
+        // Anéis: polígonos regulares de lado 1.
+        var rings = new List<List<Atom>>();
+        foreach (var b in mol.Bonds)
+        {
+            if (mol.SmallestRing(b) is not { Count: >= 3 } r || r.All(haptoRing.Contains)) continue;
+            if (rings.Any(x => x.Count == r.Count && x.All(r.Contains))) continue;
+            rings.Add(r);
+        }
+        foreach (var r in rings.Where(r => r.Any(free.Contains)))
+        {
+            var n = r.Count;
+            for (var i = 0; i < n; i++)
+                for (var j = i + 2; j < n; j++)
+                {
+                    var k = Math.Min(j - i, n - (j - i));
+                    if (k < 2) continue;
+                    rules.Add(new Rule(nodes[r[i]], nodes[r[j]], Math.Sin(Math.PI * k / n) / Math.Sin(Math.PI / n), 0.5));
+                }
+        }
+
+        // Ângulos em volta de cada átomo (o centro de um anel háptico conta como ligante do metal).
+        foreach (var center in mol.Atoms)
+        {
+            if (haptoRing.Contains(center)) continue;   // anel háptico é rígido (pode estar em perspectiva)
+            var around = mol.Neighbors(center).Select(a => (Node: nodes[a], Length: 1.0)).ToList();
+            around.AddRange(centroids.Where(c => c.Metal == center).Select(c => (Node: c.Center, Length: HaptoDistance)));
+            if (around.Count < 2) continue;
+            if (!free.Contains(center) && !around.Any(x => x.Node.Free(free))) continue;
+            var c0 = center.Position;
+            around.Sort((x, y) => Math.Atan2(x.Node.P.Y - c0.Y, x.Node.P.X - c0.X).CompareTo(Math.Atan2(y.Node.P.Y - c0.Y, y.Node.P.X - c0.X)));
+            var gaps = IdealGaps(mol, center, around.Select(x => x.Node).ToList(), rings);
+            for (var k = 0; k < around.Count; k++)
+            {
+                var (na, la) = around[k];
+                var (nb, lb) = around[(k + 1) % around.Count];
+                if (around.Count == 2 && k == 1) break;   // dois vizinhos: um ângulo só
+                var theta = gaps[k] * Math.PI / 180;
+                var target = Math.Sqrt(la * la + lb * lb - 2 * la * lb * Math.Cos(theta));
+                rules.Add(new Rule(na, nb, target, 0.6));
+            }
+        }
+
+        // Ninguém encostado: átomos sem regra entre si ficam a pelo menos 0,8.
+        var paired = new HashSet<(Atom, Atom)>();
+        foreach (var r in rules)
+            if (r.A.Atom is { } x && r.B.Atom is { } y) { paired.Add((x, y)); paired.Add((y, x)); }
+        var list = mol.Atoms.ToList();
+        for (var i = 0; i < list.Count; i++)
+            for (var j = i + 1; j < list.Count; j++)
+                if ((free.Contains(list[i]) || free.Contains(list[j])) && !paired.Contains((list[i], list[j])))
+                    rules.Add(new Rule(nodes[list[i]], nodes[list[j]], 0.8, 0.4, MinOnly: true));
+
+        for (var it = 0; it < iterations; it++)
+        {
+            var relax = it < iterations / 2 ? 0.5 : 0.35;
+            foreach (var r in rules)
+            {
+                var fa = r.A.Free(free);
+                var fb = r.B.Free(free);
+                if (!fa && !fb) continue;
+                var d = r.B.P - r.A.P;
+                var len = d.Length;
+                if (len < 1e-6) { d = new Vector(1e-3 * (1 + it % 3), 1e-3); len = d.Length; }
+                if (r.MinOnly && len >= r.Target) continue;
+                var err = (len - r.Target) * r.Weight * relax;
+                var u = d / len;
+                if (fa && fb) { r.A.Move(u * (err / 2)); r.B.Move(-u * (err / 2)); }
+                else if (fa) r.A.Move(u * err);
+                else r.B.Move(-u * err);
+            }
+        }
+
+        // Sem âncoras: gira e leva de volta para onde estava (o melhor encaixe nos lugares antigos).
+        var anchored = mol.Atoms.Any(a => !free.Contains(a) && (mol.Neighbors(a).Any(free.Contains) || mol.Haptos.Any(h => (h.Metal == a && h.Atoms.Any(free.Contains)) || (h.Atoms.Contains(a) && free.Contains(h.Metal)))));
+        if (!anchored) Realign(free.ToList(), start);
+        return free.Count(a => (a.Position - start[a]).Length > 1e-3);
+    }
+
+    /// <summary>Ângulos ideais (graus) entre cada vizinho e o seguinte, na ordem em volta do átomo.</summary>
+    private static double[] IdealGaps(Molecule mol, Atom center, List<Node> around, List<List<Atom>> rings)
+    {
+        var d = around.Count;
+        var gaps = new double[d];
+        var fixedGap = new bool[d];
+        if (Elements.IsMetal(center.Element) || d >= 5)
+        {
+            Array.Fill(gaps, 360.0 / d);
+            return gaps;
+        }
+        // Dentro de um anel, o ângulo entre os dois vizinhos do anel é o ângulo interno do polígono.
+        for (var k = 0; k < d; k++)
+        {
+            if (around[k].Atom is not { } a || around[(k + 1) % d].Atom is not { } b) continue;
+            var ring = rings.Where(r => r.Contains(center) && r.Contains(a) && r.Contains(b) && Adjacent(r, center, a) && Adjacent(r, center, b))
+                            .OrderBy(r => r.Count).FirstOrDefault();
+            if (ring is null) continue;
+            gaps[k] = 180.0 * (ring.Count - 2) / ring.Count;
+            fixedGap[k] = true;
+        }
+        var open = Enumerable.Range(0, d).Where(k => !fixedGap[k]).ToList();
+        if (open.Count == 0) return gaps;
+        var left = 360 - gaps.Where((_, k) => fixedGap[k]).Sum();
+        if (open.Count == d)
+        {
+            var sp = mol.BondsOf(center).Any(b => b.Order == 3) || mol.BondsOf(center).Count(b => b.Order == 2) >= 2;
+            if (d == 2)
+            {
+                // Zigue-zague: 120° de um lado e 240° do outro (o lado menor continua menor); sp fica reto.
+                if (sp) { gaps[0] = gaps[1] = 180; return gaps; }
+                gaps[0] = 120; gaps[1] = 240;
+                return gaps;
+            }
+            Array.Fill(gaps, d == 4 ? 90 : 360.0 / d);
+            return gaps;
+        }
+        foreach (var k in open) gaps[k] = left / open.Count;
+        return gaps;
+    }
+
+    private static bool Adjacent(List<Atom> ring, Atom x, Atom y)
+    {
+        var i = ring.IndexOf(x);
+        var j = ring.IndexOf(y);
+        if (i < 0 || j < 0) return false;
+        var diff = Math.Abs(i - j);
+        return diff == 1 || diff == ring.Count - 1;
+    }
+
+    /// <summary>Encaixe de Procrustes (rotação e translação, sem espelhar) dos átomos nos lugares antigos.</summary>
+    private static void Realign(List<Atom> atoms, Dictionary<Atom, Point> start)
+    {
+
+        var cNew = new Point(atoms.Average(a => a.X), atoms.Average(a => a.Y));
+        var cOld = new Point(atoms.Average(a => start[a].X), atoms.Average(a => start[a].Y));
+        double sxx = 0, sxy = 0;
+        foreach (var a in atoms)
+        {
+            var p = a.Position - cNew;
+            var q = start[a] - cOld;
+            sxx += p.X * q.X + p.Y * q.Y;
+            sxy += p.X * q.Y - p.Y * q.X;
+        }
+        var angle = Math.Atan2(sxy, sxx);
+        var cos = Math.Cos(angle);
+        var sin = Math.Sin(angle);
+        foreach (var a in atoms)
+        {
+            var p = a.Position - cNew;
+            a.X = cOld.X + p.X * cos - p.Y * sin;
+            a.Y = cOld.Y + p.X * sin + p.Y * cos;
+        }
+
+    }
+}

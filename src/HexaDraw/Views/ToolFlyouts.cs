@@ -223,21 +223,23 @@ public sealed class ShapePicker : ToolFlyout
     public ShapeKind Kind { get; private set; } = ShapeKind.Rectangle;
     public bool Shadow { get; private set; }
     public bool Filled { get; private set; }
+    public string? Below { get; private set; }
+    public string? Above { get; private set; }
 
     public ShapePicker()
     {
         var root = new StackPanel { Width = 236 };
         root.Children.Add(Heading("Forma", "Shape"));
         var row = new WrapPanel();
-        void AddKind(ShapeKind kind, string pt, string en, string path)
+        void AddKind(ShapeKind kind, string pt, string en, string path, string? below = null, string? above = null)
         {
             var shape = new Shapes.Path { Data = Geometry.Parse(path), Width = 22, Height = 22, StrokeThickness = 1.5, Stretch = Stretch.None };
             shape.SetBinding(Shapes.Shape.StrokeProperty, new Binding(nameof(Control.Foreground)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(RadioButton), 1) });
             var b = new RadioButton { Content = shape, GroupName = "ShapeKind", Tag = kind, Margin = new Thickness(1) };
             b.SetResourceReference(FrameworkElement.StyleProperty, "ToolButton");
             b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en) });
-            b.Checked += (_, _) => { Kind = kind; Changed?.Invoke(); };
-            _kinds[kind] = b;
+            b.Checked += (_, _) => { Kind = kind; Below = below; Above = above; Changed?.Invoke(); };
+            if (below is null && above is null) _kinds[kind] = b;
             row.Children.Add(b);
         }
         AddKind(ShapeKind.Rectangle, "Retângulo (Shift: quadrado)", "Rectangle (Shift: square)", "M3,5 L19,5 L19,17 L3,17 Z");
@@ -245,6 +247,10 @@ public sealed class ShapePicker : ToolFlyout
         AddKind(ShapeKind.Ellipse, "Elipse (Shift: círculo)", "Ellipse (Shift: circle)", "M3,11 A8,6 0 1 1 19,11 A8,6 0 1 1 3,11 Z");
         AddKind(ShapeKind.Triangle, "Triângulo", "Triangle", "M11,4 L19,18 L3,18 Z");
         AddKind(ShapeKind.Line, "Linha", "Line", "M3,18 L19,4");
+        AddKind(ShapeKind.Brackets, "Colchetes grandes (arraste para moldar)", "Large brackets (drag to shape)", "M7,3 L4,3 L4,19 L7,19 M15,3 L18,3 L18,19 L15,19");
+        AddKind(ShapeKind.Parens, "Parênteses grandes", "Large parentheses", "M8,3 C3,8 3,14 8,19 M14,3 C19,8 19,14 14,19");
+        AddKind(ShapeKind.Brackets, "Colchetes de polímero (n embaixo)", "Polymer brackets (n below)", "M6,4 L4,4 L4,16 L6,16 M14,4 L16,4 L16,16 L14,16 M17.5,15 L17.5,20 M17.5,17 Q20,15 20.5,17 L20.5,20", below: "n");
+        AddKind(ShapeKind.Brackets, "Colchetes de intermediário (‡ em cima)", "Intermediate brackets (‡ above)", "M6,6 L4,6 L4,19 L6,19 M14,6 L16,6 L16,19 L14,19 M19,1 L19,7 M17,2.5 L21,2.5 M17,5 L21,5", above: "‡");
         root.Children.Add(row);
 
         root.Children.Add(Switch("Sombra", "Shadow", v => Shadow = v));
@@ -465,6 +471,61 @@ public sealed class ArrowPicker : ToolFlyout
         {
             Source = new LocText("Com uma seta selecionada, arraste o losango do meio para entortar e as pontas para girar; o ângulo aparece na tela. Alt solta o encaixe de 15°. Com setas selecionadas, escolher aqui também muda elas.",
                                  "With an arrow selected, drag the middle diamond to bend it and the ends to turn it; the angle shows on screen. Alt releases the 15° snap. With arrows selected, choosing here also changes them."),
+        });
+        note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        root.Children.Add(note);
+        Popup.Child = Card(root);
+        _buttons[0].IsChecked = true;
+    }
+}
+
+/// <summary>
+/// Painel da ferramenta Carga: cargas soltas e em círculo, cátion e ânion radical, radical e par de elétrons livres.
+/// Escolhida a marca, cada clique num átomo a aplica; clicar de novo desliga (as cargas + e − somam).
+/// </summary>
+public sealed class ChargePicker : ToolFlyout
+{
+    public static readonly (ChargeMark Mark, string Face, string Pt, string En)[] Marks =
+    [
+        (ChargeMark.Plus, "+", "Carga positiva (soma a cada clique)", "Positive charge (adds up with each click)"),
+        (ChargeMark.Minus, "−", "Carga negativa (soma a cada clique)", "Negative charge (adds up with each click)"),
+        (ChargeMark.CircledPlus, "⊕", "Carga positiva em círculo", "Circled positive charge"),
+        (ChargeMark.CircledMinus, "⊖", "Carga negativa em círculo", "Circled negative charge"),
+        (ChargeMark.RadicalCation, "•+", "Cátion radical", "Radical cation"),
+        (ChargeMark.RadicalAnion, "•−", "Ânion radical", "Radical anion"),
+        (ChargeMark.Radical, "•", "Radical (um elétron; clique de novo: dois)", "Radical (one electron; click again: two)"),
+        (ChargeMark.LonePair, "••", "Par de elétrons livres (cada clique põe mais um)", "Lone pair (each click adds one more)"),
+        (ChargeMark.Clear, "✕", "Tirar cargas, radicais e pares do átomo", "Remove charges, radicals and lone pairs from the atom"),
+    ];
+
+    private readonly List<RadioButton> _buttons = [];
+
+    public event Action<ChargeMark>? Chosen;
+
+    public ChargeMark Current { get; private set; } = ChargeMark.Plus;
+
+    public ChargePicker()
+    {
+        var root = new StackPanel { Width = 214 };
+        root.Children.Add(Heading("Cargas e elétrons", "Charges and electrons"));
+        var grid = new WrapPanel();
+        foreach (var (mark, face, pt, en) in Marks)
+        {
+            var text = new TextBlock { Text = face, FontFamily = new FontFamily("Arial"), FontSize = 17, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var b = new RadioButton { Content = text, GroupName = "ChargeMark", Margin = new Thickness(2), Width = 44, Height = 38, Tag = mark };
+            b.SetResourceReference(FrameworkElement.StyleProperty, "ToolButton");
+            b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en) });
+            b.Checked += (_, _) => { Current = mark; Chosen?.Invoke(mark); };
+            b.Click += (_, _) => { if (b.IsChecked == true) Chosen?.Invoke(mark); };
+            _buttons.Add(b);
+            grid.Children.Add(b);
+        }
+        root.Children.Add(grid);
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Margin = new Thickness(2, 8, 0, 0) };
+        note.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
+        {
+            Source = new LocText("Clique no átomo. Com átomos selecionados, escolher aqui também aplica neles.",
+                                 "Click the atom. With atoms selected, choosing here also applies to them."),
         });
         note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         root.Children.Add(note);

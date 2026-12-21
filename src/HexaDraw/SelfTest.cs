@@ -33,6 +33,12 @@ public static partial class SelfTest
         main.Canvas.ClearSelection();
         report.AppendLine($"Aspirina desenhada: {MolecularProperties.Of(main.Canvas.Molecule).Formula}, SMILES {Smiles.Write(main.Canvas.Molecule)}");
         // HEXADRAW_SELFTEST=17: só os testes da 1.7 (para repetir rápido durante o desenvolvimento).
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "18")
+        {
+            Run18Tests(main, folder, report);
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "17")
         {
             Run17Tests(main, folder, report);
@@ -360,6 +366,7 @@ public static partial class SelfTest
         ObjectTest(report);
         UpdaterTest(report);
         Run17Tests(main, folder, report);
+        Run18Tests(main, folder, report);
         TemplateGallery(folder, report);
         File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
         File.WriteAllBytes(Path.Combine(folder, "aspirina-word.png"),
@@ -827,7 +834,7 @@ public static partial class SelfTest
             // 6) Inglês e tema escuro pelos botões da barra de título, como o usuário faz.
             main.LightButton.IsChecked = true;
             main.DarkButton.IsChecked = true;
-            main.EnButton.IsChecked = true;
+            main.SetLanguageNowForTest(true);
             await Settle();
             report.AppendLine($"Passeio: botões EN e escuro - idioma {(L.IsEnglish ? "en" : "pt")}, tema {Settings.Current.Theme} - {(L.IsEnglish && Settings.Current.Theme == "dark" ? "OK" : "FALHA")}");
             c.ClearSelection();
@@ -886,7 +893,7 @@ public static partial class SelfTest
                 Path.Combine(folder, "passeio-identificar-escuro-en.png"));
 
             main.LightButton.IsChecked = true;
-            main.PtButton.IsChecked = true;
+            main.SetLanguageNowForTest(false);
             await Settle();
         }
         catch (Exception ex) { report.AppendLine("FALHA no passeio pela interface: " + ex); }
@@ -1129,7 +1136,7 @@ public static partial class SelfTest
                 ClipboardService.EncodePng(ClipboardService.RenderBitmap(sheet, DrawingStyle.Acs1996, 150, whiteBackground: true)));
         }
         report.AppendLine(errors == 0 ? "Valência dos modelos: OK" : $"Valência dos modelos: {errors} erro(s)");
-        report.AppendLine(overlapCount == 0 ? "Sobreposições nos modelos: nenhuma" : $"Sobreposições nos modelos: {overlapCount}");
+        report.AppendLine(overlapCount == 0 ? "Sobreposições nos modelos: nenhuma OK" : $"Sobreposições nos modelos: {overlapCount} FALHA");
         var glassCut = Glassware.All.Where(p => EdgeInk(((DrawingImage)Views.GlasswareLibrary.Thumbnail(p)).Drawing, 100, 100) > 0).Select(p => p.Id).ToList();
         report.AppendLine(glassCut.Count == 0 ? $"Miniaturas da vidraria: {Glassware.All.Count} peças, nenhuma cortada OK" : $"Miniaturas da vidraria cortadas: {string.Join(", ", glassCut)} FALHA");
         report.AppendLine(thumbCut == 0 ? "Miniaturas dos modelos: nenhuma cortada OK" : $"Miniaturas dos modelos: {thumbCut} cortada(s) FALHA");

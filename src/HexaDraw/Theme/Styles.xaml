@@ -683,7 +683,12 @@
                             <Border x:Name="Track" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource B.TextMuted}" Background="Transparent" />
                             <Ellipse x:Name="Knob" Width="12" Height="12" HorizontalAlignment="Left" Margin="4,0,0,0" Fill="{DynamicResource B.TextMuted}" />
                         </Grid>
-                        <ContentPresenter VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <ContentPresenter VerticalAlignment="Center" Margin="0,0,12,0">
+                            <!-- Frases longas quebram a linha em vez de serem cortadas pelo interruptor. -->
+                            <ContentPresenter.Resources>
+                                <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
+                            </ContentPresenter.Resources>
+                        </ContentPresenter>
                     </DockPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">

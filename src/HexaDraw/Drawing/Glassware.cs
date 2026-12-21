@@ -7,7 +7,7 @@ using System.Windows.Media;
 namespace HexaDraw.Drawing;
 
 /// <summary>Tons de preenchimento das peças (o vidro é translúcido; equipamentos têm cor própria).</summary>
-public enum Tone { Glass, Frost, Body, Dark, Metal, Red, Heat, Water, Ice, White, Rubber, Green, Black, Yellow, Blue, Violet }
+public enum Tone { Glass, Frost, Body, Dark, Metal, Red, Heat, Water, Ice, White, Rubber, Green, Black, Yellow, Blue, Violet, PhaseA, PhaseB, Pink, Orange, Brown, Teal, Gray, Lilac, Mint }
 
 /// <summary>
 /// Tipo do ponto de conexão. Macho (cone esmerilhado) entra na fêmea (boca esmerilhada); o fundo de um frasco
@@ -48,7 +48,7 @@ public sealed class GlassPart
 /// o condensador gira sozinho para seguir o braço da cabeça de destilação. Todas as peças são desenhadas aqui (formas
 /// simples unidas), sem imagens de terceiros.
 /// </summary>
-public static class Glassware
+public static partial class Glassware
 {
     public static readonly (string Pt, string En, string Glyph)[] Categories =
     [
@@ -58,6 +58,8 @@ public static class Glassware
         ("Medidas e análise", "Measuring and analysis", "\uE9D2"),
         ("Tubos e pequenos itens", "Tubes and small items", "\uE7B8"),
         ("Equipamentos de bancada", "Bench equipment", "\uE7F4"),
+        ("Orbitais", "Orbitals", "\uE7C1"),
+        ("Bioquímica e resumo gráfico", "Biochemistry and graphical abstracts", "\uE95E"),
     ];
 
     private static Dictionary<string, GlassPart>? _parts;
@@ -939,6 +941,8 @@ public static class Glassware
         }
 
 
+        AddScience(parts);
+
         // Peças de versões antigas: abrem nos desenhos já salvos, mas não aparecem mais na biblioteca.
         var legacy = new List<GlassPart> { Stand("stand", StandDefault, 1, 0).Done() };
         {
@@ -1377,6 +1381,15 @@ public static class Glassware
         Tone.Yellow => Color.FromRgb(0xF2, 0xD0, 0x6B),
         Tone.Blue => Color.FromRgb(0x3B, 0x7D, 0xD8),
         Tone.Violet => Color.FromRgb(0x8E, 0x5B, 0xD0),
+        Tone.PhaseA => Color.FromArgb(215, 0x4F, 0x8F, 0xE0),
+        Tone.PhaseB => Color.FromArgb(215, 0xE8, 0x6A, 0x5C),
+        Tone.Pink => Color.FromRgb(0xF4, 0xB6, 0xC2),
+        Tone.Orange => Color.FromRgb(0xF2, 0x9E, 0x4C),
+        Tone.Brown => Color.FromRgb(0x9C, 0x72, 0x52),
+        Tone.Teal => Color.FromRgb(0x3F, 0xB1, 0xA8),
+        Tone.Gray => Color.FromRgb(0x9A, 0xA1, 0xA6),
+        Tone.Lilac => Color.FromRgb(0xC9, 0xB3, 0xE8),
+        Tone.Mint => Color.FromRgb(0xA8, 0xDF, 0xC0),
         _ => Colors.Gray,
     };
 

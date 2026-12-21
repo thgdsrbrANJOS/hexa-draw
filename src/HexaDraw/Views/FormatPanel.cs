@@ -114,6 +114,14 @@ public sealed class FormatPanel : Border
         rings.Children.Add(CustomButton(c => FillRings(c)));
         _body.Children.Add(rings);
 
+        // Destaque dos átomos: esfera em tom pastel (ou outra cor) atrás do átomo.
+        Section("Destaque dos átomos (esfera atrás)", "Atom highlight (sphere behind)");
+        var glows = new WrapPanel();
+        glows.Children.Add(Swatch("none", "Sem destaque", "No highlight", _ => ApplyHighlight(null)));
+        foreach (var (hex, pt, en) in RingColors) glows.Children.Add(Swatch(hex, pt, en, c => ApplyHighlight(c)));
+        glows.Children.Add(CustomButton(c => ApplyHighlight(c)));
+        _body.Children.Add(glows);
+
         // Preenchimento das formas
         Section("Preenchimento das formas", "Shape fill");
         var fills = new WrapPanel();
@@ -147,7 +155,7 @@ public sealed class FormatPanel : Border
         reset.SetBinding(ContentControl.ContentProperty, Loc("Restaurar a formatação do estilo", "Reset to style formatting"));
         reset.Click += (_, _) => Run(c =>
         {
-            var ok = c.ApplyFormat(a => { a.Color = null; a.Font = null; a.FontSize = null; }, b => { b.Color = null; b.Width = null; },
+            var ok = c.ApplyFormat(a => { a.Color = null; a.Font = null; a.FontSize = null; a.Highlight = null; }, b => { b.Color = null; b.Width = null; },
                 r => { r.Color = null; r.Width = null; }, s => { s.Color = null; s.Width = null; s.Fill = null; });
             c.FillRings(null);
             return ok;
@@ -279,6 +287,10 @@ public sealed class FormatPanel : Border
 
     private void ApplyFill(string? hex) => Run(c => c.ApplyFormat(shape: s => { s.Fill = Faded(hex); if (hex is null) s.Filled = false; }),
         hex is null ? "Formas sem preenchimento." : $"Preenchimento {hex} aplicado às formas.", hex is null ? "Shapes without fill." : $"Fill {hex} applied to shapes.");
+
+    private void ApplyHighlight(string? hex) => Run(c => c.ApplyFormat(atom: a => a.Highlight = hex),
+        hex is null ? "Destaque tirado dos átomos selecionados." : $"Destaque {hex} atrás dos átomos selecionados (clique num átomo para escolher só ele).",
+        hex is null ? "Highlight removed from the selected atoms." : $"Highlight {hex} behind the selected atoms (click an atom to pick only that one).");
 
     private void FillRings(string? hex)
     {
