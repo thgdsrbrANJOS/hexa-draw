@@ -15,7 +15,7 @@ public static class DocumentFormats
     public static void Write(string path, Molecule mol, DrawingStyle style)
     {
         var json = DocumentFile.Serialize(mol, style);
-        if (IsCdx(path)) File.WriteAllBytes(path, CdxFile.Write(mol, null, json));
+        if (IsCdx(path)) File.WriteAllBytes(path, CdxFile.Write(mol, null, json, style));
         else File.WriteAllText(path, json);
     }
 

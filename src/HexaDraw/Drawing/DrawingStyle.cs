@@ -75,7 +75,11 @@ public sealed record DrawingStyle(
     public static DrawingStyle Serif { get; } = new("Serif", "Clássico (Times)", "Classic (Times)",
         14.4 * Pt, 0.5 * Pt, 1.8 * Pt, 1.6 * Pt, 2.5 * Pt, 0.18, "Times New Roman", 10 * Pt);
 
-    public static IReadOnlyList<DrawingStyle> BuiltIn { get; } = [Acs1996, Presentation, Poster, Compact, Lecture, Serif];
+    /// <summary>Medidas ACS com linha de 0,04 cm e letras em Times New Roman 12, comum em teses e dissertações.</summary>
+    public static DrawingStyle Thesis { get; } = new("Thesis", "Tese (Times 12, linha 0,04 cm)", "Thesis (Times 12, 0.04 cm line)",
+        14.4 * Pt, 0.04 / 2.54 * 96, 2.0 * Pt, 1.6 * Pt, 2.5 * Pt, 0.18, "Times New Roman", 12 * Pt) { PageWidthCm = 21, PageHeightCm = 29.7 };
+
+    public static IReadOnlyList<DrawingStyle> BuiltIn { get; } = [Acs1996, Thesis, Presentation, Poster, Compact, Lecture, Serif];
 
     /// <summary>Estilos criados pelo usuário (carregados das configurações).</summary>
     public static List<DrawingStyle> Custom { get; } = [];

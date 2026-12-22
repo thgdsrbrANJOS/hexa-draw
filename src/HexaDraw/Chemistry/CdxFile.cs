@@ -73,13 +73,14 @@ public static class CdxFile
         return doc.Get(PropHexaDocument) is { } raw ? Encoding.UTF8.GetString(raw) : null;
     }
 
-    public static byte[] Write(Molecule mol, CdxDocument? template = null, string? embedded = null)
+    public static byte[] Write(Molecule mol, CdxDocument? template = null, string? embedded = null, Drawing.DrawingStyle? style = null)
     {
         // Desenho aberto de um CDX de outro editor: regrava a partir do arquivo original, sem perder nada.
         var source = template is { Faithful: true, Original: { } original } ? original : mol.CdxSource;
-        if (source is not null && LooksLikeCdx(source)) return CdxCompat.Write(source, mol, embedded);
+        if (source is not null && LooksLikeCdx(source)) return CdxCompat.Write(source, mol, embedded, style);
         // Desenho do HexaDraw: CDX completo (rótulos com fonte e índices, legendas, setas curvas, chaves, molduras) a partir de um documento em branco.
-        if (template is null) return CdxCompat.Write(CdxCompat.Blank(mol), mol, embedded);
+        // A cópia recebe os ids do arquivo novo; o desenho aberto continua sem origem.
+        if (template is null) return CdxCompat.Write(CdxCompat.Blank(mol, style ?? Drawing.DrawingStyle.Acs1996), mol.Clone(), embedded, style ?? Drawing.DrawingStyle.Acs1996);
 
         var ppb = template?.PointsPerBond ?? DefaultPointsPerBond;
         using var ms = new MemoryStream();

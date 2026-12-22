@@ -51,35 +51,60 @@ public static class SchemeGen
 
     private static readonly string[] Pastels = ["#FFE0E0", "#E0F0FF", "#E0FFE0", "#FFF4D0", "#F0E0FF"];
 
-    public static void Folder(string outDir, int count)
+    /// <summary>Estilo de cada esquema: "mix" percorre os estilos prontos e medidas e fontes sorteadas; senão, o estilo pedido.</summary>
+    private static DrawingStyle StyleFor(string? id, int n)
+    {
+        if (id != "mix") return DrawingStyle.ById(id);
+        if (n % 2 == 0) return DrawingStyle.BuiltIn[n / 2 % DrawingStyle.BuiltIn.Count];
+        var rnd = new Random(9000 + n);
+        double Between(double a, double b) => Math.Round(a + rnd.NextDouble() * (b - a), 2);
+        string[] fonts = ["Arial", "Times New Roman", "Calibri", "Verdana", "Georgia", "Cambria"];
+        var bond = Between(12, 32);
+        var line = Between(0.028, 0.085) * bond;
+        return new DrawingStyle("Random", "Sorteado", "Random", bond * DrawingStyle.Pt, line * DrawingStyle.Pt, Between(2.2, 3.6) * line * DrawingStyle.Pt,
+            Between(0.08, 0.13) * bond * DrawingStyle.Pt, Between(0.13, 0.2) * bond * DrawingStyle.Pt, Between(0.14, 0.22), fonts[rnd.Next(fonts.Length)],
+            Math.Round(Between(0.6, 0.85) * bond * 2) / 2 * DrawingStyle.Pt);
+    }
+
+    public static void Folder(string outDir, int count, string? styleId = null)
     {
         Directory.CreateDirectory(outDir);
-        var style = DrawingStyle.Acs1996;
         var index = new StringBuilder();
         for (var n = 1; n <= count; n++)
         {
             var rnd = new Random(1000 + n);
-            var mol = Build(rnd, n, out var what);
+            var style = StyleFor(styleId, n);
+            var mol = Build(rnd, n, style, out var what);
+            mol.Translate(8, 12);
+            if (styleId == "mix" && n % 4 == 1)
+            {
+                // Grossuras próprias numa ligação, nas setas e nas formas, fora das do estilo.
+                if (mol.Bonds.FirstOrDefault(b => b.Stereo == BondStereo.None) is { } own) own.Width = 1.8;
+                foreach (var r in mol.Arrows) r.Width = 1.5;
+                foreach (var f in mol.Shapes.Where(f => f.Kind != ShapeKind.Text)) f.Width = n % 8 == 1 ? 2 : 1.4;
+                what += " [grossuras próprias]";
+            }
             var name = $"g{n:000}";
             File.WriteAllText(Path.Combine(outDir, name + ".hexa"), DocumentFile.Serialize(mol, style));
-            File.WriteAllBytes(Path.Combine(outDir, name + ".cdx"), CdxFile.Write(mol));
-            index.AppendLine($"{name}\t{what}");
+            File.WriteAllBytes(Path.Combine(outDir, name + ".cdx"), CdxFile.Write(mol, style: style));
+            index.AppendLine($"{name}\t{style.Id} {style.BondLength / DrawingStyle.Pt:0.0}/{style.LineWidth / DrawingStyle.Pt:0.00} {style.FontFamily} {style.FontSize / DrawingStyle.Pt:0.0}\t{what}");
         }
         File.WriteAllText(Path.Combine(outDir, "indice.tsv"), index.ToString());
     }
 
     /// <summary>Uma peça por arquivo (cada seta com cada ponta, rótulos, cargas, radicais, legendas), para isolar diferenças.</summary>
-    public static void Catalog(string outDir)
+    public static void Catalog(string outDir, string? styleId = null)
     {
         Directory.CreateDirectory(outDir);
-        var style = DrawingStyle.Acs1996;
+        var style = DrawingStyle.ById(styleId);
         var n = 0;
         void Save(Molecule m, string what)
         {
             n++;
+            m.Translate(8, 12);   // dentro da página: fora dela o outro editor quebra as legendas
             var name = $"c{n:000}";
             File.WriteAllText(Path.Combine(outDir, name + ".hexa"), DocumentFile.Serialize(m, style));
-            File.WriteAllBytes(Path.Combine(outDir, name + ".cdx"), CdxFile.Write(m));
+            File.WriteAllBytes(Path.Combine(outDir, name + ".cdx"), CdxFile.Write(m, style: style));
             File.AppendAllText(Path.Combine(outDir, "indice.tsv"), $"{name}\t{what}\n");
         }
         foreach (var kind in Enum.GetValues<ArrowKind>())
@@ -95,13 +120,13 @@ public static class SchemeGen
             m.Arrows.Add(new Arrow { X1 = 0, Y1 = 0, X2 = 3, Y2 = 0, Bend = bend });
             Save(m, $"seta curva {bend}");
         }
-        foreach (var smi in new[] { "C[O-]", "C[NH3+]", "CC(=O)[O-]", "[CH3]", "C[CH2+]", "C[CH2-]", "CCO", "CN", "CS", "CCl", "OC=O", "NC=O", "c1ccncc1", "c1cc[nH]c1", "C=O", "C#N", "CC", "C=C", "C#C", "[O-]C", "[NH3+]C", "[CH2-]C", "BrC", "C[Mg]C", "C1CC[CH+]1", "C1C[CH-]C1" })
+        foreach (var smi in new[] { "C[O-]", "C[NH3+]", "CC(=O)[O-]", "[CH3]", "C[CH2+]", "C[CH2-]", "CCO", "CN", "CS", "CCl", "OC=O", "NC=O", "c1ccncc1", "c1cc[nH]c1", "C=O", "C#N", "CC", "C=C", "C#C", "[O-]C", "[NH3+]C", "[CH2-]C", "BrC", "C[Mg]C", "C1CC[CH+]1", "C1C[CH-]C1", "CC=O", "ClC=O", "OC=S", "CC(O)=O", "CC=N", "CC=C", "C=CO", "CC=NO", "SC=O", "OC=CO", "CC(C)=C", "CC=CC", "CC(C)=C(C)C", "CC(C)=CC", "CC(C)=NO" })
         {
             var m = SmilesReader.Read(smi);
             m.NormalizeBondLength();
             Save(m, $"molécula {smi}");
         }
-        foreach (var t in new[] { "NaBH<sub>4</sub>, MeOH", "Δ", "hν", "<i>n</i>-BuLi, −78 °C", "1) LDA<br>2) MeI", "<b>Scheme 1.</b> Text", "84%" })
+        foreach (var t in new[] { "NaBH<sub>4</sub>, MeOH", "Δ", "hν", "<i>n</i>-BuLi, −78 °C", "1) LDA<br>2) MeI", "ace<br>ace", "Abd<br>ypq", "ypq<br>Abd", "1) H<sub>2</sub><br>2) x<sup>2</sup><br>3) AB", "A<br>A<br>A<br>A", "<b>Scheme 1.</b> Text", "84%" })
             foreach (var align in new[] { 0, 1 })
             {
                 var m = new Molecule();
@@ -149,6 +174,29 @@ public static class SchemeGen
             m.Shapes.Add(new Shape { Kind = kind, X1 = 0, Y1 = 0, X2 = 3, Y2 = kind == ShapeKind.Line ? 0 : 2, Dashed = true });
             Save(m, $"forma tracejada {kind}");
         }
+        // Setas curtas (a ponta encolhe) e cunhas tracejadas de vários comprimentos.
+        foreach (var head in new[] { ArrowHead.Standard, ArrowHead.Large })
+            foreach (var len in new[] { 0.6, 0.9, 1.2, 1.6, 2.0, 2.5 })
+                foreach (var bend in new[] { 0.0, 120 })
+                {
+                    var m = new Molecule();
+                    m.Arrows.Add(new Arrow { X1 = 0, Y1 = 0, X2 = len, Y2 = 0, Head = head, Bend = bend });
+                    Save(m, $"seta {head} de {len} curva {bend}");
+                }
+        foreach (var bend in new[] { 60.0, 90, 180, 270 })
+        {
+            var m = new Molecule();
+            m.Arrows.Add(new Arrow { X1 = 0, Y1 = 0, X2 = 0.9, Y2 = 0, Head = ArrowHead.Large, Bend = bend });
+            Save(m, $"seta curta curva {bend}");
+        }
+        foreach (var st in new[] { BondStereo.Hash, BondStereo.Dashed, BondStereo.Wavy })
+            foreach (var len in new[] { 0.7, 1.3, 1.8 })
+            {
+                var m = SmilesReader.Read("CC");
+                (m.Atoms[0].X, m.Atoms[0].Y, m.Atoms[1].X, m.Atoms[1].Y) = (0, 0, len, 0);
+                m.Bonds[0].Stereo = st;
+                Save(m, $"ligação {st} de {len}");
+            }
         // Colchetes e parênteses de várias alturas e larguras (as abas e a curva dependem do tamanho).
         foreach (var (w, h) in new[] { (1.0, 1.0), (3.0, 4.0), (5.0, 7.0), (2.0, 0.6) })
             foreach (var kind in new[] { ShapeKind.Brackets, ShapeKind.Parens, ShapeKind.RoundedRectangle })
@@ -178,20 +226,20 @@ public static class SchemeGen
     }
 
     /// <summary>Coloca a molécula com a borda esquerda em x e centrada em y.</summary>
-    private static Rect Place(Molecule target, Molecule m, double x, double y)
+    private static Rect Place(Molecule target, Molecule m, double x, double y, DrawingStyle style)
     {
         // Limites com os rótulos (AcHN, CH2− para a esquerda), para nada encostar no sinal de mais ou na seta seguinte:
         // texto colado num rótulo, o outro editor o junta ao átomo.
         var b = m.Bounds();
         foreach (var a in m.Atoms)
-            if (Drawing.MoleculeRenderer.IsLabeled(m, a) && CdxCompat.StandardLabel(m, a, Drawing.DrawingStyle.Acs1996) is { } l)
+            if (Drawing.MoleculeRenderer.IsLabeled(m, a) && CdxCompat.StandardLabel(m, a, style) is { } l)
                 b.Union(new Rect(a.X + l.Box.X, a.Y + l.Box.Y, l.Box.Width, l.Box.Height));
         m.Translate(x - b.Left, y - b.Top - b.Height / 2);
         target.Merge(m);
         return new Rect(x, y - b.Height / 2, b.Width, b.Height);
     }
 
-    private static Molecule Build(Random rnd, int n, out string what)
+    private static Molecule Build(Random rnd, int n, DrawingStyle style, out string what)
     {
         var sb = new StringBuilder();
         var mol = new Molecule();
@@ -203,7 +251,7 @@ public static class SchemeGen
         {
             var m = Mol(rnd, sb);
             Decorate(rnd, m, sb);
-            var r = Place(mol, m, x, 0);
+            var r = Place(mol, m, x, 0, style);
             x = r.Right + 0.8;
             if (i == steps - 1) break;
             if (rnd.Next(4) == 0)
@@ -224,7 +272,7 @@ public static class SchemeGen
             if (rnd.Next(3) > 0)
             {
                 var t = Reagents[rnd.Next(Reagents.Length)];
-                mol.Shapes.Add(new Shape { Kind = ShapeKind.Text, X1 = x, Y1 = -1.0, X2 = x + len, Y2 = -0.2, Text = t, Align = 1 });
+                mol.Shapes.Add(new Shape { Kind = ShapeKind.Text, X1 = x, Y1 = Math.Min(-1.0, -0.2 - 1.2 * style.FontSize / style.BondLength), X2 = x + len, Y2 = -0.2, Text = t, Align = 1 });
                 sb.Append("[texto acima] ");
             }
             if (rnd.Next(3) == 0)

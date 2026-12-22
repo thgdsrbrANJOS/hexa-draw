@@ -193,6 +193,10 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- O mesmo botão sobre o fundo da janela (sem faixa de título): X na cor do texto, vermelho com X branco no mouse. -->
+    <Style x:Key="PanelCloseButton" TargetType="Button" BasedOn="{StaticResource CloseButton}">
+        <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+    </Style>
 
     <!-- Ferramenta da caixa à esquerda: a ativa ganha fundo e um traço verde à esquerda. -->
     <Style x:Key="ToolButton" TargetType="RadioButton">

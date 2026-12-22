@@ -104,7 +104,7 @@ public static class EmbeddedStorage
         var shift = d.Molecule.CdxOffset;
         d.Molecule.CdxOffset = default;
         d.Molecule.Translate(-d.Offset.X, -d.Offset.Y);
-        try { contents = CdxFile.Write(d.Molecule, d.Cdx); }
+        try { contents = CdxFile.Write(d.Molecule, d.Cdx, style: d.Style); }
         finally { d.Molecule.Translate(d.Offset.X, d.Offset.Y); d.Molecule.CdxOffset = shift; }
         Write(storage, ContentsStream, contents);
         var json = DocumentFile.Serialize(d.Molecule, d.Style);

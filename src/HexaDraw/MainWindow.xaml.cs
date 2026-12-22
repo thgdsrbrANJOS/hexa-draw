@@ -105,7 +105,7 @@ public partial class MainWindow : Window
             var h = EmfWriter.Create(drawing, size);
             using (new System.Drawing.Imaging.Metafile(h, true)) { }
             // Modo de compatibilidade: grava o CDX completo, relê como outro editor faria e regrava sobre o original.
-            var cdx = CdxFile.Write(demo);
+            var cdx = CdxFile.Write(demo, style: DrawingStyle.Thesis);
             var faithful = CdxCompat.Read(cdx);
             _ = CdxFile.Write(faithful.Molecule, faithful);
             return Task.CompletedTask;

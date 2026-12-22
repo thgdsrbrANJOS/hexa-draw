@@ -97,7 +97,7 @@ public static class ClipboardService
         var (drawing, size) = BuildDrawing(mol, style);
         data.AddHandle(Ole.OleImages.CfEnhMetafile, System.Runtime.InteropServices.ComTypes.TYMED.TYMED_ENHMF, () => EmfWriter.Create(drawing, size));
         data.AddHandle(Ole.OleImages.CfMetafilePict, System.Runtime.InteropServices.ComTypes.TYMED.TYMED_MFPICT, () => Ole.OleImages.MetafilePict(mol, style));
-        data.AddGlobal((short)RegisterFormat(CdxFile.ClipboardFormat), () => mol.IsEmpty ? [] : CdxFile.Write(mol));
+        data.AddGlobal((short)RegisterFormat(CdxFile.ClipboardFormat), () => mol.IsEmpty ? [] : CdxFile.Write(mol, style: style));
         var molText = MolFile.Write(mol);
         data.AddGlobal((short)RegisterFormat("MDLCT"), () => MdlCt(molText));
         data.AddGlobal((short)RegisterFormat(MolFormat), () => [.. Encoding.ASCII.GetBytes(molText), 0]);

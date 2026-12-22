@@ -73,9 +73,7 @@ public sealed class SettingsWindow : Window
         _title.SetResourceReference(TextBlock.FontFamilyProperty, "F.Display");
         _subtitle.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         var close = new Button { Content = "\uE8BB", Width = 46, Height = 36, FontSize = 11, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Right, ToolTip = L.T("Fechar (Esc)", "Close (Esc)") };
-        close.SetResourceReference(StyleProperty, "TitleButton");
-        close.SetResourceReference(Control.FontFamilyProperty, "F.Icons");
-        close.SetResourceReference(Control.ForegroundProperty, "B.Text");
+        close.SetResourceReference(StyleProperty, "PanelCloseButton");
         close.Click += (_, _) => Hide();
         WindowChrome.SetIsHitTestVisibleInChrome(close, true);
         var heading = new StackPanel { Margin = new Thickness(32, 26, 40, 18) };

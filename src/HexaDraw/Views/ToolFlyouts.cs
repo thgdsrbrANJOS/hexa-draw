@@ -439,6 +439,12 @@ public sealed class ArrowPicker : ToolFlyout
         new("Curva de 270°", "270° curve", ArrowKind.Reaction, ArrowHead.Standard, 270),
         new("Meia seta curva (um elétron)", "Curved half arrow (one electron)", ArrowKind.Half, ArrowHead.Standard, 120),
         new("Curva de 180°, ponta grande", "180° curve, large head", ArrowKind.Reaction, ArrowHead.Large, 180),
+        new("Curva de 120° para o outro lado", "120° curve, other side", ArrowKind.Reaction, ArrowHead.Standard, -120),
+        new("Meia seta curva para o outro lado", "Curved half arrow, other side", ArrowKind.Half, ArrowHead.Standard, -120),
+        new("Meia seta, ponta grande", "Half arrow, large head", ArrowKind.Half, ArrowHead.Large, 0),
+        new("Equilíbrio, pontas grandes", "Equilibrium, large heads", ArrowKind.Equilibrium, ArrowHead.Large, 0),
+        new("Equilíbrio (setas cheias), pontas grandes", "Equilibrium (full arrows), large heads", ArrowKind.EquilibriumFull, ArrowHead.Large, 0),
+        new("Ressonância, pontas grandes", "Resonance, large heads", ArrowKind.Resonance, ArrowHead.Large, 0),
     ];
 
     private readonly List<RadioButton> _buttons = [];

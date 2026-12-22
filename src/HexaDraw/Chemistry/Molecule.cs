@@ -494,7 +494,7 @@ public sealed class Molecule
     /// Menor anel que passa pela ligação (busca em largura sem usar a própria ligação). Usado para pôr a segunda linha
     /// da ligação dupla do lado de dentro do anel.
     /// </summary>
-    public List<Atom>? SmallestRing(Bond bond, int maxSize = 8)
+    public List<Atom>? SmallestRing(Bond bond, int maxSize = 8, IReadOnlySet<Atom>? avoid = null)
     {
         var parent = new Dictionary<Atom, Atom?> { [bond.A] = null };
         var depth = new Dictionary<Atom, int> { [bond.A] = 0 };
@@ -507,7 +507,7 @@ public sealed class Molecule
             {
                 if (b == bond) continue;
                 var next = b.Other(current);
-                if (parent.ContainsKey(next)) continue;
+                if (parent.ContainsKey(next) || avoid?.Contains(next) == true) continue;
                 parent[next] = current;
                 depth[next] = depth[current] + 1;
                 if (next == bond.B)

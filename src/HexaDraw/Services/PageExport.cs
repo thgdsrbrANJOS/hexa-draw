@@ -68,7 +68,7 @@ public static class PageExport
                 File.WriteAllText(path, Svg(mol, style), new UTF8Encoding(false));
                 break;
             case ".cdx":
-                File.WriteAllBytes(path, CdxFile.Write(mol));
+                File.WriteAllBytes(path, CdxFile.Write(mol, style: style));
                 break;
             case ".sdf":
                 File.WriteAllText(path, Sdf(mol, title));

@@ -347,7 +347,7 @@ public static class MoleculeRenderer
         foreach (var atom in mol.Atoms)
         {
             if (!Keep(moving?.Contains(atom) == true)) continue;
-            if (IsLabeled(mol, atom)) DrawLabel(dc, mol, atom, style, P(atom), options.PixelsPerDip);
+            if (IsLabeled(mol, atom)) DrawLabel(dc, mol, atom, style, P(atom) + LabelShift(mol, atom, style, P), options.PixelsPerDip);
             if (atom.LonePairs > 0 || (atom.Radicals > 0 && !(atom.Charge != 0 && atom.Radicals == 1))) DrawElectrons(dc, mol, atom, style, P(atom));
             if (options.ShowValenceErrors && _verbatim?.Contains(atom) != true && IsWrong(mol, atom)) DrawSquiggle(dc, mol, atom, style, P(atom), labelRadius);
         }
@@ -382,6 +382,64 @@ public static class MoleculeRenderer
         return (s, pen, saved);
     }
 
+    /// <summary>Distância entre as linhas da dupla: a do estilo, nunca menor que 2,5 grossuras de linha (como no formato CDX).</summary>
+    private static double DoubleGap(DrawingStyle style) => Math.Max(style.BondSpacing * style.BondLength, 2.5 * style.LineWidth);
+
+    /// <summary>
+    /// Lado da segunda linha da dupla (1 ou -1 na normal da ligação, 0 centrada): dentro do anel; centrada quando a dupla
+    /// termina num átomo sem outros vizinhos e o outro lado tem dois (C=O de cetona, =CH2) ou nenhum; nos outros casos, do
+    /// lado que tem mais vizinhos.
+    /// </summary>
+    private static double DoubleSide(Molecule mol, Bond bond, Func<Atom, Point> P)
+    {
+        // Lado gravado no arquivo CDX (direita, esquerda ou centro).
+        if (bond.Side is { } chosen) return chosen switch { 1 => -1, 2 => 1, _ => 0 };
+        var p1 = P(bond.A);
+        var p2 = P(bond.B);
+        var u = p2 - p1;
+        if (DoubleRing(mol, bond) is { } ring)
+            return Math.Sign(Vector.CrossProduct(u, new Point(ring.Average(a => P(a).X), ring.Average(a => P(a).Y)) - p1));
+        int degA = mol.Degree(bond.A), degB = mol.Degree(bond.B);
+        double side = 0;
+        if (!((degA == 1 && degB != 2) || (degB == 1 && degA != 2)))
+        {
+            // Ligações em linha reta (CO₂, alenos): centrada.
+            var (dir, len) = (u / u.Length, 0.0);
+            foreach (var nb in mol.Neighbors(bond.A).Concat(mol.Neighbors(bond.B)).Where(x => x != bond.A && x != bond.B)) len = Math.Max(len, Math.Abs(Vector.CrossProduct(dir, P(nb) - p1)));
+            if (len < 0.05 * u.Length) return bond.FlipSide ? 1 : 0;
+            double score = 0;
+            foreach (var nb in mol.Neighbors(bond.A).Where(x => x != bond.B)) score += Math.Sign(Vector.CrossProduct(u, P(nb) - p1));
+            foreach (var nb in mol.Neighbors(bond.B).Where(x => x != bond.A)) score += Math.Sign(Vector.CrossProduct(u, P(nb) - p2));
+            // Empate (alceno trans ou com quatro substituintes): sempre o mesmo lado, de quem vai do primeiro ao segundo átomo.
+            side = score == 0 ? -1 : Math.Sign(score);
+        }
+        return bond.FlipSide ? (side == 0 ? 1 : -side) : side;
+    }
+
+    /// <summary>Anel que recebe a segunda linha: em anéis fundidos, o que tem mais duplas (no indol, o de seis); no empate, o menor.</summary>
+    private static List<Atom>? DoubleRing(Molecule mol, Bond bond)
+    {
+        var first = mol.SmallestRing(bond);
+        if (first is null || mol.Degree(bond.A) < 3 || mol.Degree(bond.B) < 3) return first;
+        int Doubles(List<Atom> ring) => mol.Bonds.Count(b => b.Order == 2 && ring.Contains(b.A) && ring.Contains(b.B));
+        // O outro anel: o menor que não passa pelos vizinhos usados no primeiro.
+        var used = first.Where(a => a != bond.A && a != bond.B && mol.Neighbors(bond.A).Contains(a)).ToHashSet();
+        var second = mol.SmallestRing(bond, 8, used);
+        return second is not null && Doubles(second) > Doubles(first) ? second : first;
+    }
+
+    /// <summary>Rótulo na ponta de uma dupla de lado (o O de um aldeído): fica no meio das duas linhas, como no formato CDX.</summary>
+    private static Vector LabelShift(Molecule mol, Atom atom, DrawingStyle style, Func<Atom, Point> P)
+    {
+        if (_verbatim?.Contains(atom) == true || mol.HasVerbatimLabel(atom) || mol.Degree(atom) != 1) return default;
+        var bond = mol.BondsOf(atom).First();
+        if (bond.Order != 2) return default;
+        var u = P(bond.B) - P(bond.A);
+        if (u.Length < 1e-6) return default;
+        u.Normalize();
+        return new Vector(-u.Y, u.X) * (DoubleSide(mol, bond, P) * DoubleGap(style) / 2);
+    }
+
     private static void DrawBond(DrawingContext dc, Molecule mol, Bond bond, DrawingStyle style, Pen pen, double labelRadius, Func<Atom, Point> P)
     {
         var p1 = P(bond.A);
@@ -398,7 +456,7 @@ public static class MoleculeRenderer
         if (t1 + t2 >= len) return;
         var q1 = p1 + u * t1;
         var q2 = p2 - u * t2;
-        var d = style.BondSpacing * style.BondLength;
+        var d = DoubleGap(style);
         if (_circled?.Contains(bond) == true)
         {
             dc.DrawLine(bond.Stereo == BondStereo.Bold ? new Pen(pen.Brush, style.BoldWidth) : pen, q1, q2);
@@ -425,33 +483,53 @@ public static class MoleculeRenderer
                     }
                 case BondStereo.Hash:
                     {
-                        // Como no formato CDX: traços a cada espaçamento (ajustado para caber um número inteiro), do tamanho da
-                        // cunha naquele ponto, com pontas quadradas; o último, em cima do átomo da ponta larga, não entra.
+                        // Como no formato CDX: a primeira barra encosta no átomo da ponta fina e a última termina no da ponta larga,
+                        // cada uma da grossura da linha, com vãos iguais perto do espaçamento do tracejado.
                         var length = (q2 - q1).Length;
-                        var count = Math.Max(1, (int)Math.Floor(length / style.HashSpacing));
-                        var half = style.BoldWidth * 0.75;
-                        var square = new Pen(pen.Brush, style.LineWidth) { StartLineCap = PenLineCap.Square, EndLineCap = PenLineCap.Square };
-                        for (var i = 0; i < count; i++)
-                        {
-                            var f = (double)i / count;
-                            var c = q1 + (q2 - q1) * f;
-                            var w = half * f;
-                            dc.DrawLine(square, c + n * w, c - n * w);
-                        }
+                        if (length < 1e-6) return;
+                        var line = Math.Min(style.LineWidth, length);
+                        var gaps = Math.Max(1, (int)Math.Floor((length - line) / style.HashSpacing + 1e-6));
+                        var step = (length - line) / gaps;
+                        var end = style.BoldWidth * 0.75;
+                        var dir = (q2 - q1) / length;
+                        double Half(double at) => style.LineWidth / 2 + (end - style.LineWidth / 2) * at / length;
+                        var g = new StreamGeometry();
+                        using (var c = g.Open())
+                            for (var i = 0; i <= gaps; i++)
+                            {
+                                double from = i * step, to = from + line;
+                                c.BeginFigure(q1 + dir * from + n * Half(from), true, true);
+                                c.LineTo(q1 + dir * to + n * Half(to), true, false);
+                                c.LineTo(q1 + dir * to - n * Half(to), true, false);
+                                c.LineTo(q1 + dir * from - n * Half(from), true, false);
+                            }
+                        g.Freeze();
+                        dc.DrawGeometry(pen.Brush, null, g);
                         return;
                     }
                 case BondStereo.Wavy:
                     {
-                        // Como no formato CDX: meias-voltas de 3/4 do espaçamento do tracejado, alternando os lados.
+                        // Como no formato CDX: quartos de volta com raio de metade da ligação em negrito, alternando os lados; a
+                        // onda cobre só os quartos inteiros que cabem na ligação e pode terminar no meio de uma volta.
                         var length = (q2 - q1).Length;
-                        var waves = Math.Max(2, (int)Math.Round(length / (style.HashSpacing * 0.75)));
-                        var r = length / waves / 2;
+                        var r = style.BoldWidth / 2;
+                        var fit = length / r;
+                        var quarters = Math.Max(2, (int)Math.Ceiling(fit - 1e-6));
+                        var step = (q2 - q1) / length * (Math.Max(1, Math.Floor(fit + 1e-6)) * r / quarters);
+                        var peak = new Vector(step.Y, -step.X) / step.Length * r;
                         var g = new StreamGeometry();
                         using (var c = g.Open())
                         {
                             c.BeginFigure(q1, false, false);
-                            for (var i = 0; i < waves; i++)
-                                c.ArcTo(q1 + (q2 - q1) * ((i + 1.0) / waves), new Size(r, r), 0, false, i % 2 == 0 ? SweepDirection.Counterclockwise : SweepDirection.Clockwise, true, true);
+                            // Cada quarto vai do eixo ao pico ou do pico ao eixo (curva de Bézier de um quarto de elipse).
+                            const double Q = 0.5523;
+                            for (var i = 0; i < quarters; i++)
+                            {
+                                var crest = i % 4 < 2 ? -peak : peak;
+                                var up = i % 2 == 0;
+                                Point from = q1 + step * i + (up ? new Vector() : crest), to = q1 + step * (i + 1) + (up ? crest : new Vector());
+                                c.BezierTo(up ? from + crest * Q : from + step * Q, up ? to - step * Q : to + crest * Q, to, true, true);
+                            }
                         }
                         g.Freeze();
                         dc.DrawGeometry(null, pen, g);
@@ -459,14 +537,13 @@ public static class MoleculeRenderer
                     }
                 case BondStereo.Dashed:
                     {
-                        // Como no formato CDX: um número ímpar de pedaços iguais (traço, vão, traço…), perto do espaçamento do
+                        // Como no formato CDX: pedaços iguais (traço, vão, traço…), um traço a mais a cada 2,6 espaçamentos do
                         // tracejado, começando e terminando com traço.
                         var length = (q2 - q1).Length;
-                        var parts = Math.Max(1, (int)Math.Floor(length / style.HashSpacing));
-                        if (parts % 2 == 0) parts--;
+                        var parts = 2 * (int)Math.Floor(length / (2.6 * style.HashSpacing) + 1e-6) + 1;
                         var piece = (q2 - q1) / parts;
-                        var flat = new Pen(Ink, style.LineWidth) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat };
-                        for (var i = 0; i < parts; i += 2) dc.DrawLine(flat, q1 + piece * i, q1 + piece * (i + 1));
+                        var round = new Pen(Ink, style.LineWidth) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                        for (var i = 0; i < parts; i += 2) dc.DrawLine(round, q1 + piece * i, q1 + piece * (i + 1));
                         return;
                     }
                 case BondStereo.Bold:
@@ -511,32 +588,7 @@ public static class MoleculeRenderer
             return;
         }
 
-        // Ligação dupla: dentro do anel, a segunda linha fica do lado de dentro; num carbono terminal com heteroátomo
-        // (C=O, C=S), as duas ficam centradas; nos outros casos, a segunda vai para o lado que tem mais vizinhos.
-        double side;
-        var ring = bond.Side is null ? mol.SmallestRing(bond) : null;
-        if (bond.Side is { } chosen)
-            side = chosen switch { 1 => -1, 2 => 1, _ => 0 };   // lado gravado no arquivo CDX (direita, esquerda ou centro)
-        else if (ring is not null)
-        {
-            var center = new Point(ring.Average(a => P(a).X), ring.Average(a => P(a).Y));
-            side = Math.Sign(Vector.CrossProduct(u, center - p1));
-        }
-        else
-        {
-            int degA = mol.Degree(bond.A), degB = mol.Degree(bond.B);
-            var centered = (labeledA && degA == 1) || (labeledB && degB == 1) || (degA == 1 && degB == 1);
-            side = 0;
-            if (!centered)
-            {
-                double score = 0;
-                foreach (var nb in mol.Neighbors(bond.A).Where(x => x != bond.B)) score += Math.Sign(Vector.CrossProduct(u, P(nb) - p1));
-                foreach (var nb in mol.Neighbors(bond.B).Where(x => x != bond.A)) score += Math.Sign(Vector.CrossProduct(u, P(nb) - p2));
-                side = Math.Sign(score);
-            }
-        }
-
-        if (bond.FlipSide && ring is null && bond.Side is null) side = side == 0 ? 1 : -side;
+        var side = DoubleSide(mol, bond, P);
         if (side == 0)
         {
             dc.DrawLine(Main(), q1 + n * (d / 2), q2 + n * (d / 2));
@@ -545,8 +597,21 @@ public static class MoleculeRenderer
         }
 
         dc.DrawLine(Main(), q1, q2);
-        var inset1 = labeledA ? 0 : d * 0.62;
-        var inset2 = labeledB ? 0 : d * 0.62;
+        // A linha de dentro termina na bissetriz do ângulo com a ligação vizinha do mesmo lado; sem vizinha desse lado, vai até o fim.
+        double Inset(Atom at, Atom other, Vector along)
+        {
+            var smallest = Math.PI;
+            foreach (var nb in mol.Neighbors(at))
+            {
+                if (nb == other) continue;
+                var v = P(nb) - P(at);
+                if (v.Length < 1e-6 || v * n * side <= 0.02 * v.Length) continue;
+                smallest = Math.Min(smallest, Math.Acos(Math.Clamp(v * along / v.Length, -1, 1)));
+            }
+            return smallest > 3.1 ? 0 : Math.Min(d / Math.Tan(smallest / 2), 2 * d);
+        }
+        var inset1 = labeledA ? 0 : Inset(bond.A, bond.B, u);
+        var inset2 = labeledB ? 0 : Inset(bond.B, bond.A, -u);
         var o = n * (d * side);
         var r1 = q1 + o + u * inset1;
         var r2 = q2 + o - u * inset2;
@@ -806,16 +871,29 @@ public static class MoleculeRenderer
         var stroke = new Pen(BrushOf(s.Color) ?? Ink, style.LineWidth * (s.Width ?? 1)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         var fill = BrushOf(s.Fill) ?? (s.Filled ? new SolidColorBrush((_palette ?? DrawingPalette.Light).Page) : null);
         // Tracejado (linhas, contornos e curvas tracejados do CDX).
-        // Medidas do formato CDX, em grossuras de linha: traço de 3,19 com pontas redondas a cada 8,35.
-        // No retângulo arredondado o outro editor usa traços mais curtos.
-        if (s.Dashed && s.Kind == ShapeKind.RoundedRectangle) stroke.DashStyle = new DashStyle([3, 2.2], 0);
-        else if (s.Dashed) { stroke.DashStyle = new DashStyle([3.19, 5.16], 0); stroke.DashCap = PenLineCap.Round; }
+        // Medidas do formato CDX: traço e vão do tamanho do espaçamento do tracejado do estilo; na linha, com pontas redondas.
+        var contour = s.Kind is ShapeKind.Rectangle or ShapeKind.RoundedRectangle or ShapeKind.Ellipse;
+        if (s.Dashed && contour)
+        {
+            stroke.DashStyle = new DashStyle([style.HashSpacing / stroke.Thickness, style.HashSpacing / stroke.Thickness], 0);
+            stroke.DashCap = stroke.StartLineCap = stroke.EndLineCap = PenLineCap.Flat;
+        }
+        else if (s.Dashed)
+        {
+            var dash = Math.Max(0.05, style.HashSpacing / stroke.Thickness - 1);
+            stroke.DashStyle = new DashStyle([dash, 2 * style.HashSpacing / stroke.Thickness - dash], 0);
+            stroke.DashCap = PenLineCap.Round;
+        }
+        // O canto cresce com a linha própria da forma, mas não com o contorno em negrito (o dobro da linha do estilo).
+        var corner = s.Width is { } own && Math.Abs(own - 2) < 0.01 ? style.LineWidth : stroke.Thickness;
         Geometry geometry = s.Kind switch
         {
             ShapeKind.Line when s.Wavy => WavyLine(new Point(s.X1 * k, s.Y1 * k), new Point(s.X2 * k, s.Y2 * k), k),
+            ShapeKind.Ellipse when s.Dashed => DashedOval(r, style.HashSpacing),
             ShapeKind.Ellipse => new EllipseGeometry(r),
-            ShapeKind.Rectangle when s.Dashed => DashedFrame(r, 0),
-            ShapeKind.RoundedRectangle => new RectangleGeometry(r, Corner(r, style.LineWidth * (s.Width ?? 1)), Corner(r, style.LineWidth * (s.Width ?? 1))),
+            ShapeKind.Rectangle when s.Dashed => DashedFrame(r),
+            ShapeKind.RoundedRectangle when s.Dashed => DashedRounded(r, Corner(r, corner), style.HashSpacing),
+            ShapeKind.RoundedRectangle => new RectangleGeometry(r, Corner(r, corner), Corner(r, corner)),
             ShapeKind.Line => new LineGeometry(new Point(s.X1 * k, s.Y1 * k), new Point(s.X2 * k, s.Y2 * k)),
             ShapeKind.Triangle => Triangle(r),
             ShapeKind.Brace => Brace(r),
@@ -1036,6 +1114,32 @@ public static class MoleculeRenderer
     }
 
     /// <summary>Texto dos colchetes: embaixo à direita (n do polímero) e em cima à direita (‡ do intermediário, carga).</summary>
+    /// <summary>
+    /// Os textos dos colchetes e parênteses (o n de baixo, o ‡ de cima) como legendas, no mesmo lugar em que são desenhados:
+    /// é assim que vão para o CDX, que não guarda texto dentro do colchete.
+    /// </summary>
+    public static List<Shape> EnclosureTexts(Shape s, DrawingStyle style)
+    {
+        var list = new List<Shape>();
+        double k = style.BondLength, size = k * 0.42;
+        var r = new Rect(new Point(s.X1 * k, s.Y1 * k), new Point(s.X2 * k, s.Y2 * k));
+        foreach (var (text, top) in new[] { (s.Below, false), (s.Above, true) })
+        {
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            var safe = System.Net.WebUtility.HtmlEncode(text);
+            var markup = text.Length <= 2 && text.All(char.IsLetter) ? $"<i>{safe}</i>" : safe;
+            var height = size * 1.15;
+            var (x, y) = (r.Right + k * 0.08, top ? r.Top - height * 0.35 : r.Bottom - height * 0.6);
+            var box = RichText.Measure(new TextStyle("Arial", size, 0), markup);
+            list.Add(new Shape
+            {
+                Kind = ShapeKind.Text, Text = markup, Font = "Arial", FontSize = Math.Round(size * 72 / 96 * 20) / 20, Color = s.Color,
+                X1 = x / k, Y1 = y / k, X2 = (x + box.Width) / k, Y2 = (y + box.Height) / k,
+            });
+        }
+        return list;
+    }
+
     private static void DrawEnclosureText(DrawingContext dc, Shape s, Rect r, double k, Brush brush)
     {
         var size = k * 0.42;
@@ -1061,25 +1165,47 @@ public static class MoleculeRenderer
     // no desenho feito aqui e no que veio de um arquivo.
     private static double Corner(Rect r, double stroke) => Math.Min(6 * stroke, Math.Min(r.Width, r.Height) / 2);
 
-    /// <summary>
-    /// Moldura tracejada como o formato CDX a percorre: do começo do lado de cima, à esquerda, no sentido anti-horário,
-    /// para os traços caírem nos mesmos lugares.
-    /// </summary>
-    private static Geometry DashedFrame(Rect r, double radius)
+    // Nas molduras curvas o primeiro traço começa um pouco antes do ponto de partida (0,578 do espaçamento do tracejado).
+    private const double DashLead = 0.578;
+
+    /// <summary>Retângulo tracejado como o formato CDX o percorre: do canto de cima à esquerda para baixo.</summary>
+    private static Geometry DashedFrame(Rect r) => Outline([r.TopLeft, r.BottomLeft, r.BottomRight, r.TopRight]);
+
+    /// <summary>Retângulo arredondado tracejado: do fim do canto de baixo à esquerda para cima, no sentido horário.</summary>
+    private static Geometry DashedRounded(Rect r, double radius, double spacing)
+    {
+        if (radius < 1e-6) return DashedFrame(r);
+        var lead = Math.Min(DashLead * spacing / radius, Math.PI / 2);
+        var pts = new List<Point>();
+        void Arc(Point c, double from, double to)
+        {
+            for (var i = 0; i <= 24; i++) { var t = from + (to - from) * i / 24; pts.Add(new Point(c.X + radius * Math.Cos(t), c.Y + radius * Math.Sin(t))); }
+        }
+        double q = Math.PI / 2;
+        var corner = new Point(r.Left + radius, r.Bottom - radius);
+        Arc(corner, 2 * q - lead, 2 * q);
+        Arc(new Point(r.Left + radius, r.Top + radius), 2 * q, 3 * q);
+        Arc(new Point(r.Right - radius, r.Top + radius), 3 * q, 4 * q);
+        Arc(new Point(r.Right - radius, r.Bottom - radius), 0, q);
+        Arc(corner, q, 2 * q - lead);
+        return Outline(pts);
+    }
+
+    /// <summary>Elipse tracejada: do lado esquerdo para baixo.</summary>
+    private static Geometry DashedOval(Rect r, double spacing)
+    {
+        double a = r.Width / 2, b = r.Height / 2;
+        var start = Math.PI + (b > 1e-6 ? DashLead * spacing / b : 0);
+        return Outline([.. Enumerable.Range(0, 240).Select(i => start - 2 * Math.PI * i / 240).Select(t => new Point(r.X + a + a * Math.Cos(t), r.Y + b + b * Math.Sin(t)))]);
+    }
+
+    private static StreamGeometry Outline(IReadOnlyList<Point> pts)
     {
         var g = new StreamGeometry();
-        var rr = new Size(radius, radius);
         using (var c = g.Open())
         {
-            c.BeginFigure(new Point(r.Left + radius, r.Top), false, true);
-            if (radius > 0) c.ArcTo(new Point(r.Left, r.Top + radius), rr, 0, false, SweepDirection.Counterclockwise, true, false);
-            c.LineTo(new Point(r.Left, r.Bottom - radius), true, false);
-            if (radius > 0) c.ArcTo(new Point(r.Left + radius, r.Bottom), rr, 0, false, SweepDirection.Counterclockwise, true, false);
-            c.LineTo(new Point(r.Right - radius, r.Bottom), true, false);
-            if (radius > 0) c.ArcTo(new Point(r.Right, r.Bottom - radius), rr, 0, false, SweepDirection.Counterclockwise, true, false);
-            c.LineTo(new Point(r.Right, r.Top + radius), true, false);
-            if (radius > 0) c.ArcTo(new Point(r.Right - radius, r.Top), rr, 0, false, SweepDirection.Counterclockwise, true, false);
-            c.LineTo(new Point(r.Left + radius, r.Top), true, false);
+            c.BeginFigure(pts[0], true, true);
+            c.PolyLineTo(pts.Skip(1).ToList(), true, true);
         }
         g.Freeze();
         return g;
@@ -1187,10 +1313,11 @@ public static class MoleculeRenderer
             headLength = hs.Length * pen.Thickness;
             headHalf = hs.Half * pen.Thickness;
             notch = Math.Clamp(hs.Center / hs.Length, 0.3, 1);
-            // Seta curta: a ponta encolhe por inteiro para não passar de 0,367 do comprimento do caminho (como no formato CDX).
+            // Seta curta: a ponta encolhe por inteiro para não passar de 2/3 da seta reta ou de 0,367 do arco (como no formato CDX).
             var path = 0.0;
             for (var i = 1; i < pts.Count; i++) path += (pts[i] - pts[i - 1]).Length;
-            if (headLength > 0.367 * path && headLength > 0) { var f = 0.367 * path / headLength; headLength *= f; headHalf *= f; }
+            var limit = path * (Math.Abs(arrow.Bend) >= 0.5 && arrow.CanBend ? 0.367 : 2.0 / 3);
+            if (headLength > limit && headLength > 0) { var f = limit / headLength; headLength *= f; headHalf *= f; }
         }
         // Hastes duplas a 3 grossuras de linha uma da outra (o espaçamento de costume do formato CDX); no equilíbrio com
         // pontas cheias (duas setas), afastadas o bastante para uma ponta não encostar na outra haste.
@@ -1236,7 +1363,7 @@ public static class MoleculeRenderer
                         c.LineTo(a - n * gap, true, true);
                     }
                     g.Freeze();
-                    dc.DrawGeometry(null, new Pen(pen.Brush, pen.Thickness) { LineJoin = PenLineJoin.Miter, DashStyle = pen.DashStyle }, g);
+                    dc.DrawGeometry(null, new Pen(pen.Brush, pen.Thickness) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, DashStyle = pen.DashStyle }, g);
                     return;
                 }
             case ArrowKind.Resonance:
@@ -1257,9 +1384,9 @@ public static class MoleculeRenderer
                         // Dipolo: o traço curto atravessado perto da cauda faz o "+" do lado positivo.
                         var u = pts[1] - pts[0]; u.Normalize();
                         var nn = new Vector(-u.Y, u.X);
-                        // A 2 grossuras da cauda, do tamanho da ponta (como no formato CDX).
-                        var at = pts[0] + u * (pen.Thickness * 2);
-                        dc.DrawLine(pen, at - nn * headHalf, at + nn * headHalf);
+                        // A meia largura da ponta da cauda, do tamanho dela (como no formato CDX).
+                        var at = pts[0] + u * headHalf;
+                        dc.DrawLine(FlatCaps(pen), at - nn * headHalf, at + nn * headHalf);
                     }
                     if (arrow.Kind == ArrowKind.NoReactionHash)
                     {
@@ -1274,7 +1401,7 @@ public static class MoleculeRenderer
                         foreach (var off in new[] { -hh, hh })
                         {
                             var c0 = m + u * off;
-                            dc.DrawLine(pen, c0 - nn * (2 * hh) + u * hh, c0 + nn * (2 * hh) - u * hh);
+                            dc.DrawLine(FlatCaps(pen), c0 - nn * (2 * hh) + u * hh, c0 + nn * (2 * hh) - u * hh);
                         }
                     }
                     if (arrow.Kind == ArrowKind.NoReaction)
@@ -1286,8 +1413,8 @@ public static class MoleculeRenderer
                         var ux = pts[^1] - pts[0]; ux.Normalize();
                         var nx = new Vector(-ux.Y, ux.X);
                         var d = 2 * headHalf;
-                        dc.DrawLine(pen, m - ux * d - nx * d, m + ux * d + nx * d);
-                        dc.DrawLine(pen, m - ux * d + nx * d, m + ux * d - nx * d);
+                        dc.DrawLine(FlatCaps(pen), m - ux * d - nx * d, m + ux * d + nx * d);
+                        dc.DrawLine(FlatCaps(pen), m - ux * d + nx * d, m + ux * d - nx * d);
                     }
                     return;
                 }
@@ -1301,7 +1428,15 @@ public static class MoleculeRenderer
         var cut = head == ArrowHead.Open ? 0 : headLength * 0.7;
         var line = Trim(pts, cut, fromEnd: true);
         if (bothEnds) line = Trim(line, cut, fromEnd: false);
-        if (line.Count >= 2) dc.DrawGeometry(null, pen, Polyline(line));
+        if (line.Count >= 2) dc.DrawGeometry(null, FlatCaps(pen), Polyline(line));
+    }
+
+    /// <summary>A mesma caneta com o fim reto: hastes e traços das setas não têm ponta arredondada no formato CDX.</summary>
+    private static Pen FlatCaps(Pen pen)
+    {
+        var flat = pen.CloneCurrentValue();
+        flat.StartLineCap = flat.EndLineCap = PenLineCap.Flat;
+        return flat;
     }
 
     private static List<Point> Trim(List<Point> pts, double length, bool fromEnd)
@@ -1355,21 +1490,30 @@ public static class MoleculeRenderer
             else if (side != 0)
             {
                 c.BeginFigure(tip, true, true);
-                c.LineTo(side > 0 ? left : right, true, false);
-                c.LineTo(notch, true, false);
+                var barb = side > 0 ? left : right;
+                c.LineTo(barb, true, false);
+                Scoop(c, barb, notch, true);
             }
             else
             {
                 c.BeginFigure(tip, true, true);
                 c.LineTo(left, true, false);
-                c.LineTo(head == ArrowHead.Hollow ? tip - u * length : notch, true, false);
-                c.LineTo(right, true, false);
+                Scoop(c, left, notch, true);
+                Scoop(c, right, notch, false);
             }
         }
         g.Freeze();
         if (head == ArrowHead.Open) dc.DrawGeometry(null, new Pen(pen.Brush, pen.Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, g);
-        else if (head == ArrowHead.Hollow) dc.DrawGeometry(new SolidColorBrush((_palette ?? DrawingPalette.Light).Page), new Pen(Ink, pen.Thickness) { LineJoin = PenLineJoin.Miter }, g);
+        else if (head == ArrowHead.Hollow) dc.DrawGeometry(new SolidColorBrush((_palette ?? DrawingPalette.Light).Page), new Pen(Ink, pen.Thickness) { LineJoin = PenLineJoin.Round }, g);
         else dc.DrawGeometry(Ink, null, g);
+
+        // Costas da ponta: curva da farpa até o recorte do meio (ou de volta), como no formato CDX.
+        void Scoop(StreamGeometryContext c, Point barb, Point middle, bool inward)
+        {
+            var bend = middle + n * ((barb - middle) * n * 0.44);
+            if (inward) c.BezierTo(barb, bend, middle, true, false);
+            else c.BezierTo(bend, barb, barb, true, false);
+        }
     }
 
     /// <summary>Rótulo do átomo: símbolo centrado no átomo, hidrogênios do lado livre, carga sobrescrita.</summary>
@@ -1417,7 +1561,7 @@ public static class MoleculeRenderer
         var neighbors = mol.Neighbors(atom).ToList();
         var hLeft = neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1;
 
-        var baseline = at.Y - symbol.Baseline + fs * 0.36;
+        var baseline = at.Y - symbol.Baseline + fs * 0.3875;
         var symbolLeft = at.X - symbol.Width / 2;
         dc.DrawText(symbol, new Point(symbolLeft, baseline));
         var right = symbolLeft + symbol.Width;
@@ -1580,8 +1724,7 @@ public static class MoleculeRenderer
             // Em cima e embaixo do rótulo a letra é mais baixa que larga: os pontos chegam mais perto.
             var reach = labeled ? r * (0.78 + 0.22 * Math.Abs(u.X)) : r;
             var c = u * reach;
-            // O ponto do radical é menor que os do par (como no formato CDX): pouco menos de duas grossuras de linha.
-            if (!pair) { result.Add(new ElectronMark(c, null, style.LineWidth * 0.9)); continue; }
+            if (!pair) { result.Add(new ElectronMark(c, null, dot)); continue; }
             var n = new Vector(-u.Y, u.X) * (spacing / 2);
             result.Add(new ElectronMark(c - n, c + n, dot));
         }

@@ -1062,9 +1062,23 @@ public static class CdxCompat
     // ================================================================== gravação
 
     /// <summary>CDX vazio (documento e página) com as fontes e cores que o desenho usa, base para gravar um desenho do HexaDraw.</summary>
-    public static byte[] Blank(Molecule mol)
+    public static byte[] Blank(Molecule mol, Drawing.DrawingStyle style)
     {
-        var fonts = new List<string> { "Arial" };
+        // Canto direito de baixo do desenho, em pontos, com a largura real das legendas e espaço para os rótulos.
+        static (double Right, double Bottom) Extent(Molecule mol, Drawing.DrawingStyle style)
+        {
+            var b = mol.Bounds();
+            double right = b.IsEmpty ? 0 : b.Right * style.BondLength + 4 * style.FontSize, bottom = b.IsEmpty ? 0 : b.Bottom * style.BondLength + 4 * style.FontSize;
+            foreach (var s in mol.Shapes.Where(s => s.Kind == ShapeKind.Text))
+            {
+                var (at, size) = Drawing.MoleculeRenderer.TextBlock(s, style);
+                right = Math.Max(right, at.X + size.Width * 1.05 + style.FontSize);
+                bottom = Math.Max(bottom, at.Y + size.Height + style.FontSize);
+            }
+            return (right / Drawing.DrawingStyle.Pt, bottom / Drawing.DrawingStyle.Pt);
+        }
+
+        var fonts = new List<string> { style.FontFamily };
         foreach (var f in mol.Atoms.Select(a => a.Font).Concat(mol.Shapes.Select(s => s.Font)))
             if (f is not null && !fonts.Contains(f, StringComparer.OrdinalIgnoreCase)) fonts.Add(f);
         // A tabela começa com o branco (fundo, índice 2) e o preto (traço, índice 3), como os outros editores esperam: sem
@@ -1095,7 +1109,28 @@ public static class CdxCompat
         foreach (var hex in colors)
             for (var k = 0; k < 3; k++) { var v = Convert.ToByte(hex.Substring(1 + k * 2, 2), 16); ct.AddRange(BitConverter.GetBytes((ushort)(v * 257))); }
         Prop(PColorTable, [.. ct]);
+        // O estilo do documento: ângulo da cadeia, espaço da dupla, comprimento da ligação, grossuras, margem, tracejado e
+        // as fontes dos rótulos e das legendas. Qualquer estilo (ACS, Times 12 com linha de 0,04 cm…) sai igual no outro editor.
+        const double pt = Drawing.DrawingStyle.Pt;
+        byte[] Coordinate(double dip) => BitConverter.GetBytes(Fixed(dip / pt));
+        Prop(0x0803, BitConverter.GetBytes(Fixed(style.ChainAngle)));
+        Prop(0x0804, BitConverter.GetBytes((short)Math.Round(style.BondSpacing * 1000)));
+        Prop(0x0805, Coordinate(style.BondLength));
+        Prop(0x0806, Coordinate(style.BoldWidth));
+        Prop(0x0807, Coordinate(style.LineWidth));
+        Prop(0x0808, Coordinate(style.MarginWidth));
+        Prop(0x0809, Coordinate(style.HashSpacing));
+        byte[] FontStyle(ushort face) => [.. BitConverter.GetBytes((ushort)3), .. BitConverter.GetBytes(face), .. BitConverter.GetBytes((ushort)Math.Round(style.FontSize / pt * 20)), .. BitConverter.GetBytes((ushort)0)];
+        Prop(0x080A, FontStyle(0x60));
+        Prop(0x080B, FontStyle(0));
+        Prop(PScale, BitConverter.GetBytes(style.BondLength / pt));
         w.Write(ObjPage); w.Write(2u);
+        // Desenho maior que uma folha: a página ganha mais folhas. Na borda da página o outro editor quebra as legendas e
+        // empilha o H dos rótulos.
+        var (right, bottom) = Extent(mol, style);
+        const double sheet = 500;   // pontos: cabe na carta e no A4, em pé ou deitada, com folga
+        if (right > sheet) Prop(0x080F, BitConverter.GetBytes((short)Math.Min(50, Math.Ceiling(right / sheet))));
+        if (bottom > sheet) Prop(0x0810, BitConverter.GetBytes((short)Math.Min(50, Math.Ceiling(bottom / sheet))));
         w.Write((ushort)0);   // página
         w.Write((ushort)0);   // documento
         w.Write((ushort)0);
@@ -1106,7 +1141,7 @@ public static class CdxCompat
     /// Regrava o CDX a partir do original: o intacto sai igual, o mexido é corrigido no lugar, o apagado sai, o novo
     /// entra. As coordenadas de <paramref name="mol"/> já estão no sistema do arquivo (sem o deslocamento da página).
     /// </summary>
-    public static byte[] Write(byte[] original, Molecule mol, string? embedded = null)
+    public static byte[] Write(byte[] original, Molecule mol, string? embedded = null, Drawing.DrawingStyle? style = null)
     {
         if (mol.CdxOffset.Length > 1e-9)
         {
@@ -1114,6 +1149,13 @@ public static class CdxCompat
             mol = mol.Clone();
             mol.Translate(-off.X, -off.Y);
             mol.CdxOffset = default;
+        }
+        // Texto dos colchetes e parênteses: vira legenda ao lado (a regravação parte sempre do original, então não se repete).
+        if (mol.Shapes.Any(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens && !(string.IsNullOrWhiteSpace(s.Below) && string.IsNullOrWhiteSpace(s.Above))))
+        {
+            mol = mol.Clone();
+            var look = style ?? Drawing.DrawingStyle.Acs1996;
+            mol.Shapes.AddRange(mol.Shapes.Where(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens).SelectMany(s => Drawing.MoleculeRenderer.EnclosureTexts(s, look)).ToList());
         }
         var root = CdxTree.Parse(original);
         var doc = root.Children.FirstOrDefault(o => o.Tag == ObjDocument) ?? root;
@@ -1129,7 +1171,14 @@ public static class CdxCompat
         var nextId = CdxTree.MaxId(root) + 1;
         var kept = new HashSet<uint>();
         var ppb = ctx.Ppb;
+        var fileStyle = StyleOf(doc, ppb);
+        style ??= fileStyle;
+        // Pontos do arquivo por ponto do estilo: 1 no desenho feito aqui; no CDX de outra escala, a escala dele.
+        var scale = ppb * Drawing.DrawingStyle.Pt / style.BondLength;
         var labelStyle = LabelStyle(doc);
+        if (UpdateStyle(doc, style, fileStyle, scale)) labelStyle = (FontId(doc, style.FontFamily, add: true), (ushort)Math.Round(style.FontSize / Drawing.DrawingStyle.Pt * scale * 20));
+        (ushort Font, ushort Size) AtomStyle(Atom a) => (a.Font is null ? labelStyle.Font : FontId(doc, a.Font, add: true), a.FontSize is { } own ? (ushort)Math.Round(own * scale * 20) : labelStyle.Size);
+        var (linePt, boldPt) = (style.LineWidth / Drawing.DrawingStyle.Pt * scale, style.BoldWidth / Drawing.DrawingStyle.Pt * scale);
 
         CdxObject Keep(CdxObject o) { kept.Add(o.Id); return o; }
         // Objeto refeito no mesmo lugar (mesma ordem de desenho e mesmo id).
@@ -1165,7 +1214,7 @@ public static class CdxCompat
             var was = ctx.Model(Pos2(node.Get(PPos)) ?? new Point());
             var d = new Vector(a.X - was.X, a.Y - was.Y);
             if (d.Length > 1e-4) Shift(node, d.X * ppb, d.Y * ppb);
-            if (!mol.HasVerbatimLabel(a)) { RewriteNode(node, a, mol, ppb, labelStyle, ref nextId); NodeLook(node, a, doc); }
+            if (!mol.HasVerbatimLabel(a)) { RewriteNode(node, a, mol, ppb, AtomStyle(a), ref nextId); NodeLook(node, a, doc); }
             else
             {
                 var label = node.Children.FirstOrDefault(c => c.Tag == ObjText);
@@ -1206,12 +1255,12 @@ public static class CdxCompat
                 page.Add(frag);
             }
             groups[a] = frag;
-            var node = NewNode(a, mol, ppb, labelStyle, ref nextId);
+            var node = NewNode(a, mol, ppb, AtomStyle(a), ref nextId);
             NodeLook(node, a, doc);
             frag.Add(node);
             nodeOf[a] = node;
             a.CdxId = node.Id;
-            ElectronSymbols(frag, node, a, mol, ppb, doc, ref nextId);
+            ElectronSymbols(frag, node, a, mol, ppb, style, doc, ref nextId);
         }
         foreach (var b in freshBonds)
         {
@@ -1220,6 +1269,8 @@ public static class CdxCompat
             var bond = new CdxObject { Tag = ObjBond, Id = nextId++ };
             UpdateBond(bond, b, na, nb);
             if (b.Color is not null) SetColor(bond, b.Color, doc);
+            SetWidth(bond, 0x0807, b.Width, linePt);
+            SetWidth(bond, 0x0806, b.Bold, boldPt);
             fa.Add(bond);
             b.CdxId = bond.Id;
         }
@@ -1333,20 +1384,20 @@ public static class CdxCompat
                 {
                     dir.Normalize();
                     var nrm = new Vector(-dir.Y, dir.X);
-                    var lw = (r.Width ?? Drawing.DrawingStyle.Acs1996.LineWidth) / Drawing.DrawingStyle.Acs1996.BondLength;
-                    var off = (r.EffectiveHead.Half + 0.5) * lw;
+                    var lw = style.LineWidth * (r.Width ?? 1) / style.BondLength;
+                    var off = (r.EffectiveHead.Half + 0.35) * lw;
                     var top = r.Clone(); top.Kind = ArrowKind.Reaction; top.CdxId = null;
                     (top.X1, top.Y1, top.X2, top.Y2) = (r.X1 - nrm.X * off, r.Y1 - nrm.Y * off, r.X2 - nrm.X * off, r.Y2 - nrm.Y * off);
                     var bottom = r.Clone(); bottom.Kind = ArrowKind.Reaction; bottom.CdxId = null;
                     (bottom.X1, bottom.Y1, bottom.X2, bottom.Y2) = (r.X2 + nrm.X * off, r.Y2 + nrm.Y * off, r.X1 + nrm.X * off, r.Y1 + nrm.Y * off);
-                    var first = NewArrow(top, ppb, doc, ref nextId);
+                    var first = NewArrow(top, ppb, linePt, doc, ref nextId);
                     page.Add(first);
-                    page.Add(NewArrow(bottom, ppb, doc, ref nextId));
+                    page.Add(NewArrow(bottom, ppb, linePt, doc, ref nextId));
                     r.CdxId = first.Id;
                     continue;
                 }
             }
-            if (o is null) { var created = NewArrow(r, ppb, doc, ref nextId); page.Add(created); r.CdxId = created.Id; continue; }
+            if (o is null) { var created = NewArrow(r, ppb, linePt, doc, ref nextId); page.Add(created); r.CdxId = created.Id; continue; }
             var (head, tail) = ArrowEnds(ctx, o);
             var dh = new Vector(r.X2 - head.X, r.Y2 - head.Y);
             var dt = new Vector(r.X1 - tail.X, r.Y1 - tail.Y);
@@ -1360,7 +1411,7 @@ public static class CdxCompat
             if (restyled || ((dh - dt).Length >= 1e-4 && Math.Abs(r.Bend) >= 0.5))
             {
                 if (twin is not null) twin.Parent?.RemoveChild(twin);
-                var fresh2 = NewArrow(r, ppb, doc, ref nextId);
+                var fresh2 = NewArrow(r, ppb, linePt, doc, ref nextId);
                 Replace(o, fresh2);
                 continue;
             }
@@ -1387,12 +1438,12 @@ public static class CdxCompat
             if (o is not null && s.Kind != ShapeKind.Text && !(o.Tag == ObjGraphic && o.UInt16(PGraphicType, 0) == 5) && StyleBefore(ctx, o) is { } styled && StyleDiffers(s, styled))
             {
                 if (o.Tag == ObjArrow && byId.Values.FirstOrDefault(g => g.Tag == ObjGraphic && g.UInt32(PSupersededBy) == o.Id) is { } oldTwin) oldTwin.Parent?.RemoveChild(oldTwin);
-                if (NewShape(s, ppb, labelStyle, doc, ref nextId) is { } redone) Replace(o, redone);
+                if (NewShape(s, ppb, labelStyle, style, scale, doc, ref nextId) is { } redone) Replace(o, redone);
                 continue;
             }
             if (o is null)
             {
-                if (NewShape(s, ppb, labelStyle, doc, ref nextId) is { } created) { page.Add(created); s.CdxId = created.Id; }
+                if (NewShape(s, ppb, labelStyle, style, scale, doc, ref nextId) is { } created) { page.Add(created); s.CdxId = created.Id; }
                 continue;
             }
             if (o.Tag == ObjArrow && s.Kind == ShapeKind.Curve)
@@ -1661,6 +1712,7 @@ public static class CdxCompat
         foreach (var t in doc.Descendants().Where(o => o.Tag == ObjText && o.Parent?.Tag == ObjNode))
             if (t.Get(PText) is { Length: >= 12 } raw && BitConverter.ToUInt16(raw, 0) > 0)
                 return (BitConverter.ToUInt16(raw, 4), BitConverter.ToUInt16(raw, 8));
+        if (doc.Get(0x080A) is { Length: >= 6 } own && BitConverter.ToUInt16(own, 4) > 0) return (BitConverter.ToUInt16(own, 0), BitConverter.ToUInt16(own, 4));
         if (doc.Get(PFontTable) is { Length: >= 6 } ft && BitConverter.ToUInt16(ft, 2) > 0) return (BitConverter.ToUInt16(ft, 4), 200);
         return (3, 200);
     }
@@ -1690,17 +1742,17 @@ public static class CdxCompat
     /// o ponto do radical "representa" o radical do nó (sem ele, o outro editor descarta o radical); o par de elétrons é
     /// um segmento de 4,5 pt entre os dois pontos.
     /// </summary>
-    private static void ElectronSymbols(CdxObject frag, CdxObject node, Atom a, Molecule mol, double ppb, CdxObject doc, ref uint nextId)
+    private static void ElectronSymbols(CdxObject frag, CdxObject node, Atom a, Molecule mol, double ppb, Drawing.DrawingStyle style, CdxObject doc, ref uint nextId)
     {
         if (a.Radicals <= 0 && a.LonePairs <= 0) return;
-        var style = Drawing.DrawingStyle.Acs1996;
         var toPt = ppb / style.BondLength;
         var at = new Point(a.X * ppb, a.Y * ppb);
         foreach (var m in Drawing.MoleculeRenderer.ElectronMarks(mol, a, style))
         {
             var g = new CdxObject { Tag = ObjGraphic, Id = nextId++ };
             var first = at + m.First * toPt;
-            var second = m.Second is { } sv ? at + sv * toPt : first + new Vector(0, -2.25);
+            // O tamanho do ponto sozinho vem do comprimento do símbolo: com dois vãos do par, sai igual aos pontos do par.
+            var second = m.Second is { } sv ? at + sv * toPt : first + new Vector(0, -m.Radius / 0.221 * 2 * toPt);
             g.Set(PBox, RawBox(first, second));
             g.Set(PGraphicType, BitConverter.GetBytes((ushort)7));
             g.Set(PSymbolType, BitConverter.GetBytes((ushort)(m.Second is null ? 1 : 0)));
@@ -1766,7 +1818,40 @@ public static class CdxCompat
         node.Add(text);
     }
 
-    private static CdxObject NewArrow(Arrow r, double ppb, CdxObject doc, ref uint nextId)
+    /// <summary>Muda no documento as medidas e a fonte que o usuário trocou no estilo. Verdadeiro se a fonte dos rótulos mudou.</summary>
+    private static bool UpdateStyle(CdxObject doc, Drawing.DrawingStyle style, Drawing.DrawingStyle was, double scale)
+    {
+        // As medidas do arquivo e as do estilo podem estar em escalas diferentes: compara em relação à ligação.
+        var (a, b) = (style.BondLength, was.BondLength);
+        void Measure(ushort tag, double now, double before)
+        {
+            if (Math.Abs(now / a - before / b) > 0.01 * before / b) doc.Set(tag, BitConverter.GetBytes(Fixed(now / Drawing.DrawingStyle.Pt * scale)));
+        }
+        Measure(0x0806, style.BoldWidth, was.BoldWidth);
+        Measure(0x0807, style.LineWidth, was.LineWidth);
+        Measure(0x0808, style.MarginWidth, was.MarginWidth);
+        Measure(0x0809, style.HashSpacing, was.HashSpacing);
+        if (Math.Abs(style.BondSpacing - was.BondSpacing) > 0.002) doc.Set(0x0804, BitConverter.GetBytes((short)Math.Round(style.BondSpacing * 1000)));
+        if (style.FontFamily.Equals(was.FontFamily, StringComparison.OrdinalIgnoreCase) && Math.Abs(style.FontSize / a - was.FontSize / b) <= 0.01 * was.FontSize / b) return false;
+        doc.Set(0x080A, [.. BitConverter.GetBytes(FontId(doc, style.FontFamily, add: true)), .. BitConverter.GetBytes((ushort)0x60),
+            .. BitConverter.GetBytes((ushort)Math.Round(style.FontSize / Drawing.DrawingStyle.Pt * scale * 20)), .. BitConverter.GetBytes((ushort)0)]);
+        return true;
+    }
+
+    /// <summary>Grossura própria do objeto (ligação, seta ou forma), quando não é a do documento.</summary>
+    private static void SetWidth(CdxObject o, ushort tag, double? ratio, double basePt)
+    {
+        if (ratio is { } w && Math.Abs(w - 1) > 0.02) o.Set(tag, BitConverter.GetBytes(Fixed(w * basePt)));
+    }
+
+    private static CdxObject NewArrow(Arrow r, double ppb, double linePt, CdxObject doc, ref uint nextId)
+    {
+        var o = ArrowObject(r, ppb, doc, ref nextId);
+        SetWidth(o, 0x0807, r.Width, linePt);
+        return o;
+    }
+
+    private static CdxObject ArrowObject(Arrow r, double ppb, CdxObject doc, ref uint nextId)
     {
         if (Math.Abs(r.Bend) >= 0.5 && r.CanBend) return NewCurvedArrow(r, ppb, doc, ref nextId);
         // Tipos que só o objeto de seta guarda (pontas cheias no equilíbrio, "não ocorre", dipolo, ponta vazada ou aberta,
@@ -1830,7 +1915,8 @@ public static class CdxCompat
         var radius = (a - c).Length;
         var sweep = Math.Abs(r.Bend);
         Vector Rot(Vector x, double deg) { var t = deg * Math.PI / 180; return new Vector(x.X * Math.Cos(t) - x.Y * Math.Sin(t), x.X * Math.Sin(t) + x.Y * Math.Cos(t)); }
-        var sign = (c + Rot(a - c, sweep) - b).Length <= (c + Rot(a - c, -sweep) - b).Length ? 1 : -1;
+        // Pelo meio do arco: na meia volta (180°) os dois sentidos chegam à ponta.
+        var sign = (c + Rot(a - c, sweep / 2) - h).Length <= (c + Rot(a - c, -sweep / 2) - h).Length ? 1 : -1;
         var o = new CdxObject { Tag = ObjArrow, Id = nextId++ };
         var pts = ArrowPath.Points(r).Select(p => new Point(p.X * ppb, p.Y * ppb)).ToList();
         o.Set(PBox, BoxBytes(new Point(pts.Min(p => p.X), pts.Min(p => p.Y)), new Point(pts.Max(p => p.X), pts.Max(p => p.Y))));
@@ -1845,7 +1931,7 @@ public static class CdxCompat
         return o;
     }
 
-    private static CdxObject? NewShape(Shape s, double ppb, (ushort Font, ushort Size) style, CdxObject doc, ref uint nextId)
+    private static CdxObject? NewShape(Shape s, double ppb, (ushort Font, ushort Size) labelStyle, Drawing.DrawingStyle style, double scale, CdxObject doc, ref uint nextId)
     {
         if (s.Kind == ShapeKind.Text && RichText.Plain(s.Text ?? "").Trim() is var plainText && SymbolType(plainText) is { } symbol)
         {
@@ -1861,17 +1947,19 @@ public static class CdxCompat
         {
             if (string.IsNullOrWhiteSpace(s.Text)) return null;
             var t = new CdxObject { Tag = ObjText, Id = nextId++ };
-            var size = (s.FontSize ?? style.Size / 20.0);
+            var size = Drawing.MoleculeRenderer.TextStyleOf(s, style).Size / Drawing.DrawingStyle.Pt * scale;
             // Centralizado: a posição é o meio das linhas; à direita, o fim delas (como os outros editores leem).
-            var block = Drawing.MoleculeRenderer.TextBlock(s, Drawing.DrawingStyle.Acs1996);
-            var bk = Drawing.DrawingStyle.Acs1996.BondLength;
+            var block = Drawing.MoleculeRenderer.TextBlock(s, style);
+            var bk = style.BondLength;
             // Uma linha só vai alinhada à esquerda, no começo do bloco: centralizado, o outro editor quebra a linha onde o
             // estilo muda ("Scheme 1." em negrito e o resto embaixo).
             var align = RichText.Parse(s.Text).Count > 1 ? s.Align : 0;
             var x = align switch { 1 => (block.TopLeft.X + block.Size.Width / 2) / bk, 2 => (block.TopLeft.X + block.Size.Width) / bk, _ => block.TopLeft.X / bk };
             t.Set(PPos, P2Bytes(new Point(x * ppb, Math.Min(s.Y1, s.Y2) * ppb + size * 0.92)));
+            // Altura automática igual em todas as linhas (sem isso, o outro editor aproxima as linhas conforme as letras).
+            t.Set(PLineHeight, BitConverter.GetBytes((short)1));
             if (align is 1 or 2) t.Set(PJustify, [unchecked((byte)(align == 1 ? 1 : -1))]);
-            SetText(t, s.Text, s.Font, size, s.Color, doc);
+            SetText(t, s.Text, s.Font ?? style.FontFamily, size, s.Color, doc);
             // Legenda é texto: sem isso, o outro editor transforma "AlCl3" ou "Δ" (deutério) em molécula ao abrir.
             t.Set(PInterpret, [0]);
             return t;
@@ -1930,6 +2018,7 @@ public static class CdxCompat
             var bracketType = s.Kind switch { ShapeKind.Brace => 4, ShapeKind.Parens => s.Half ? 5 : 0, _ => s.Half ? 3 : 1 };
             br.Set(PBracketType, BitConverter.GetBytes((ushort)bracketType));
             if (s.Color is not null) br.Set(PColor, BitConverter.GetBytes(ColorIndex(doc, s.Color)));
+            SetWidth(br, 0x0807, s.Width, style.LineWidth / Drawing.DrawingStyle.Pt * scale);
             return br;
         }
         var kind = s.Kind switch { ShapeKind.Line => 1, ShapeKind.Rectangle or ShapeKind.RoundedRectangle => 3, ShapeKind.Ellipse => 4, _ => 0 };
@@ -1940,7 +2029,9 @@ public static class CdxCompat
         var b = new Point(s.X2 * ppb, s.Y2 * ppb);
         g.Set(PBox, kind == 1 ? RawBox(a, b) : BoxBytes(new Point(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y)), new Point(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y))));
         g.Set(PGraphicType, BitConverter.GetBytes((ushort)kind));
-        var bold = (s.Width ?? 1) >= 1.5;
+        // Contorno em negrito (2 vezes) tem marca própria no formato; outra grossura vai como medida do objeto.
+        var bold = Math.Abs((s.Width ?? 1) - 2) < 0.02;
+        if (!bold) SetWidth(g, 0x0807, s.Width, style.LineWidth / Drawing.DrawingStyle.Pt * scale);
         var filled = s.Filled && s.Fill is not null;
         if (kind == 3)
         {

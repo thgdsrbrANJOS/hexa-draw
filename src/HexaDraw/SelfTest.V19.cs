@@ -25,6 +25,7 @@ public static partial class SelfTest
         Try(report, "Encaixes de papel, barra e agulhas, gota a gota, CCD e rotavapor", () => GlassFixesTest(main));
         Try(report, "3D: FPS, aviso com folga e qualidade gráfica", () => Viewer3DPerformanceTest(main));
         Try(report, "CDX de outro editor: abre como foi feito e volta sem perdas", () => CdxCompatTest());
+        Try(report, "CDX: medidas de qualquer estilo, setas curvas e lado da dupla", () => CdxScaleTest());
         Try(report, "Revisão do CDX: háptica, anéis coloridos, cores, formas e setas", () => CdxFullReviewTest());
         Try(report, "CDX fiel ao original: cruzamentos, pontas de seta e texto na grade da tela", () => CdxFidelityTest());
         Try(report, "Exportação CDX que os outros editores abrem iguais (dipolo, fundos, cores, Symbol, legendas, radical, rótulos)", () => CdxExportRulesTest());
