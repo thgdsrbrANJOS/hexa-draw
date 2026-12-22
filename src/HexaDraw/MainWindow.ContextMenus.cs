@@ -41,6 +41,7 @@ public partial class MainWindow
             (ArrowKind.Equilibrium, "Equilíbrio, meias setas (⇌)", "Equilibrium, half arrows (⇌)"), (ArrowKind.EquilibriumFull, "Equilíbrio, setas cheias (⇄)", "Equilibrium, full arrows (⇄)"),
             (ArrowKind.Resonance, "Ressonância (↔)", "Resonance (↔)"), (ArrowKind.Retrosynthesis, "Retrossíntese (⇒)", "Retrosynthesis (⇒)"),
             (ArrowKind.NoReaction, "Não ocorre (→ cortada)", "No reaction (crossed →)"),
+            (ArrowKind.NoReactionHash, "Não ocorre (dois traços)", "No reaction (hashed)"), (ArrowKind.Dipole, "Dipolo (+→)", "Dipole (+→)"),
         })
             kinds.Items.Add(item(pt, en, "", (_, _) => ArrowEdit(r => { r.Kind = kind; if (!r.CanBend) r.Bend = 0; }, $"Tipo: {pt}.", $"Type: {en}."), ""));
         _arrowMenu.Items.Add(kinds);

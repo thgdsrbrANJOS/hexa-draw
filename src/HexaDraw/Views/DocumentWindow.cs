@@ -29,6 +29,8 @@ public sealed class DocumentWindow : Border
     private readonly Ruler _leftRuler = new() { Vertical = true };
     private readonly Border _corner = new();
     private readonly Border _page;
+    private readonly Border _pageShadow;
+    private readonly Border _shadow;
     private readonly List<Thumb> _grips = [];
     private bool _active;
 
@@ -44,14 +46,26 @@ public sealed class DocumentWindow : Border
         };
         _page = new Border
         {
+            CornerRadius = new CornerRadius(2),
+            Child = Canvas,
+        };
+        // A sombra fica numa camada própria, atrás da página: com o efeito na página, cada redesenho do desenho (até o
+        // mouse passando) obrigava o WPF a refazer a sombra e a página inteira por baixo dela.
+        _pageShadow = new Border
+        {
+            CornerRadius = new CornerRadius(2),
+            Background = Brushes.White,
+            Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 2, Opacity = 0.16, Direction = 270 },
+        };
+        var sheet = new Grid
+        {
             Margin = new Thickness(28),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(2),
-            Child = Canvas,
-            Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 2, Opacity = 0.16, Direction = 270 },
         };
-        Scroller.Content = _page;
+        sheet.Children.Add(_pageShadow);
+        sheet.Children.Add(_page);
+        Scroller.Content = sheet;
         Scroller.ScrollChanged += (_, _) => UpdateRulers();
         Canvas.SizeChanged += (_, _) => UpdateRulers();
         // Colar e inserir não rolam a janela: o desenho entra no meio do que já está à vista.
@@ -62,7 +76,14 @@ public sealed class DocumentWindow : Border
         BorderThickness = new Thickness(1);
         SetResourceReference(BorderBrushProperty, "B.BorderStrong");
         SetResourceReference(BackgroundProperty, "B.CanvasDesk");
-        Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.18, Direction = 270 };
+        // Sombra da janela também numa camada de trás (ver a da página).
+        _shadow = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Margin = new Thickness(-1),
+            Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.18, Direction = 270 },
+        };
+        _shadow.SetResourceReference(Border.BackgroundProperty, "B.CanvasDesk");
         MinWidth = 260;
         MinHeight = 160;
         SnapsToDevicePixels = true;
@@ -126,6 +147,8 @@ public sealed class DocumentWindow : Border
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
+        Grid.SetRowSpan(_shadow, 2);
+        layout.Children.Add(_shadow);
         Grid.SetRow(_body, 1);
         layout.Children.Add(_titleBar);
         layout.Children.Add(_body);
@@ -169,7 +192,7 @@ public sealed class DocumentWindow : Border
         _activeMark.SetResourceReference(Border.BackgroundProperty, active ? "B.Accent" : "B.Border");
         _activeMark.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         _title.Opacity = active ? 1 : 0.7;
-        if (Effect is DropShadowEffect shadow) shadow.Opacity = active ? 0.24 : 0.12;
+        if (_shadow.Effect is DropShadowEffect shadow) shadow.Opacity = active ? 0.24 : 0.12;
     }
 
     public void SetMaximized(bool maximized)
@@ -178,7 +201,8 @@ public sealed class DocumentWindow : Border
         CornerRadius = maximized ? new CornerRadius(0) : new CornerRadius(8);
         _titleBar.CornerRadius = maximized ? new CornerRadius(0) : new CornerRadius(8, 8, 0, 0);
         BorderThickness = maximized ? new Thickness(0) : new Thickness(1);
-        Effect = maximized ? null : new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = _active ? 0.24 : 0.12, Direction = 270 };
+        _shadow.Effect = maximized ? null : new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = _active ? 0.24 : 0.12, Direction = 270 };
+        _shadow.CornerRadius = maximized ? new CornerRadius(0) : new CornerRadius(8);
         UpdateMaximizeButton();
         UpdateGrips();
     }
@@ -204,6 +228,7 @@ public sealed class DocumentWindow : Border
         var palette = ThemeManager.IsDark && s.DarkCanvas ? DrawingPalette.Dark : DrawingPalette.Light;
         Canvas.Palette = palette.WithAtomColors(s.AtomColors);
         _page.Background = new SolidColorBrush(palette.Page);
+        _pageShadow.Background = _page.Background;
         _topRuler.InvalidateVisual();
         _leftRuler.InvalidateVisual();
         UpdateRulers();

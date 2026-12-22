@@ -24,8 +24,13 @@ public static class DocumentFormats
         if (CdxFile.EmbeddedDocument(data) is { } json)
         {
             var mol = DocumentFile.Deserialize(json, out DrawingStyle style);
+            if (Infrastructure.Settings.Current.CompatibilityMode && CdxCompat.HasOrigin(mol)) mol.CdxSource = data;
             return (mol, style);
         }
-        return (CdxFile.Read(data), DrawingStyle.Acs1996);
+        // Modo de compatibilidade desligado: a leitura comum, com as regras do HexaDraw.
+        if (!Infrastructure.Settings.Current.CompatibilityMode) return (CdxFile.Read(data), DrawingStyle.Acs1996);
+        // CDX de outro editor: modo de compatibilidade (o desenho como veio; salvar regrava sobre o original).
+        try { var doc = CdxCompat.Read(data); return (doc.Molecule, doc.Style ?? DrawingStyle.Acs1996); }
+        catch (Exception) { return (CdxFile.Read(data), DrawingStyle.Acs1996); }
     }
 }

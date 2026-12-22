@@ -24,6 +24,12 @@ public sealed record DrawingStyle(
     /// <summary>Ângulo entre as ligações de uma cadeia desenhada com a ferramenta Cadeia (graus).</summary>
     public double ChainAngle { get; init; } = 120;
 
+    /// <summary>
+    /// Grade do texto: um pixel da tela, em dips do desenho (0 = sem grade). Os estilos vindos de um CDX a usam para o
+    /// texto sair com as larguras de letra da tela, como no editor que fez o arquivo.
+    /// </summary>
+    public double TextGrid { get; init; }
+
     /// <summary>Largura da página em cm; 0 = automática (48 comprimentos de ligação).</summary>
     public double PageWidthCm { get; init; }
 
@@ -109,12 +115,13 @@ public sealed class StyleData
     public double PageWidthCm { get; set; }
     public double PageHeightCm { get; set; }
     public bool IsCustom { get; set; }
+    public double TextGrid { get; set; }
 
     public static StyleData From(DrawingStyle s) => new()
     {
         Id = s.Id, NamePt = s.NamePt, NameEn = s.NameEn, BondLength = s.BondLength, LineWidth = s.LineWidth, BoldWidth = s.BoldWidth,
         MarginWidth = s.MarginWidth, HashSpacing = s.HashSpacing, BondSpacing = s.BondSpacing, FontFamily = s.FontFamily, FontSize = s.FontSize,
-        ChainAngle = s.ChainAngle, IsCustom = s.IsCustom, PageWidthCm = s.PageWidthCm, PageHeightCm = s.PageHeightCm,
+        ChainAngle = s.ChainAngle, IsCustom = s.IsCustom, PageWidthCm = s.PageWidthCm, PageHeightCm = s.PageHeightCm, TextGrid = s.TextGrid,
     };
 
     /// <summary>De volta ao estilo, com limites sensatos (um arquivo editado à mão não quebra o desenho).</summary>
@@ -131,6 +138,7 @@ public sealed class StyleData
             PageWidthCm = PageWidthCm > 0 ? Math.Clamp(PageWidthCm, 5, 500) : 0,
             PageHeightCm = PageHeightCm > 0 ? Math.Clamp(PageHeightCm, 5, 500) : 0,
             IsCustom = IsCustom,
+            TextGrid = double.IsFinite(TextGrid) && TextGrid > 0 ? Math.Clamp(TextGrid, 0.05, 20) : 0,
         };
     }
 }

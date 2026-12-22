@@ -35,6 +35,9 @@ public sealed class Settings
     public bool ShowStartScreen { get; set; } = true;
     /// <summary>Procura e baixa versões novas sozinho (na versão instalada), depois da abertura.</summary>
     public bool AutoUpdate { get; set; } = true;
+    /// <summary>Modo de compatibilidade (padrão): CDX de outros editores abrem e voltam como foram feitos, e a cópia para o Word vai em CDX
+    /// quando o desenho não tem vidraria. Desligado: tudo segue as regras do HexaDraw e a cópia vai no objeto do HexaDraw.</summary>
+    public bool CompatibilityMode { get; set; } = true;
     /// <summary>Versão dos termos de uso já aceita no assistente da primeira abertura (0 = ainda não).</summary>
     public int TermsAccepted { get; set; }
 

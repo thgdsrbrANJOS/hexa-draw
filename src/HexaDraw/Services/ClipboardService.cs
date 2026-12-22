@@ -32,6 +32,16 @@ public static class ClipboardService
             MoleculeRenderer.Render(dc, mol, style, new DrawOptions { ShowValenceErrors = false, Palette = DrawingPalette.Light });
         var b = probe.Bounds;
         if (b.IsEmpty || b.Width <= 0 || b.Height <= 0) return MoleculeRenderer.Bounds(mol, style);
+        // Desenho vindo de um CDX: a moldura do outro editor (a caixa do documento do arquivo), enquanto o desenho cabe
+        // nela e a preenche; assim o objeto fica do mesmo tamanho no Word.
+        if (mol.CdxSource is { } source && Chemistry.CdxCompat.FrameOf(source) is { } f)
+        {
+            var k = style.BondLength;
+            var frame = new Rect(f.X * k, f.Y * k, f.Width * k, f.Height * k);
+            var loose = frame;
+            loose.Inflate(2, 2);
+            if (loose.Contains(b) && b.Width >= 0.9 * (frame.Width - 4.8) && b.Height >= 0.85 * (frame.Height - 4.8)) return frame;
+        }
         b.Inflate(TightMargin, TightMargin);
         return b;
     }
@@ -77,15 +87,17 @@ public static class ClipboardService
     {
         if (mol.IsEmpty) return;
         var data = new Ole.ClipboardDataObject();
-        // Primeiro o objeto: o Word cola um "Desenho do HexaDraw" que abre com clique duplo (como fazem os outros editores).
-        var embedded = new Ole.EmbeddedDrawing { Molecule = mol, Style = style };
+        // Primeiro o objeto. Modo de compatibilidade e desenho sem vidraria: objeto CDX, que os outros editores de estruturas
+        // abrem e editam. Fora isso: "Desenho do HexaDraw", que abre com clique duplo aqui.
+        var asCdx = AsCdxObject(mol);
+        var embedded = new Ole.EmbeddedDrawing { Molecule = mol, Style = style, ClassId = asCdx ? Ole.OleRegistration.CdxClassId : Ole.OleRegistration.ClassId };
         data.AddEmbedSource(stg => { Ole.EmbeddedStorage.Save(stg, embedded); return true; });
-        data.AddGlobal((short)RegisterFormat("Object Descriptor"), () => Ole.OleImages.ObjectDescriptor(Ole.OleRegistration.ClassId,
-            Ole.OleImages.Extent(mol, style), Ole.OleRegistration.UserType, "HexaDraw"));
+        data.AddGlobal((short)RegisterFormat("Object Descriptor"), () => Ole.OleImages.ObjectDescriptor(embedded.ClassId,
+            Ole.OleImages.Extent(mol, style), asCdx ? Ole.CdxInterop.UserType : Ole.OleRegistration.UserType, "HexaDraw"));
         var (drawing, size) = BuildDrawing(mol, style);
         data.AddHandle(Ole.OleImages.CfEnhMetafile, System.Runtime.InteropServices.ComTypes.TYMED.TYMED_ENHMF, () => EmfWriter.Create(drawing, size));
         data.AddHandle(Ole.OleImages.CfMetafilePict, System.Runtime.InteropServices.ComTypes.TYMED.TYMED_MFPICT, () => Ole.OleImages.MetafilePict(mol, style));
-        data.AddGlobal((short)RegisterFormat(CdxFile.ClipboardFormat), () => mol.Atoms.Count > 0 ? CdxFile.Write(mol) : []);
+        data.AddGlobal((short)RegisterFormat(CdxFile.ClipboardFormat), () => mol.IsEmpty ? [] : CdxFile.Write(mol));
         var molText = MolFile.Write(mol);
         data.AddGlobal((short)RegisterFormat("MDLCT"), () => MdlCt(molText));
         data.AddGlobal((short)RegisterFormat(MolFormat), () => [.. Encoding.ASCII.GetBytes(molText), 0]);
@@ -96,6 +108,13 @@ public static class ClipboardService
         // Sem texto: com SMILES na cópia, o Word cola o texto em vez do desenho. "Copiar como SMILES" faz isso à parte.
         data.PutOnClipboard();
     }
+
+    /// <summary>
+    /// A cópia vai para o Word como objeto CDX? Só com o modo de compatibilidade ligado e sem vidraria, equipamentos ou
+    /// mangueiras, que o CDX não tem como guardar.
+    /// </summary>
+    public static bool AsCdxObject(Molecule mol) =>
+        Infrastructure.Settings.Current.CompatibilityMode && !mol.Shapes.Any(s => s.Kind is ShapeKind.Apparatus or ShapeKind.Hose);
 
     /// <summary>O desenho em vetor (para o EMF) e o tamanho em DIPs, com a mesma margem da imagem.</summary>
     internal static (System.Windows.Media.Drawing Drawing, Size Size) BuildDrawing(Molecule mol, DrawingStyle style)
@@ -173,7 +192,16 @@ public static class ClipboardService
             // Vindo de outro editor: a estrutura em CDX.
             if (Clipboard.ContainsData(CdxFile.ClipboardFormat) && Clipboard.GetData(CdxFile.ClipboardFormat) is MemoryStream cdx)
             {
-                try { if (CdxFile.Read(cdx.ToArray()) is { IsEmpty: false } m) return (m, null); } catch (FormatException) { }
+                try
+                {
+                    // Colado como o outro editor desenhou (rótulos, legendas e setas originais), sem os ids do arquivo de lá.
+                    // Modo de compatibilidade desligado: a leitura comum, com as regras do HexaDraw.
+                    if (!Infrastructure.Settings.Current.CompatibilityMode) throw new FormatException("modo de compatibilidade desligado");
+                    var m = CdxCompat.Read(cdx.ToArray()).Molecule;
+                    CdxCompat.Detach(m);
+                    if (!m.IsEmpty) return (m, null);
+                }
+                catch (Exception) { try { if (CdxFile.Read(cdx.ToArray()) is { IsEmpty: false } m2) return (m2, null); } catch (FormatException) { } }
             }
             if (Clipboard.ContainsData(MolFormat) && TextOf(Clipboard.GetData(MolFormat), Encoding.ASCII) is { } molText)
                 return (MolFile.Read(molText), null);

@@ -42,6 +42,24 @@
                         <Button x:Name="TitleSaveButton" Style="{StaticResource TitleButton}" Content="&#xE74E;" Click="OnSave" ToolTip="{l:T 'Salvar (Ctrl+S)', 'Save (Ctrl+S)'}" />
                         <Button x:Name="UndoButton" Style="{StaticResource TitleButton}" Content="&#xE7A7;" Click="OnUndo" ToolTip="{l:T 'Desfazer (Ctrl+Z)', 'Undo (Ctrl+Z)'}" />
                         <Button x:Name="RedoButton" Style="{StaticResource TitleButton}" Content="&#xE7A6;" Click="OnRedo" ToolTip="{l:T 'Refazer (Ctrl+Y)', 'Redo (Ctrl+Y)'}" />
+                        <!-- Selo do modo de compatibilidade: aparece quando ele está ligado; o clique abre a explicação -->
+                        <Button x:Name="CompatBadge" Click="OnCompatBadge" Margin="16,0,0,0" Height="26" VerticalAlignment="Center" Cursor="Hand" Focusable="False"
+                                ToolTip="{l:T 'Modo de compatibilidade ligado: clique para saber como funciona', 'Compatibility mode on: click to learn how it works'}">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Pill" CornerRadius="13" Background="#26FFFFFF" BorderBrush="#66FFFFFF" BorderThickness="1" Padding="12,0,14,0">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="&#xE73E;" FontFamily="{StaticResource F.Icons}" FontSize="11" Foreground="{DynamicResource B.TitleText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock Text="{l:T 'Modo de compatibilidade CDX', 'CDX compatibility mode'}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource B.TitleText}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#40FFFFFF" /></Trigger>
+                                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Pill" Property="Background" Value="#55FFFFFF" /></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
                     </StackPanel>
                 </StackPanel>
 
@@ -72,9 +90,13 @@
                               Data="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
                     </Button>
                     <!-- Configurações: régua, grade, unidade, página escura, cores dos átomos, exportação -->
-                    <ToggleButton x:Name="SettingsButton" Style="{StaticResource TitleToggle}" Margin="0,0,6,0" VerticalAlignment="Center"
-                                  WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{l:T 'Configurações', 'Settings'}">
+                    <Button x:Name="SettingsWindowButton" Style="{StaticResource TitleButton}" Margin="0,0,2,0" VerticalAlignment="Center" Click="OnOpenSettings"
+                            WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{l:T 'Configurações', 'Settings'}">
                         <TextBlock Text="&#xE713;" FontFamily="{StaticResource F.Icons}" FontSize="15" />
+                    </Button>
+                    <ToggleButton x:Name="SettingsButton" Style="{StaticResource TitleToggle}" Margin="0,0,6,0" VerticalAlignment="Center"
+                                  WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{l:T 'Página e desenho: régua, grade, encaixes e cores', 'Page and drawing: ruler, grid, snapping and colors'}">
+                        <TextBlock Text="&#xE700;" FontFamily="{StaticResource F.Icons}" FontSize="15" />
                     </ToggleButton>
                     <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom"
                            HorizontalOffset="-340" VerticalOffset="4" AllowsTransparency="True" StaysOpen="False" PopupAnimation="None"
@@ -85,24 +107,7 @@
                                 <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.22" />
                             </Border.Effect>
                             <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" MaxHeight="640" Margin="0,0,-10,0" Padding="0,0,10,0"><StackPanel>
-                                <TextBlock Text="{l:T 'Configurações', 'Settings'}" FontSize="16" FontWeight="SemiBold" FontFamily="{StaticResource F.Display}" Margin="0,0,0,10" />
-                                <TextBlock Text="{l:T 'Idioma', 'Language'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,4,0,6" />
-                                <DockPanel Margin="0,0,0,4">
-                                    <Border DockPanel.Dock="Right" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
-                                            Background="{DynamicResource B.Surface}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <RadioButton x:Name="PtButton" Style="{StaticResource PillButton}" GroupName="Lang" Content="Português" Checked="OnLangPt" />
-                                            <RadioButton x:Name="EnButton" Style="{StaticResource PillButton}" GroupName="Lang" Content="English" Checked="OnLangEn" />
-                                        </StackPanel>
-                                    </Border>
-                                    <TextBlock Text="{l:T 'Interface', 'Interface'}" VerticalAlignment="Center" />
-                                </DockPanel>
-                                <TextBlock x:Name="LangNote" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,0,4"
-                                           Text="{l:T 'A troca de idioma vale depois de reiniciar o programa. Os nomes químicos ficam sempre em inglês.', 'The language change takes effect after restarting the program. Chemical names always stay in English.'}" />
-                                <Button x:Name="LangRestartButton" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,4,0,4" Visibility="Collapsed"
-                                        Click="OnLangRestart" Content="{l:T 'Reiniciar agora', 'Restart now'}" />
-                                <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,10" />
-
+                                <TextBlock Text="{l:T 'Página e desenho', 'Page and drawing'}" FontSize="16" FontWeight="SemiBold" FontFamily="{StaticResource F.Display}" Margin="0,0,0,10" />
                                 <TextBlock Text="{l:T 'Página', 'Page'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,4,0,6" />
                                 <CheckBox x:Name="RulerSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnViewSettingChanged"
                                           Content="{l:T 'Mostrar régua (Ctrl+R)', 'Show ruler (Ctrl+R)'}" />
@@ -136,17 +141,45 @@
                                            TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,52,6" />
                                 <CheckBox x:Name="AtomColorsSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnViewSettingChanged"
                                           Content="{l:T 'Átomos coloridos (O vermelho, N azul…)', 'Colored atoms (red O, blue N…)'}" />
-                                <TextBlock Text="{l:T 'Imagem exportada com a página escura', 'Exported image with dark page'}" Margin="0,10,0,6" />
-                                <Border HorizontalAlignment="Left" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
-                                        Background="{DynamicResource B.Surface}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="LookAsk" Style="{StaticResource PillButton}" GroupName="ExportLook" Click="OnViewSettingChanged" Content="{l:T 'Perguntar', 'Ask'}" />
-                                        <RadioButton x:Name="LookScreen" Style="{StaticResource PillButton}" GroupName="ExportLook" Click="OnViewSettingChanged" Content="{l:T 'Como na tela', 'As on screen'}" />
-                                        <RadioButton x:Name="LookLight" Style="{StaticResource PillButton}" GroupName="ExportLook" Click="OnViewSettingChanged" Content="{l:T 'Modo claro', 'Light mode'}" />
-                                    </StackPanel>
-                                </Border>
+                                <Button Style="{StaticResource SecondaryButton}" Margin="0,16,0,0" HorizontalAlignment="Left" Click="OnOpenSettings">
+                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE713;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Mais configurações…', 'More settings…'}" /></StackPanel>
+                                </Button>
+                            </StackPanel></ScrollViewer>
+                        </Border>
+                    </Popup>
+                    <!-- Seções da janela de Configurações: ficam aqui guardadas e passam para a janela quando ela é montada. -->
+                    <Grid x:Name="SettingsStash" Visibility="Collapsed">
+                        <StackPanel x:Name="SecGeneral">
+                                <TextBlock Text="{l:T 'Idioma', 'Language'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <Border DockPanel.Dock="Right" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
+                                            Background="{DynamicResource B.Surface}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="PtButton" Style="{StaticResource PillButton}" GroupName="Lang" Content="Português" Checked="OnLangPt" />
+                                            <RadioButton x:Name="EnButton" Style="{StaticResource PillButton}" GroupName="Lang" Content="English" Checked="OnLangEn" />
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Text="{l:T 'Interface', 'Interface'}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock x:Name="LangNote" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,0,4"
+                                           Text="{l:T 'A troca de idioma vale depois de reiniciar o programa. Os nomes químicos ficam sempre em inglês.', 'The language change takes effect after restarting the program. Chemical names always stay in English.'}" />
+                                <Button x:Name="LangRestartButton" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,4,0,4" Visibility="Collapsed"
+                                        Click="OnLangRestart" Content="{l:T 'Reiniciar agora', 'Restart now'}" />
+                        </StackPanel>
+                        <StackPanel x:Name="SecCompat">
+                                <CheckBox x:Name="CompatModeSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnCompatModeChanged"
+                                          Content="{l:T 'Modo de compatibilidade', 'Compatibility mode'}" />
+                                <TextBlock x:Name="CompatModeNote" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,52,8" />
+                                <Button Style="{StaticResource SecondaryButton}" Margin="0,0,0,8" HorizontalAlignment="Left" Click="OnCompatBadge">
+                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Como funciona', 'How it works'}" /></StackPanel>
+                                </Button>
                                 <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,14,0,10" />
-                                <TextBlock Text="{l:T 'Word e outros programas', 'Word and other programs'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
+                                <CheckBox x:Name="CdxSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnCdxCompatibilityChanged"
+                                          Content="{l:T 'Abrir no HexaDraw os desenhos CDX do Word', 'Open CDX drawings in Word with HexaDraw'}" />
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,52,4"
+                                           Text="{l:T 'Desenhos colados no Word por outros editores de estruturas (formato CDX) passam a abrir aqui com clique duplo. Eles continuam no formato original, então quem usa o outro programa segue editando normalmente. Desligue para o clique duplo voltar a abrir o programa de origem. Vale só para o seu usuário do Windows.', 'Drawings pasted into Word by other structure editors (CDX format) open here with a double-click. They keep their original format, so people using the other program keep editing them normally. Turn it off to make double-click open the original program again. Applies to your Windows user only.'}" />
+                        </StackPanel>
+                        <StackPanel x:Name="SecFiles">
                                 <TextBlock Text="{l:T 'Formato padrão ao salvar', 'Default format when saving'}" Margin="0,4,0,6" />
                                 <Border HorizontalAlignment="Left" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
                                         Background="{DynamicResource B.Surface}">
@@ -157,12 +190,18 @@
                                 </Border>
                                 <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,4,52,8"
                                            Text="{l:T 'O CDX abre nos outros editores de estruturas, então professor e aluno trocam arquivos mesmo usando programas diferentes. O HexaDraw guarda o desenho completo dentro do CDX e reabre tudo como estava. O .hxd é texto legível, bom para versionar.', 'CDX opens in other structure editors, so teachers and students can swap files even with different programs. HexaDraw keeps the full drawing inside the CDX and reopens everything as it was. .hxd is readable text, good for version control.'}" />
-                                <CheckBox x:Name="CdxSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnCdxCompatibilityChanged"
-                                          Content="{l:T 'Abrir no HexaDraw os desenhos CDX do Word', 'Open CDX drawings in Word with HexaDraw'}" />
-                                <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,52,4"
-                                           Text="{l:T 'Desenhos colados no Word por outros editores de estruturas (formato CDX) passam a abrir aqui com clique duplo. Eles continuam no formato original, então quem usa o outro programa segue editando normalmente. Desligue para o clique duplo voltar a abrir o programa de origem. Vale só para o seu usuário do Windows.', 'Drawings pasted into Word by other structure editors (CDX format) open here with a double-click. They keep their original format, so people using the other program keep editing them normally. Turn it off to make double-click open the original program again. Applies to your Windows user only.'}" />
                                 <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,14,0,10" />
-                                <TextBlock Text="{l:T 'Atualizações', 'Updates'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
+                                <TextBlock Text="{l:T 'Imagem exportada com a página escura', 'Exported image with dark page'}" Margin="0,10,0,6" />
+                                <Border HorizontalAlignment="Left" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
+                                        Background="{DynamicResource B.Surface}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="LookAsk" Style="{StaticResource PillButton}" GroupName="ExportLook" Click="OnViewSettingChanged" Content="{l:T 'Perguntar', 'Ask'}" />
+                                        <RadioButton x:Name="LookScreen" Style="{StaticResource PillButton}" GroupName="ExportLook" Click="OnViewSettingChanged" Content="{l:T 'Como na tela', 'As on screen'}" />
+                                        <RadioButton x:Name="LookLight" Style="{StaticResource PillButton}" GroupName="ExportLook" Click="OnViewSettingChanged" Content="{l:T 'Modo claro', 'Light mode'}" />
+                                    </StackPanel>
+                                </Border>
+                        </StackPanel>
+                        <StackPanel x:Name="SecUpdates">
                                 <CheckBox x:Name="AutoUpdateSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnAutoUpdateChanged"
                                           Content="{l:T 'Procurar atualizações ao abrir', 'Check for updates on startup'}" />
                                 <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,0,8" />
@@ -173,12 +212,20 @@
                                     <Button x:Name="RestartUpdateButton" Style="{StaticResource AccentButton}" Margin="8,0,0,0" Click="OnRestartUpdate" Visibility="Collapsed"
                                             Content="{l:T 'Reiniciar e atualizar', 'Restart and update'}" />
                                 </StackPanel>
-                                <Button Style="{StaticResource SecondaryButton}" Margin="0,16,0,0" HorizontalAlignment="Left" Click="OnLicenses">
-                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Sobre e licenças', 'About and licenses'}" /></StackPanel>
-                                </Button>
-                            </StackPanel></ScrollViewer>
-                        </Border>
-                    </Popup>
+                        </StackPanel>
+                        <StackPanel x:Name="SecAbout">
+                                <TextBlock x:Name="AboutVersion" FontSize="13" Margin="0,0,0,4" />
+                                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,10" Text="{l:T 'Editor de estruturas químicas gratuito e de código aberto, desenvolvido por Thiago Anjos.', 'Free and open-source chemical structure editor, developed by Thiago Anjos.'}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource SecondaryButton}" Click="OnGitHub" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE774;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Página do projeto', 'Project page'}" /></StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="OnLicenses">
+                                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Sobre e licenças', 'About and licenses'}" /></StackPanel>
+                                    </Button>
+                                </StackPanel>
+                        </StackPanel>
+                    </Grid>
                     <Border Background="#22000000" CornerRadius="6" Padding="2" Margin="0,0,6,0" VerticalAlignment="Center"
                             WindowChrome.IsHitTestVisibleInChrome="True">
                         <StackPanel Orientation="Horizontal">

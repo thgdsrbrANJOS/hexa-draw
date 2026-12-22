@@ -209,6 +209,7 @@ public partial class MainWindow
     {
         SettingsPopup.IsOpen = false;
         SettingsButton.IsChecked = false;
+        _settingsWindow?.Hide();
         RestartForUpdate();
     }
 }

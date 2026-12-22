@@ -33,19 +33,28 @@ public static partial class Glassware
     public static Dictionary<Shape, Shape> Containers(IReadOnlyList<Shape> pieces)
     {
         var parent = new Dictionary<Shape, Shape>();
+        // Recipientes possíveis, cada um com a caixa na página e a transformação inversa calculadas uma vez só.
+        var hosts = new List<(Shape C, GlassPart P, Matrix Inv, Rect World)>();
+        foreach (var c in pieces)
+        {
+            if (Get(c.Part) is not { } pc || pc.Glass is null || pc.Holder || IsStand(c)) continue;
+            var m = LocalToModel(c, pc);
+            if (!m.HasInverse) continue;
+            var world = Rect.Transform(Extent(pc), m);
+            m.Invert();
+            hosts.Add((c, pc, m, world));
+        }
         foreach (var a in pieces)
         {
             if (Get(a.Part) is not { } pa || pa.Holder || IsStand(a)) continue;
             var probe = Probe(a, pa);
             Shape? best = null;
             var bestArea = double.MaxValue;
-            foreach (var c in pieces)
+            foreach (var (c, pc, inv, world) in hosts)
             {
-                if (c == a || Get(c.Part) is not { } pc || pc.Glass is null || pc.Holder || IsStand(c)) continue;
-                var m = LocalToModel(c, pc);
-                if (!m.HasInverse) continue;
-                m.Invert();
-                if (!pc.Glass.FillContains(m.Transform(probe))) continue;
+                if (c == a || !world.Contains(probe)) continue;
+                var local = inv.Transform(probe);
+                if (!Extent(pc).Contains(local) || !pc.Glass!.FillContains(local)) continue;
                 var area = pc.Bounds.Width * pc.Bounds.Height * c.Scale * c.Scale;
                 if (area < bestArea) { bestArea = area; best = c; }
             }
@@ -82,6 +91,23 @@ public static partial class Glassware
         foreach (var s in list) DrawFlow(dc, s, Get(s.Part)!, k, list);
     }
 
+    private static readonly Dictionary<GlassPart, Rect> Extents = [];
+
+    /// <summary>Caixa de tudo o que a peça desenha (vidro, interior, corpos), para descartar rápido quem está longe.</summary>
+    private static Rect Extent(GlassPart p)
+    {
+        if (Extents.TryGetValue(p, out var r)) return r;
+        r = p.Bounds;
+        if (p.Glass is not null) r.Union(p.Glass.Bounds);
+        if (p.Inner is not null) r.Union(p.Inner.Bounds);
+        foreach (var (g, _) in p.Bodies) r.Union(g.Bounds);
+        // FillContains aceita pontos até 0,25 fora do contorno (a tolerância padrão do WPF), e a ponta do funil no béquer
+        // conta com isso: a caixa tem a mesma folga.
+        r.Inflate(0.3, 0.3);
+        if (Extents.Count > 2000) Extents.Clear();
+        return Extents[p] = r;
+    }
+
     private static Vector DirVec(double degrees) => new(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
 
     /// <summary>Ponto de baixo da peça (a saída, a ponta do cone esmerilhado ou o fundo), na página.</summary>
@@ -105,7 +131,20 @@ public static partial class Glassware
     }
 
     /// <summary>Parte de <paramref name="inner"/> abaixo do nível (o líquido fica sempre na horizontal da página).</summary>
+    // Recortes de líquido e montes de sólido já calculados: combinar geometrias é a parte cara do desenho da vidraria,
+    // e a mesma peça parada dá sempre o mesmo resultado.
+    private static readonly Dictionary<(Geometry, Matrix, double, double), (Geometry Region, Geometry Edge, double Top)?> LiquidCache = [];
+    private static readonly Dictionary<(Geometry, Matrix, Color, double, double), System.Windows.Media.Drawing> SolidCache = [];
+
     private static (Geometry Region, Geometry Edge, double Top)? LiquidRegion(Geometry inner, Matrix m, double level, double lineWidth)
+    {
+        var key = (inner, m, level, lineWidth);
+        if (LiquidCache.TryGetValue(key, out var hit)) return hit;
+        if (LiquidCache.Count > 4000) LiquidCache.Clear();
+        return LiquidCache[key] = ComputeLiquid(inner, m, level, lineWidth);
+    }
+
+    private static (Geometry Region, Geometry Edge, double Top)? ComputeLiquid(Geometry inner, Matrix m, double level, double lineWidth)
     {
         var w = World(inner, m);
         var r = w.Bounds;
@@ -113,6 +152,8 @@ public static partial class Glassware
         var top = r.Bottom - r.Height * Math.Clamp(level, 0, 1);
         var region = Geometry.Combine(w, new RectangleGeometry(new Rect(r.Left - 1, top, r.Width + 2, r.Bottom - top + 1)), GeometryCombineMode.Intersect, null);
         var edge = Geometry.Combine(w, new RectangleGeometry(new Rect(r.Left - 1, top, r.Width + 2, Math.Max(0.6, lineWidth * 0.8))), GeometryCombineMode.Intersect, null);
+        region.Freeze();
+        edge.Freeze();
         return (region, edge, top);
     }
 
@@ -190,7 +231,7 @@ public static partial class Glassware
             dc.DrawGeometry(new SolidColorBrush(Alpha(liq, 185)), null, lr.Region);
             dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(230, (byte)(liq.R * 0.8), (byte)(liq.G * 0.8), (byte)(liq.B * 0.8))), null, lr.Edge);
         }
-        if (ColorOf(solid) is { } sc && inner is not null) DrawSolid(dc, World(inner, m), sc, solidLevel, unit);
+        if (ColorOf(solid) is { } sc && inner is not null) DrawSolid(dc, inner, m, sc, solidLevel, unit);
         // Haste molhada: o líquido desce por ela quando escoa ou passa pelo papel.
         if (liquidColor is { } wet && p.Stem is not null && (s.Flow > 0 || paper))
         {
@@ -234,7 +275,21 @@ public static partial class Glassware
     /// Sólido no fundo da região: um monte de pó com a cor escolhida e grãos claros e escuros, para não parecer
     /// líquido.
     /// </summary>
-    private static void DrawSolid(DrawingContext dc, Geometry inner, Color color, double amount, double unit)
+    private static void DrawSolid(DrawingContext dc, Geometry localInner, Matrix m, Color color, double amount, double unit)
+    {
+        var key = (localInner, m, color, amount, unit);
+        if (!SolidCache.TryGetValue(key, out var drawing))
+        {
+            if (SolidCache.Count > 2000) SolidCache.Clear();
+            var group = new DrawingGroup();
+            using (var gdc = group.Open()) ComputeSolid(gdc, World(localInner, m), color, amount, unit);
+            group.Freeze();
+            SolidCache[key] = drawing = group;
+        }
+        dc.DrawDrawing(drawing);
+    }
+
+    private static void ComputeSolid(DrawingContext dc, Geometry inner, Color color, double amount, double unit)
     {
         var r = inner.Bounds;
         if (r.IsEmpty || amount <= 0) return;
@@ -319,17 +374,19 @@ public static partial class Glassware
         var surface = false;
         if (scene is not null)
         {
-            var targets = new List<(Shape C, GlassPart P, Matrix Inv, double? Top)>();
+            // Só as peças na coluna do filete (pela caixa na página); o nível do líquido de cada uma, só se o filete chegar nela.
+            var column = new Rect(start.X - 0.01, start.Y, 0.02, maxLen);
+            var targets = new List<(Shape C, GlassPart P, Matrix Inv, Func<double?> Top)>();
             foreach (var c in scene)
             {
                 if (c == s || Get(c.Part) is not { } pc) continue;
                 var mc = LocalToModel(c, pc);
-                if (!mc.HasInverse) continue;
+                if (!mc.HasInverse || !Rect.Transform(Extent(pc), mc).IntersectsWith(column)) continue;
                 var (cl, cLevel, _, _) = Contents(c, pc);
-                double? top = cl is not null && pc.Inner is not null && LiquidRegion(pc.Inner, mc, cLevel, 0.02) is { } lr ? lr.Top : null;
+                double? Top() => cl is not null && pc.Inner is not null && LiquidRegion(pc.Inner, mc, cLevel, 0.02) is { } lr ? lr.Top : null;
                 var inv = mc;
                 inv.Invert();
-                targets.Add((c, pc, inv, top));
+                targets.Add((c, pc, inv, Top));
             }
             var inside = new HashSet<Shape>();
             for (var y = start.Y + 0.08 * s.Scale; y < start.Y + maxLen && !surface; y += 0.03)
@@ -338,11 +395,12 @@ public static partial class Glassware
                 foreach (var (c, pc, inv, top) in targets)
                 {
                     var local = inv.Transform(pt);
+                    if (!Extent(pc).Contains(local) && !inside.Contains(c)) continue;
                     var inInner = pc.Inner?.FillContains(local) == true;
                     if (inInner)
                     {
                         inside.Add(c);
-                        if (top is { } t && y >= t) { end = Math.Max(t, start.Y); surface = true; break; }
+                        if (top() is { } t && y >= t) { end = Math.Max(t, start.Y); surface = true; break; }
                     }
                     else if (inside.Contains(c) || (pc.Glass is null && pc.Bodies.Any(b => b.G.FillContains(local))))
                     {

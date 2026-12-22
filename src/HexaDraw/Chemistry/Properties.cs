@@ -14,6 +14,7 @@ public sealed class MolecularProperties
 
     public static MolecularProperties Of(Molecule molecule, IEnumerable<Atom>? atoms = null)
     {
+        using var index = molecule.Indexed();
         // Abreviações (Bn, OMe, CO2Et) contam pela estrutura completa.
         var chosen = (atoms ?? molecule.Atoms).ToList();
         // Colchetes com número (CH2)n: contam as n cópias.

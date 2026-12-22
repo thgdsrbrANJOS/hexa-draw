@@ -24,6 +24,12 @@ public static partial class SelfTest
         Try(report, "Vidraria com profundidade, filtração, água, torneiras e gás", () => GlassDepthTest(main));
         Try(report, "Encaixes de papel, barra e agulhas, gota a gota, CCD e rotavapor", () => GlassFixesTest(main));
         Try(report, "3D: FPS, aviso com folga e qualidade gráfica", () => Viewer3DPerformanceTest(main));
+        Try(report, "CDX de outro editor: abre como foi feito e volta sem perdas", () => CdxCompatTest());
+        Try(report, "Revisão do CDX: háptica, anéis coloridos, cores, formas e setas", () => CdxFullReviewTest());
+        Try(report, "CDX fiel ao original: cruzamentos, pontas de seta e texto na grade da tela", () => CdxFidelityTest());
+        Try(report, "Exportação CDX que os outros editores abrem iguais (dipolo, fundos, cores, Symbol, legendas, radical, rótulos)", () => CdxExportRulesTest());
+        Try(report, "Átomo pelas ligações e ondulado vermelho no errado", () => AtomInterpretationTest());
+        Try(report, "Configurações com abas e modo de compatibilidade", () => SettingsAndCompatUiTest(main, folder));
     }
 
 

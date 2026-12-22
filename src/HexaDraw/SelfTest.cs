@@ -32,6 +32,12 @@ public static partial class SelfTest
         main.Canvas.Insert(Aspirin());
         main.Canvas.ClearSelection();
         report.AppendLine($"Aspirina desenhada: {MolecularProperties.Of(main.Canvas.Molecule).Formula}, SMILES {Smiles.Write(main.Canvas.Molecule)}");
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "perf")
+        {
+            report.AppendLine(PerfReport(main));
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "19")
         {
             Run19Tests(main, folder, report);
@@ -593,7 +599,7 @@ public static partial class SelfTest
                 var back = CdxFile.Read(CdxFile.Write(mol));
                 var f1 = MolecularProperties.Of(mol).Formula;
                 var f2 = MolecularProperties.Of(back).Formula;
-                var same = back.Atoms.Count == mol.Atoms.Count && back.Bonds.Count == mol.Bonds.Count && (f1 == f2 || name == "ferroceno");
+                var same = back.Atoms.Count == mol.Atoms.Count && back.Bonds.Count == mol.Bonds.Count && back.Haptos.Count == mol.Haptos.Count && (f1 == f2 || name == "ferroceno");
                 ok &= same;
                 notes.Add($"{name} {back.Atoms.Count}/{mol.Atoms.Count} átomos, {f2}");
             }
@@ -938,8 +944,15 @@ public static partial class SelfTest
         var opened = 0;
         foreach (var (head, idx) in heads.Select((h, i) => (h, i)))
         {
-            head.IsSubmenuOpen = true;
-            await Settle();
+            // Outra janela que ganhe o foco fecha o menu: reabre e tenta de novo (até 3 vezes).
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                if (!menu.IsOpen) { menu.IsOpen = true; await Settle(); }
+                head.IsSubmenuOpen = true;
+                await Settle();
+                if (head.Template.FindName("PART_Popup", head) is System.Windows.Controls.Primitives.Popup { IsOpen: true }) break;
+                head.IsSubmenuOpen = false;
+            }
             if (head.Template.FindName("PART_Popup", head) is System.Windows.Controls.Primitives.Popup { IsOpen: true, Child: FrameworkElement sub })
             {
                 opened++;

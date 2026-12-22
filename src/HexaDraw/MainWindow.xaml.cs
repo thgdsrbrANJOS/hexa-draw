@@ -104,7 +104,10 @@ public partial class MainWindow : Window
             var (drawing, size) = ClipboardService.BuildDrawing(demo, DrawingStyle.Acs1996);
             var h = EmfWriter.Create(drawing, size);
             using (new System.Drawing.Imaging.Metafile(h, true)) { }
-            _ = CdxFile.Read(CdxFile.Write(demo));
+            // Modo de compatibilidade: grava o CDX completo, relê como outro editor faria e regrava sobre o original.
+            var cdx = CdxFile.Write(demo);
+            var faithful = CdxCompat.Read(cdx);
+            _ = CdxFile.Write(faithful.Molecule, faithful);
             return Task.CompletedTask;
         });
         // Atualizador: só monta o gerenciador e lê a versão instalada (sem rede); a consulta vem depois da abertura.
@@ -256,6 +259,7 @@ public partial class MainWindow : Window
         catch { }
         try { Dialog.Warm(); } catch { }
         try { Views.PeriodicTablePopup.Shared.Warm(); } catch { }
+        try { SettingsWin.Warm(); CompatWin.Warm(); } catch { }   // janela de Configurações e explicação do modo de compatibilidade
     }
 
     // ================================================================== janelas de documento
@@ -337,6 +341,7 @@ public partial class MainWindow : Window
         SetupEmbedding();
         SetupUpdates();
         SetupIntegration();
+        SetupSettingsWindow();
         SetupDocTabs();
     }
 
@@ -1066,7 +1071,24 @@ public partial class MainWindow : Window
                 : L.T("Ver em 3D, otimizar a geometria e exportar MOL2 ou PDBQT (Ctrl+3)", "View in 3D, optimize the geometry and export MOL2 or PDBQT (Ctrl+3)");
         }
         _format?.Update();
+        // Documento grande: fórmula, massa, SMILES e valência de milhares de átomos a cada clique travavam a edição.
+        // Acima de 300 átomos o painel espera o usuário parar (um instante) e se atualiza uma vez só.
+        if (_document.Molecule.Atoms.Count > 300)
+        {
+            _propsTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => { _propsTimer!.Stop(); FillProperties(); }, Dispatcher);
+            _propsTimer.Stop();
+            _propsTimer.Start();
+            return;
+        }
+        FillProperties();
+    }
+
+    private DispatcherTimer? _propsTimer;
+
+    private void FillProperties()
+    {
         var mol = _document.Molecule;
+        using var index = mol.Indexed();
         var atoms = Canvas.SelectedAtoms.Count > 0 ? Canvas.SelectedAtoms.ToList() : mol.Atoms;
         PropsGrid.Children.Clear();
         PropsGrid.RowDefinitions.Clear();
@@ -2010,5 +2032,7 @@ public partial class MainWindow : Window
         _properties.CloseForGood();
         _setup?.CloseForGood();
         _viewer3D.CloseForGood();
+        _settingsWindow?.CloseForGood();
+        _compatWindow?.CloseForGood();
     }
 }

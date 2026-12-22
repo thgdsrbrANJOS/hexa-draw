@@ -431,6 +431,8 @@ public sealed class ArrowPicker : ToolFlyout
         new("Ressonância", "Resonance", ArrowKind.Resonance, ArrowHead.Standard, 0),
         new("Retrossíntese", "Retrosynthesis", ArrowKind.Retrosynthesis, ArrowHead.Standard, 0),
         new("Não ocorre", "No reaction", ArrowKind.NoReaction, ArrowHead.Standard, 0),
+        new("Não ocorre (dois traços)", "No reaction (hashed)", ArrowKind.NoReactionHash, ArrowHead.Standard, 0),
+        new("Dipolo", "Dipole", ArrowKind.Dipole, ArrowHead.Standard, 0),
         new("Curva de 90°", "90° curve", ArrowKind.Reaction, ArrowHead.Standard, 90),
         new("Curva de 120°", "120° curve", ArrowKind.Reaction, ArrowHead.Standard, 120),
         new("Curva de 180°", "180° curve", ArrowKind.Reaction, ArrowHead.Standard, 180),

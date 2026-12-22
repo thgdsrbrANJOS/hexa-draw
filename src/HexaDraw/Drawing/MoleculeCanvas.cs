@@ -175,9 +175,9 @@ public sealed partial class MoleculeCanvas : Canvas
     {
         if (_lastMolecule is not null && !ReferenceEquals(_lastMolecule, _document.Molecule)) ClearSelection();
         _lastMolecule = _document.Molecule;
-        _selectedAtoms.RemoveWhere(a => !Molecule.Atoms.Contains(a));
-        _selectedArrows.RemoveWhere(r => !Molecule.Arrows.Contains(r));
-        _selectedShapes.RemoveWhere(s => !Molecule.Shapes.Contains(s));
+        if (_selectedAtoms.Count > 0) { var atoms = Molecule.Atoms.ToHashSet(); _selectedAtoms.RemoveWhere(a => !atoms.Contains(a)); }
+        if (_selectedArrows.Count > 0) { var arrows = Molecule.Arrows.ToHashSet(); _selectedArrows.RemoveWhere(r => !arrows.Contains(r)); }
+        if (_selectedShapes.Count > 0) { var shapes = Molecule.Shapes.ToHashSet(); _selectedShapes.RemoveWhere(s => !shapes.Contains(s)); }
         UpdateSize();
         InvalidateVisual();
     }
@@ -458,8 +458,8 @@ public sealed partial class MoleculeCanvas : Canvas
         {
             UpdateHover(p);
             UpdateAdjustCursor(p);
-            if (_tool == Tool.Apparatus) { _ghostAt = p; InvalidateVisual(); }
-            if (_tool == Tool.Hose) { _snapAt = Hoses.NearestBarb(Molecule, p)?.P; InvalidateVisual(); }
+            if (_tool == Tool.Apparatus) { _ghostAt = p; InvalidateOverlay(); }
+            if (_tool == Tool.Hose) { _snapAt = Hoses.NearestBarb(Molecule, p)?.P; InvalidateOverlay(); }
             return;
         }
         _current = p;
@@ -524,7 +524,7 @@ public sealed partial class MoleculeCanvas : Canvas
         _hoverBond = null;
         _ghostAt = null;
         _eraseTarget = null;
-        InvalidateVisual();
+        InvalidateOverlay();
     }
 
     /// <summary>Com a borracha, o item que o clique apagaria (mostrado em vermelho antes do clique).</summary>
@@ -598,13 +598,13 @@ public sealed partial class MoleculeCanvas : Canvas
     private void UpdateHover(Point p)
     {
         var erase = _tool == Tool.Eraser ? EraseTargetAt(p) : null;
-        if (!ReferenceEquals(erase, _eraseTarget)) { _eraseTarget = erase; InvalidateVisual(); }
+        if (!ReferenceEquals(erase, _eraseTarget)) { _eraseTarget = erase; InvalidateOverlay(); }
         var atom = Editing.AtomNear(Molecule, p, 0.3);
         var bond = atom is null ? Editing.BondNear(Molecule, p) : null;
         if (atom == _hoverAtom && bond == _hoverBond) return;
         _hoverAtom = atom;
         _hoverBond = bond;
-        InvalidateVisual();
+        InvalidateOverlay();
     }
 
     private void Apply()
@@ -1116,6 +1116,24 @@ public sealed partial class MoleculeCanvas : Canvas
     }
     // ------------------------------------------------------------------ desenho
 
+    // O desenho do documento fica guardado e só é refeito quando algo muda de verdade (edição, seleção, cores, estilo).
+    // Passar o mouse, a prévia da peça e a mira da mangueira só redesenham a camada de cima: com milhares de átomos,
+    // refazer tudo a cada movimento do mouse travava o programa.
+    private DrawingGroup? _content;
+    private DrawingGroup? _dragStill;
+    private HashSet<Atom>? _dragMoving;
+    private bool _contentDirty = true;
+
+    /// <summary>Redesenha tudo (o documento mudou). Esconde o de WPF de propósito: quem chama pelo canvas refaz o desenho.</summary>
+    public new void InvalidateVisual()
+    {
+        _contentDirty = true;
+        base.InvalidateVisual();
+    }
+
+    /// <summary>Só a camada de cima (item sob o mouse, prévia, mira): o desenho guardado continua valendo.</summary>
+    private void InvalidateOverlay() => base.InvalidateVisual();
+
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
@@ -1125,20 +1143,73 @@ public sealed partial class MoleculeCanvas : Canvas
         if (_showGrid) DrawGrid(dc);
 
         dc.PushTransform(new ScaleTransform(_zoom, _zoom));
-        MoleculeRenderer.Render(dc, Molecule, _document.Style, new DrawOptions
+        var overlay = new DrawOptions
         {
-            SelectedAtoms = _selectedAtoms,
-            SelectedArrows = _selectedArrows,
-            SelectedShapes = _selectedShapes,
-            SelectedHaptos = _selectedHaptos,
             HoverAtom = _pressed || _tool == Tool.Eraser ? null : _hoverAtom,
             HoverBond = _pressed || _tool == Tool.Eraser ? null : _hoverBond,
             EraseTarget = _pressed || _tool != Tool.Eraser ? null : _eraseTarget,
-            Highlight = new SolidColorBrush(Color.FromArgb(0x48, accentColor.R, accentColor.G, accentColor.B)),
             HoverBrush = new SolidColorBrush(Color.FromArgb(0x33, accentColor.R, accentColor.G, accentColor.B)),
             PixelsPerDip = ppd,
             Palette = _palette,
-        });
+        };
+        // Item sob o mouse por baixo do desenho, como antes.
+        MoleculeRenderer.DrawHover(dc, _document.Style, overlay);
+        var highlight = new SolidColorBrush(Color.FromArgb(0x48, accentColor.R, accentColor.G, accentColor.B));
+        // Arrastando átomos ou setas (sem formas): a parte parada é desenhada uma vez e guardada; a cada movimento do
+        // mouse só a seleção e os vizinhos dela são redesenhados por cima.
+        if (_pressed && _moving && _dragging && _selectedShapes.Count == 0 && (_selectedAtoms.Count > 0 || _selectedArrows.Count > 0))
+        {
+            if (_dragStill is null)
+            {
+                using var index = Molecule.Indexed();
+                var moving = new HashSet<Atom>(_selectedAtoms);
+                foreach (var a in _selectedAtoms) moving.UnionWith(Molecule.Neighbors(a));
+                foreach (var h in Molecule.Haptos.Where(h => moving.Contains(h.Metal) || h.Atoms.Any(moving.Contains))) { moving.Add(h.Metal); moving.UnionWith(h.Atoms); }
+                _dragMoving = moving;
+                var still = new DrawingGroup();
+                using (var sdc = still.Open())
+                    MoleculeRenderer.Render(sdc, Molecule, _document.Style, new DrawOptions
+                    {
+                        Moving = moving, MovingArrows = _selectedArrows, MovingOnly = false,
+                        HoverBrush = overlay.HoverBrush, PixelsPerDip = ppd, Palette = _palette,
+                    });
+                still.Freeze();
+                _dragStill = still;
+            }
+            dc.DrawDrawing(_dragStill);
+            MoleculeRenderer.Render(dc, Molecule, _document.Style, new DrawOptions
+            {
+                SelectedAtoms = _selectedAtoms, SelectedArrows = _selectedArrows, SelectedHaptos = _selectedHaptos,
+                Moving = _dragMoving, MovingArrows = _selectedArrows, MovingOnly = true,
+                Highlight = highlight, HoverBrush = overlay.HoverBrush, PixelsPerDip = ppd, Palette = _palette,
+            });
+            _contentDirty = true;   // ao soltar, o desenho inteiro é refeito
+        }
+        else
+        {
+            _dragStill = null;
+            if (_contentDirty || _content is null)
+            {
+                var group = new DrawingGroup();
+                using (var cdc = group.Open())
+                    MoleculeRenderer.Render(cdc, Molecule, _document.Style, new DrawOptions
+                    {
+                        SelectedAtoms = _selectedAtoms,
+                        SelectedArrows = _selectedArrows,
+                        SelectedShapes = _selectedShapes,
+                        SelectedHaptos = _selectedHaptos,
+                        Highlight = new SolidColorBrush(Color.FromArgb(0x48, accentColor.R, accentColor.G, accentColor.B)),
+                        HoverBrush = overlay.HoverBrush,
+                        PixelsPerDip = ppd,
+                        Palette = _palette,
+                    });
+                group.Freeze();
+                _content = group;
+                _contentDirty = false;
+            }
+            dc.DrawDrawing(_content);
+        }
+        MoleculeRenderer.DrawErase(dc, Molecule, _document.Style, overlay);
         if (_tool == Tool.Apparatus && !_pressed && _ghostAt is { } ghostAt && Ghost(ghostAt) is { } ghost)
         {
             // Já dentro da escala do zoom (o PushTransform acima): não aplicar de novo.

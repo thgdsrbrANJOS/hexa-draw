@@ -25,6 +25,10 @@ public partial class App : Application
         Services.Ole.Native.OleInitialize(IntPtr.Zero);   // área de transferência do OLE e servidor de objetos (o WPF também chama; repetir é inofensivo)
         // --ole-inspect <arquivo>: lista o armazenamento composto de um objeto OLE (diagnóstico), grava ao lado e sai.
         // --cdx-check <arquivo.cdx> e --cdx-write <pasta>: diagnóstico do CDX (ida e volta).
+        if (Array.IndexOf(e.Args, "--cdx-compare") is var cmp and >= 0 && cmp + 3 < e.Args.Length) { Services.Ole.CdxCompare.Folder(e.Args[cmp + 1], e.Args[cmp + 2], e.Args[cmp + 3]); Shutdown(0); return; }
+        if (Array.IndexOf(e.Args, "--native-compare") is var nc and >= 0 && nc + 3 < e.Args.Length) { Services.Ole.CdxCompare.NativeFolder(e.Args[nc + 1], e.Args[nc + 2], e.Args[nc + 3]); Shutdown(0); return; }
+        if (Array.IndexOf(e.Args, "--gen-catalog") is var gc and >= 0 && gc + 1 < e.Args.Length) { Services.Ole.SchemeGen.Catalog(e.Args[gc + 1]); Shutdown(0); return; }
+        if (Array.IndexOf(e.Args, "--gen-schemes") is var gs and >= 0 && gs + 2 < e.Args.Length) { Services.Ole.SchemeGen.Folder(e.Args[gs + 1], int.Parse(e.Args[gs + 2])); Shutdown(0); return; }
         if (Array.IndexOf(e.Args, "--cdx-check") is var cc and >= 0 && cc + 1 < e.Args.Length) { Services.Ole.OleTools.CheckCdx(e.Args[cc + 1]); Shutdown(0); return; }
         if (Array.IndexOf(e.Args, "--cdx-write") is var cw and >= 0 && cw + 1 < e.Args.Length) { Services.Ole.OleTools.WriteSamples(e.Args[cw + 1]); Shutdown(0); return; }
         // --ole-register, --ole-unregister, --ole-cdx on|off: registro do objeto para o Word (testes e instalador).

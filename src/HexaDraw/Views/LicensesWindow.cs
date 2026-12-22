@@ -39,6 +39,9 @@ public static class ThirdParty
             "A LGPL-3.0 acrescenta permissões à GPL-3.0, por isso as duas vão juntas.", "LGPL-3.0 adds permissions to GPL-3.0, so both are included.", "xtb-GPL-3.0.txt", "xtb: GNU GPL 3.0 (base of the LGPL)"),
         new("MOPAC (PM7)", "23.2.6", "Apache-2.0",
             "Opcional, baixado só a pedido para a otimização 3D. Roda como programa separado.", "Optional, downloaded only on request for 3D optimization. Runs as a separate program.", "mopac-Apache-2.0.txt"),
+        new("Tabela de constantes do formato CDX", "2025", "BSD-3-Clause",
+            "Especificação publicada (só os números de objetos e propriedades), consultada para o modo de compatibilidade. Nenhum código copiado.",
+            "Published specification (object and property numbers only), consulted for the compatibility mode. No code copied.", "cdx-constants-BSD-3-Clause.txt", "CDX format constants table"),
     ];
 
     public static string Folder => Path.Combine(AppContext.BaseDirectory, "licenses");

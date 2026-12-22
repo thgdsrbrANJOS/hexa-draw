@@ -73,15 +73,38 @@ public static class OleTools
         var sb = new StringBuilder();
         try
         {
-            var cdx = Chemistry.CdxFile.ReadDocument(File.ReadAllBytes(file));
+            var original = File.ReadAllBytes(file);
+            if (Chemistry.CdxFile.EmbeddedDocument(original) is { } emb) { var (em, _) = Chemistry.DocumentFormats.ReadCdx(original); sb.AppendLine($"desenho do HexaDraw guardado: {emb.Length} caracteres, {em.Atoms.Count} átomos"); }
+            var cdx = Chemistry.CdxCompat.Read(original);
             var mol = cdx.Molecule;
-            File.WriteAllBytes(file + ".volta.cdx", Chemistry.CdxFile.Write(mol, cdx));
+            var back = Chemistry.CdxFile.Write(mol, cdx);
+            File.WriteAllBytes(file + ".volta.cdx", back);
+            sb.AppendLine($"volta sem edição: {(back.AsSpan().SequenceEqual(original) ? "idêntica" : $"{back.Length} bytes (original {original.Length})")}");
+            // Edição: tudo deslocado e um átomo apagado; relê e confere.
+            var moved = mol.Clone();
+            moved.Translate(0.5, 0.25);
+            if (moved.Atoms.Count > 0) moved.RemoveAtom(moved.Atoms[^1]);
+            var again = Chemistry.CdxCompat.Read(Chemistry.CdxFile.Write(moved, cdx)).Molecule;
+            sb.AppendLine($"depois de mover e apagar 1 átomo: átomos {again.Atoms.Count}/{moved.Atoms.Count}, ligações {again.Bonds.Count}/{moved.Bonds.Count}, formas {again.Shapes.Count}/{moved.Shapes.Count}, setas {again.Arrows.Count}/{moved.Arrows.Count}");
+            var dx = again.Atoms.Count > 0 && moved.Atoms.Count > 0 ? again.Atoms.Zip(moved.Atoms).Max(p => (p.First.Position - p.Second.Position).Length) : 0;
+            sb.AppendLine($"maior diferença de posição: {dx:0.0000}");
+            // Como se o desenho fosse do HexaDraw: grava um CDX novo e relê (o que o outro editor recebe ao colar).
+            var own = mol.Clone();
+            Chemistry.CdxCompat.Detach(own);
+            foreach (var at in own.Atoms) { at.Label = null; at.LabelBox = null; }
+            var fresh = Chemistry.CdxFile.Write(own);
+            File.WriteAllBytes(file + ".novo.cdx", fresh);
+            var reread = Chemistry.CdxCompat.Read(fresh).Molecule;
+            sb.AppendLine($"CDX novo: átomos {reread.Atoms.Count}/{own.Atoms.Count}, ligações {reread.Bonds.Count}/{own.Bonds.Count}, formas {reread.Shapes.Count}/{own.Shapes.Count}, setas {reread.Arrows.Count}/{own.Arrows.Count}");
+            var hnew = OleImages.Emf(reread, Drawing.DrawingStyle.Acs1996);
+            using (var mf = new System.Drawing.Imaging.Metafile(hnew, true)) { var b = new System.Drawing.Bitmap(Math.Max(1, mf.Width * 2), Math.Max(1, mf.Height * 2)); using (var g = System.Drawing.Graphics.FromImage(b)) { g.Clear(System.Drawing.Color.White); g.DrawImage(mf, 0, 0, b.Width, b.Height); } b.Save(file + ".novo.png"); }
             var hemf = OleImages.Emf(mol, Drawing.DrawingStyle.Acs1996);
-            using (var mf = new System.Drawing.Imaging.Metafile(hemf, true)) { var b = new System.Drawing.Bitmap(800, 600); using (var g = System.Drawing.Graphics.FromImage(b)) { g.Clear(System.Drawing.Color.White); g.DrawImage(mf, 0, 0, mf.Width * 3, mf.Height * 3); } b.Save(file + ".png"); }
+            using (var mf = new System.Drawing.Imaging.Metafile(hemf, true)) { var b = new System.Drawing.Bitmap(Math.Max(1, mf.Width * 2), Math.Max(1, mf.Height * 2)); using (var g = System.Drawing.Graphics.FromImage(b)) { g.Clear(System.Drawing.Color.White); g.DrawImage(mf, 0, 0, b.Width, b.Height); } b.Save(file + ".png"); }
             sb.AppendLine($"setas {mol.Arrows.Count}, formas {mol.Shapes.Count}, guardados sem mostrar {cdx.HiddenCount}, pontos por ligação {cdx.PointsPerBond:0.00}");
             sb.AppendLine($"átomos {mol.Atoms.Count}, ligações {mol.Bonds.Count}, fórmula {Chemistry.MolecularProperties.Of(mol).Formula}");
             sb.AppendLine("SMILES " + Chemistry.Smiles.Write(mol));
             sb.AppendLine("texto " + string.Join(" / ", mol.Shapes.Select(s => s.Kind.ToString())));
+            foreach (var r in mol.Arrows) sb.AppendLine($"seta {r.CdxId} {r.Kind} curva {r.Bend:0} de {r.X1:0.0},{r.Y1:0.0} a {r.X2:0.0},{r.Y2:0.0}");
         }
         catch (Exception ex) { sb.AppendLine("ERRO " + ex); }
         try { File.WriteAllText(file + ".dump.txt", DumpCdx(File.ReadAllBytes(file))); } catch { }

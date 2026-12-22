@@ -89,6 +89,7 @@ public sealed class UpdateWindow : Window
         Closing += (_, e) => { if (!_reallyClose && !Dispatcher.HasShutdownStarted && Application.Current?.MainWindow is { IsVisible: true }) { e.Cancel = true; Hide(); } };
         SourceInitialized += (_, _) => WindowFit.PaintFrame(this);
         WindowFit.KeepOwnerVisible(this);
+        Closed += (_, _) => Progress(false, null);
         SetChecking();
     }
 
@@ -120,6 +121,9 @@ public sealed class UpdateWindow : Window
         _track.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         _percent.Visibility = show && fraction is not null ? Visibility.Visible : Visibility.Collapsed;
         _indeterminate = show && fraction is null;
+        // A barra que corre não pode ficar animando escondida: animação ligada faz o WPF redesenhar o tempo todo.
+        if (_fill.RenderTransform is TranslateTransform running) running.BeginAnimation(TranslateTransform.XProperty, null);
+        _fill.RenderTransform = Transform.Identity;
         if (!show) return;
         if (fraction is { } f) { SetFill(f); return; }
         // Sem porcentagem: um trecho verde corre pela barra.

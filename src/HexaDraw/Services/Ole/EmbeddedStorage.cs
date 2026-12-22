@@ -41,8 +41,11 @@ public static class EmbeddedStorage
         var hexa = TryRead(storage, HexaStream);
         if (contents is not null && CdxFile.LooksLikeCdx(contents))
         {
-            result.Cdx = CdxFile.ReadDocument(contents);
+            // Modo de compatibilidade: o desenho entra como o outro editor fez, e o CONTENTS original é a base da gravação.
+            try { result.Cdx = CdxCompat.Read(contents); }
+            catch (Exception) { result.Cdx = CdxFile.ReadDocument(contents); }
             result.Molecule = result.Cdx.Molecule;
+            if (result.Cdx.Style is { } own) result.Style = own;
             // Desenhos em CDX podem estar longe da origem: centraliza na página e lembra o deslocamento.
             if (!result.Molecule.IsEmpty)
             {
@@ -65,11 +68,30 @@ public static class EmbeddedStorage
             {
                 result.Molecule = DocumentFile.Deserialize(json, out DrawingStyle savedStyle);
                 result.Style = savedStyle;
+                // Desenho feito no HexaDraw (sem origem CDX): a gravação continua a do HexaDraw. Vindo de um CDX: o original é a base.
+                if (contents is not null && CdxFile.LooksLikeCdx(contents))
+                {
+                    if (CdxCompat.HasOrigin(result.Molecule)) result.Molecule.CdxSource = contents;
+                    else
+                    {
+                        // Desenho do HexaDraw: a gravação monta o CDX completo de novo. Objeto salvo por versão antiga com
+                        // conteúdo guardado sem mostrar: continua a gravação antiga, que o devolve intacto.
+                        var legacy = CdxFile.ReadDocument(contents);
+                        result.Cdx = legacy.HiddenCount > 0 ? legacy : null;
+                    }
+                }
                 var off = header.FirstOrDefault(h => h.StartsWith("offset:"))?[7..].Split(',');
                 result.Offset = off is { Length: 2 } && double.TryParse(off[0], System.Globalization.CultureInfo.InvariantCulture, out var ox) && double.TryParse(off[1], System.Globalization.CultureInfo.InvariantCulture, out var oy) ? new System.Windows.Vector(ox, oy) : default;
             }
         }
+        KeepOffset(result);
         return result;
+    }
+
+    /// <summary>Lembra no desenho o deslocamento da página, para copiar dele um CDX nas coordenadas do original.</summary>
+    private static void KeepOffset(EmbeddedDrawing d)
+    {
+        if (d.Molecule.CdxSource is not null) d.Molecule.CdxOffset = d.Offset;
     }
 
     public static void Save(IStorage storage, EmbeddedDrawing d)
@@ -79,9 +101,11 @@ public static class EmbeddedStorage
         var cf = ClipboardService.RegisterFormat(d.IsCdxObject ? CdxFile.ClipboardFormat : DocumentFile.ClipboardFormat);
         Native.WriteFmtUserTypeStg(storage, cf, d.IsCdxObject ? CdxInterop.UserType : OleRegistration.StoredUserType);
         byte[] contents;
+        var shift = d.Molecule.CdxOffset;
+        d.Molecule.CdxOffset = default;
         d.Molecule.Translate(-d.Offset.X, -d.Offset.Y);
         try { contents = CdxFile.Write(d.Molecule, d.Cdx); }
-        finally { d.Molecule.Translate(d.Offset.X, d.Offset.Y); }
+        finally { d.Molecule.Translate(d.Offset.X, d.Offset.Y); d.Molecule.CdxOffset = shift; }
         Write(storage, ContentsStream, contents);
         var json = DocumentFile.Serialize(d.Molecule, d.Style);
         Write(storage, HexaStream, Encoding.UTF8.GetBytes($"cdx-sha256:{Fingerprint(contents)};offset:{d.Offset.X.ToString(System.Globalization.CultureInfo.InvariantCulture)},{d.Offset.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}\n{json}"));

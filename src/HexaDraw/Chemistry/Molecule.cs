@@ -35,6 +35,22 @@ public sealed class Atom
     /// <summary>Tamanho do rótulo em pontos; null = o do estilo do documento.</summary>
     public double? FontSize { get; set; }
 
+    /// <summary>Objeto do CDX de onde o átomo veio (modo de compatibilidade); null = criado no HexaDraw.</summary>
+    public uint? CdxId { get; set; }
+    /// <summary>
+    /// Rótulo como veio do outro editor (texto com marcação), desenhado do jeito que está, sem as regras do HexaDraw
+    /// (hidrogênios, ordem, carga). "" = o átomo não mostra rótulo. Vale enquanto elemento e carga forem os de
+    /// <see cref="LabelFor"/>: trocando o elemento, o HexaDraw volta a montar o rótulo.
+    /// </summary>
+    public string? Label { get; set; }
+    /// <summary>Caixa do rótulo em relação ao átomo, em comprimentos de ligação (a posição exata do outro editor).</summary>
+    public Rect? LabelBox { get; set; }
+    /// <summary>Elemento e carga para os quais o rótulo original vale ("N|0").</summary>
+    public string? LabelFor { get; set; }
+
+    /// <summary>O rótulo original ainda vale (elemento e carga não mudaram).</summary>
+
+
     public Point Position
     {
         get => new(X, Y);
@@ -57,6 +73,8 @@ public sealed class Bond
     public string? Color { get; set; }
     /// <summary>Grossura do traço em relação ao estilo do documento (1 = normal); null = normal.</summary>
     public double? Width { get; set; }
+    /// <summary>Espessura do negrito e da cunha relativa à do estilo (vinda do CDX); sem valor, acompanha a raiz de <see cref="Width"/>.</summary>
+    public double? Bold { get; set; }
     /// <summary>1, 2 ou 3.</summary>
     public int Order { get; set; }
     /// <summary>Cunha e tracejado começam em <see cref="A"/> (o estereocentro).</summary>
@@ -68,6 +86,10 @@ public sealed class Bond
     public int Dashes { get; set; }
     /// <summary>Dupla fora do anel: a segunda linha vai para o outro lado.</summary>
     public bool FlipSide { get; set; }
+    /// <summary>Objeto do CDX de onde a ligação veio (modo de compatibilidade).</summary>
+    public uint? CdxId { get; set; }
+    /// <summary>Lado da segunda linha da dupla como veio do CDX: 0 = centrada, 1 = à direita, 2 = à esquerda (de A para B); null = o HexaDraw decide.</summary>
+    public int? Side { get; set; }
 
     public Atom Other(Atom atom) => atom == A ? B : A;
     public bool Has(Atom atom) => atom == A || atom == B;
@@ -77,7 +99,7 @@ public sealed class Bond
 /// Tipo da seta. Reação (→), equilíbrio com meias setas (⇌), equilíbrio com setas cheias (⇄), retrossíntese (⇒),
 /// ressonância (↔), meia seta (⇀, movimento de um elétron) e "não ocorre" (→ cortada).
 /// </summary>
-public enum ArrowKind { Reaction, Equilibrium, Retrosynthesis, Resonance, Half, EquilibriumFull, NoReaction }
+public enum ArrowKind { Reaction, Equilibrium, Retrosynthesis, Resonance, Half, EquilibriumFull, NoReaction, Dipole, NoReactionHash }
 
 /// <summary>Ponta da seta: cheia (padrão), cheia grande, aberta (só os traços) ou vazada (contorno).</summary>
 public enum ArrowHead { Standard, Large, Open, Hollow }
@@ -98,24 +120,44 @@ public sealed class Arrow
     public int Group { get; set; }
     public string? Color { get; set; }
     public double? Width { get; set; }
+    /// <summary>Objeto do CDX de onde a seta veio (modo de compatibilidade).</summary>
+    public uint? CdxId { get; set; }
+    /// <summary>
+    /// Tamanho da ponta gravado no CDX, em grossuras da linha da seta: comprimento, meia largura e recuo do meio.
+    /// Null usa o tamanho do HexaDraw, que acompanha o comprimento da ligação.
+    /// </summary>
+    public ArrowHeadSize? HeadSize { get; set; }
+    /// <summary>Tamanho da ponta do arquivo, enquanto combina com o tipo de ponta escolhido (grande ou não).</summary>
+    public ArrowHeadSize? OwnHead => HeadSize is { } h && (Head == ArrowHead.Large) == (h.Length >= 15) ? h : null;
+
+    /// <summary>
+    /// Ponta que o HexaDraw desenha e grava: a do arquivo, ou a de costume do formato CDX, medida pela grossura da linha
+    /// (comprimento 10, meia largura 2,5 e recuo 8,75 grossuras; a grande, 16, 4 e 14).
+    /// </summary>
+    public ArrowHeadSize EffectiveHead => OwnHead ?? (Head == ArrowHead.Large ? new ArrowHeadSize(16, 4, 14) : new ArrowHeadSize(10, 2.5, 8.75));
 
     /// <summary>Setas duplas (equilíbrio, retrossíntese) ficam retas: a curva vale para as simples.</summary>
-    public bool CanBend => Kind is ArrowKind.Reaction or ArrowKind.Half or ArrowKind.Resonance or ArrowKind.NoReaction;
+    public bool CanBend => Kind is ArrowKind.Reaction or ArrowKind.Half or ArrowKind.Resonance or ArrowKind.NoReaction or ArrowKind.NoReactionHash or ArrowKind.Dipole;
 
     public Arrow Clone() => new()
     {
-        X1 = X1, Y1 = Y1, X2 = X2, Y2 = Y2, Kind = Kind, Head = Head, Bend = Bend, Group = Group, Color = Color, Width = Width,
+        X1 = X1, Y1 = Y1, X2 = X2, Y2 = Y2, Kind = Kind, Head = Head, Bend = Bend, Group = Group, Color = Color, Width = Width, CdxId = CdxId, HeadSize = HeadSize,
     };
 }
+
+/// <summary>Ponta de seta medida em grossuras da linha (como no formato CDX): comprimento, meia largura e recuo do meio.</summary>
+public readonly record struct ArrowHeadSize(double Length, double Half, double Center);
 
 /// <summary>Fundo colorido de um anel (por exemplo, benzeno em verde-pastel), com a cor em #RRGGBB.</summary>
 public sealed class RingFill(IEnumerable<Atom> atoms, string color)
 {
     public List<Atom> Atoms { get; } = atoms.ToList();
     public string Color { get; set; } = color;
+    /// <summary>Id da área colorida no CDX de origem (modo de compatibilidade).</summary>
+    public uint? CdxId { get; set; }
 }
 
-public enum ShapeKind { Rectangle, RoundedRectangle, Ellipse, Line, Triangle, Apparatus, Hose, Brackets, Parens, Text, Brace }
+public enum ShapeKind { Rectangle, RoundedRectangle, Ellipse, Line, Triangle, Apparatus, Hose, Brackets, Parens, Text, Brace, Curve }
 
 /// <summary>Estilo da sombra de uma forma: suave, sólida, longa, brilho em volta ou interna.</summary>
 public enum ShadowStyle { Soft, Hard, Long, Glow, Inner }
@@ -137,6 +179,10 @@ public sealed class Shape
     /// <summary>Cor do preenchimento; null = cor da página (quando Filled).</summary>
     public string? Fill { get; set; }
     public double? Width { get; set; }
+    /// <summary>Traço tracejado (linhas, contornos e curvas).</summary>
+    public bool Dashed { get; set; }
+    /// <summary>Linha ondulada.</summary>
+    public bool Wavy { get; set; }
     /// <summary>Colchetes e parênteses: texto embaixo, à direita (polímero: "n") e em cima, à direita (intermediário: "‡").</summary>
     public string? Below { get; set; }
     public string? Above { get; set; }
@@ -190,6 +236,9 @@ public sealed class Shape
     public bool RouteBehind { get; set; }
     public int RouteKey { get; set; }
 
+    /// <summary>Objeto do CDX de onde a forma veio (modo de compatibilidade).</summary>
+    public uint? CdxId { get; set; }
+
     public Rect Rect => Kind == ShapeKind.Hose ? Drawing.Hoses.Bounds(this) : new(new Point(X1, Y1), new Point(X2, Y2));
 }
 
@@ -209,6 +258,10 @@ public sealed class HaptoBond
     public Atom Metal { get; set; }
     /// <summary>Círculo aromático dentro do anel (Cp, areno), em perspectiva como o anel.</summary>
     public bool Circle { get; set; }
+    /// <summary>Id do nó de ligação múltipla no CDX de origem (a ligação comum vai do metal até ele).</summary>
+    /// <summary>Ligação de posição variável (o substituinte em qualquer átomo do anel): corta as linhas do anel que cruza.</summary>
+    public bool Variable { get; set; }
+    public uint? CdxId { get; set; }
     public int Hapticity => Atoms.Count;
 
     public Point Center => new(Atoms.Average(a => a.X), Atoms.Average(a => a.Y));
@@ -223,6 +276,15 @@ public sealed class Molecule
     public List<Bond> Bonds { get; } = [];
     public List<Arrow> Arrows { get; } = [];
     public List<Shape> Shapes { get; } = [];
+
+    /// <summary>
+    /// Arquivo CDX de onde o desenho veio (modo de compatibilidade). Na gravação ele é a base: o que não mudou sai igual.
+    /// Não vai para o arquivo .hxd; volta a ser preenchido ao abrir o CDX de novo.
+    /// </summary>
+    public byte[]? CdxSource { get; set; }
+
+    /// <summary>Quanto o desenho foi deslocado na página em relação ao <see cref="CdxSource"/> (objetos do Word são centralizados).</summary>
+    public Vector CdxOffset { get; set; }
     public List<HaptoBond> Haptos { get; } = [];
 
     /// <summary>Anéis com o fundo pintado (painel de formatação), desenhados por baixo das ligações.</summary>
@@ -247,11 +309,51 @@ public sealed class Molecule
         return bond;
     }
 
-    public IEnumerable<Bond> BondsOf(Atom a) => Bonds.Where(b => b.Has(a));
+    // Índice átomo → ligações, válido só dentro de Indexed() (desenho, propriedades): sem ele, achar os vizinhos de um
+    // átomo percorre todas as ligações, e o desenho de um documento grande fica quadrático.
+    private Dictionary<Atom, List<Bond>>? _index;
+    private int _indexDepth;
 
-    public IEnumerable<Atom> Neighbors(Atom a) => Bonds.Where(b => b.Has(a)).Select(b => b.Other(a));
+    /// <summary>
+    /// Enquanto o objeto devolvido não for descartado, vizinhos, ligações do átomo e grau vêm de um índice montado uma
+    /// vez. Só para trechos que leem a molécula sem mudar átomos nem ligações.
+    /// </summary>
+    public IDisposable Indexed()
+    {
+        if (_indexDepth++ == 0)
+        {
+            var ix = new Dictionary<Atom, List<Bond>>(Atoms.Count);
+            foreach (var b in Bonds)
+            {
+                if (!ix.TryGetValue(b.A, out var la)) ix[b.A] = la = new List<Bond>(4);
+                la.Add(b);
+                if (b.B == b.A) continue;
+                if (!ix.TryGetValue(b.B, out var lb)) ix[b.B] = lb = new List<Bond>(4);
+                lb.Add(b);
+            }
+            _index = ix;
+        }
+        return new IndexScope(this);
+    }
 
-    public int Degree(Atom a) => Bonds.Count(b => b.Has(a));
+    private sealed class IndexScope(Molecule m) : IDisposable
+    {
+        private bool _done;
+        public void Dispose()
+        {
+            if (_done) return;
+            _done = true;
+            if (--m._indexDepth == 0) m._index = null;
+        }
+    }
+
+    public IEnumerable<Bond> BondsOf(Atom a) =>
+        _index is { } ix ? (ix.TryGetValue(a, out var l) ? l : []) : Bonds.Where(b => b.Has(a));
+
+    public IEnumerable<Atom> Neighbors(Atom a) =>
+        _index is { } ix ? (ix.TryGetValue(a, out var l) ? l.Select(b => b.Other(a)) : []) : Bonds.Where(b => b.Has(a)).Select(b => b.Other(a));
+
+    public int Degree(Atom a) => _index is { } ix ? (ix.TryGetValue(a, out var l) ? l.Count : 0) : Bonds.Count(b => b.Has(a));
 
     public void RemoveAtom(Atom a)
     {
@@ -269,7 +371,13 @@ public sealed class Molecule
             if (end.Element == "C" && end.Charge == 0 && Degree(end) == 0) Atoms.Remove(end);
     }
 
-    public int BondOrderSum(Atom a) => Bonds.Where(b => b.Has(a)).Sum(b => b.Order);
+    public int BondOrderSum(Atom a) => BondsOf(a).Sum(b => b.Order);
+
+    /// <summary>Chave do rótulo original: elemento, carga e soma das ligações. Mudou algo, o rótulo volta às regras do HexaDraw.</summary>
+    public string LabelKey(Atom a) => $"{a.Element}|{a.Charge}|{BondOrderSum(a)}";
+
+    /// <summary>Rótulo vindo de um arquivo CDX que ainda vale (o átomo não foi alterado desde a leitura).</summary>
+    public bool HasVerbatimLabel(Atom a) => a.Label is not null && a.LabelFor == LabelKey(a);
 
     /// <summary>
     /// Ligação de coordenação: com um metal ou desenhada como dativa. A dativa não gasta valência (aqua, amin,
@@ -282,9 +390,8 @@ public sealed class Molecule
     private (int Covalent, int Coordination) Usage(Atom a)
     {
         int covalent = a.Radicals, coordination = 0;
-        foreach (var b in Bonds)
+        foreach (var b in BondsOf(a))
         {
-            if (!b.Has(a)) continue;
             // Dativa: o par de elétrons é do doador, então não gasta valência de ninguém (H2O→M continua H2O).
             if (b.Stereo == BondStereo.Dative) continue;
             if (IsCoordination(b)) coordination += b.Order;
@@ -297,11 +404,11 @@ public sealed class Molecule
 
     /// <summary>O átomo "sp3" de um anel háptico ímpar: o primeiro do anel sem dupla com outro átomo do anel.</summary>
     private bool InCircleRing(Atom a) =>
-        Haptos.Any(h => h.Circle && h.Atoms.Contains(a)) && !Bonds.Any(b => b.Order >= 2 && b.Has(a));
+        Haptos.Any(h => h.Circle && h.Atoms.Contains(a)) && !BondsOf(a).Any(b => b.Order >= 2);
 
     private bool IsHaptoRadical(Atom a) =>
         Haptos.Any(h => !h.Circle && h.Atoms.Count % 2 == 1 && h.Atoms.Contains(a)
-            && h.Atoms.FirstOrDefault(x => !Bonds.Any(b => b.Order >= 2 && b.Has(x) && h.Atoms.Contains(b.Other(x)))) == a);
+            && h.Atoms.FirstOrDefault(x => !BondsOf(x).Any(b => b.Order >= 2 && h.Atoms.Contains(b.Other(x)))) == a);
 
     /// <summary>
     /// Hidrogênios implícitos pela valência, levando a carga em conta (N⁺ faz 4 ligações, O⁻ faz 1). Metais não
@@ -390,16 +497,19 @@ public sealed class Molecule
     public List<Atom>? SmallestRing(Bond bond, int maxSize = 8)
     {
         var parent = new Dictionary<Atom, Atom?> { [bond.A] = null };
+        var depth = new Dictionary<Atom, int> { [bond.A] = 0 };
         var queue = new Queue<Atom>([bond.A]);
         while (queue.Count > 0)
         {
             var current = queue.Dequeue();
+            if (depth[current] >= maxSize - 1) continue;
             foreach (var b in BondsOf(current))
             {
                 if (b == bond) continue;
                 var next = b.Other(current);
                 if (parent.ContainsKey(next)) continue;
                 parent[next] = current;
+                depth[next] = depth[current] + 1;
                 if (next == bond.B)
                 {
                     var path = new List<Atom>();
@@ -425,26 +535,29 @@ public sealed class Molecule
             copy.Atoms.Add(c);
         }
         foreach (var b in Bonds)
-            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Dashes = b.Dashes, FlipSide = b.FlipSide });
+            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Bold = b.Bold, Dashes = b.Dashes, FlipSide = b.FlipSide, CdxId = b.CdxId, Side = b.Side });
         foreach (var r in Arrows)
             copy.Arrows.Add(r.Clone());
         foreach (var s in Shapes) copy.Shapes.Add(CopyShape(s));
         var m = map;
-        foreach (var h in Haptos) copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => m[x]), m[h.Metal]) { Circle = h.Circle });
-        foreach (var f in RingFills) copy.RingFills.Add(new RingFill(f.Atoms.Select(x => m[x]), f.Color));
+        foreach (var h in Haptos) copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => m[x]), m[h.Metal]) { Circle = h.Circle, CdxId = h.CdxId, Variable = h.Variable });
+        foreach (var f in RingFills) copy.RingFills.Add(new RingFill(f.Atoms.Select(x => m[x]), f.Color) { CdxId = f.CdxId });
+        copy.CdxSource = CdxSource;
+        copy.CdxOffset = CdxOffset;
         return copy;
     }
 
     private static Shape CopyShape(Shape s) =>
         new()
         {
-            Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, ShadowStyle = s.ShadowStyle, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width, Below = s.Below, Above = s.Above, Text = s.Text, Font = s.Font, FontSize = s.FontSize, Align = s.Align,
+            Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, ShadowStyle = s.ShadowStyle, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width, Dashed = s.Dashed, Wavy = s.Wavy, Below = s.Below, Above = s.Above, Text = s.Text, Font = s.Font, FontSize = s.FontSize, Align = s.Align,
             Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level, Solid = s.Solid, SolidLevel = s.SolidLevel, Paper = s.Paper, Flow = s.Flow, Open = s.Open, Half = s.Half, Stir = s.Stir,
-            Id = s.Id, LinkA = s.LinkA, LinkB = s.LinkB, DirA = s.DirA, DirB = s.DirB,
+            Id = s.Id, LinkA = s.LinkA, LinkB = s.LinkB, DirA = s.DirA, DirB = s.DirB, CdxId = s.CdxId,
         };
 
     private static Atom CopyAtom(Atom a) =>
-        new() { Element = a.Element, X = a.X, Y = a.Y, Charge = a.Charge, Radicals = a.Radicals, LonePairs = a.LonePairs, CircledCharge = a.CircledCharge, Highlight = a.Highlight, Group = a.Group, Color = a.Color, Font = a.Font, FontSize = a.FontSize };
+        new() { Element = a.Element, X = a.X, Y = a.Y, Charge = a.Charge, Radicals = a.Radicals, LonePairs = a.LonePairs, CircledCharge = a.CircledCharge, Highlight = a.Highlight, Group = a.Group, Color = a.Color, Font = a.Font, FontSize = a.FontSize,
+            CdxId = a.CdxId, Label = a.Label, LabelBox = a.LabelBox, LabelFor = a.LabelFor };
 
     /// <summary>Cópia só dos átomos escolhidos e das ligações entre eles.</summary>
     public Molecule Subset(IReadOnlySet<Atom> atoms, IEnumerable<Arrow>? arrows = null, IEnumerable<Shape>? shapes = null)
@@ -458,14 +571,17 @@ public sealed class Molecule
             copy.Atoms.Add(c);
         }
         foreach (var b in Bonds.Where(b => atoms.Contains(b.A) && atoms.Contains(b.B)))
-            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Dashes = b.Dashes, FlipSide = b.FlipSide });
+            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Bold = b.Bold, Dashes = b.Dashes, FlipSide = b.FlipSide, CdxId = b.CdxId, Side = b.Side });
         foreach (var r in arrows ?? [])
             copy.Arrows.Add(r.Clone());
         foreach (var s in shapes ?? []) copy.Shapes.Add(CopyShape(s));
         foreach (var h in Haptos.Where(h => atoms.Contains(h.Metal) && h.Atoms.All(atoms.Contains)))
-            copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => map[x]), map[h.Metal]) { Circle = h.Circle });
+            copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => map[x]), map[h.Metal]) { Circle = h.Circle, CdxId = h.CdxId, Variable = h.Variable });
         foreach (var f in RingFills.Where(f => f.Atoms.All(atoms.Contains)))
-            copy.RingFills.Add(new RingFill(f.Atoms.Select(x => map[x]), f.Color));
+            copy.RingFills.Add(new RingFill(f.Atoms.Select(x => map[x]), f.Color) { CdxId = f.CdxId });
+        // Copiar parte de um esquema vindo de um CDX: o original é a base, e só o que foi copiado fica.
+        copy.CdxSource = CdxSource;
+        copy.CdxOffset = CdxOffset;
         return copy;
     }
 

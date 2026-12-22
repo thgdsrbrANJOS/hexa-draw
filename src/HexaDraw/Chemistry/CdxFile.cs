@@ -19,8 +19,14 @@ public sealed class CdxDocument
     /// <summary>Objetos da página que o HexaDraw não importou, guardados byte a byte.</summary>
     public List<byte[]> Passthrough { get; } = [];
     public uint MaxId { get; init; }
+    /// <summary>Bytes originais do CDX (modo de compatibilidade): a base da regravação.</summary>
+    public byte[]? Original { get; init; }
+    /// <summary>Lido no modo de compatibilidade (rótulos e objetos como vieram).</summary>
+    public bool Faithful { get; init; }
     /// <summary>Quantos objetos ficaram guardados sem aparecer no HexaDraw (legendas, por exemplo).</summary>
     public int HiddenCount => Passthrough.Count;
+    /// <summary>Estilo de desenho do próprio arquivo (comprimento de ligação, espessuras, tracejado, fonte), no modo de compatibilidade.</summary>
+    public Drawing.DrawingStyle? Style { get; init; }
 }
 
 /// <summary>
@@ -62,12 +68,19 @@ public static class CdxFile
     {
         if (!LooksLikeCdx(data)) return null;
         var root = Parse(data, out _);
-        var doc = root.Children.FirstOrDefault(o => o.Tag == ObjDocument);
-        return doc?.Get(PropHexaDocument) is { } raw ? Encoding.UTF8.GetString(raw) : null;
+        // Nos arquivos com o cabeçalho de costume (22 bytes e logo o documento), as propriedades do documento caem na raiz.
+        var doc = root.Children.FirstOrDefault(o => o.Tag == ObjDocument) ?? root;
+        return doc.Get(PropHexaDocument) is { } raw ? Encoding.UTF8.GetString(raw) : null;
     }
 
     public static byte[] Write(Molecule mol, CdxDocument? template = null, string? embedded = null)
     {
+        // Desenho aberto de um CDX de outro editor: regrava a partir do arquivo original, sem perder nada.
+        var source = template is { Faithful: true, Original: { } original } ? original : mol.CdxSource;
+        if (source is not null && LooksLikeCdx(source)) return CdxCompat.Write(source, mol, embedded);
+        // Desenho do HexaDraw: CDX completo (rótulos com fonte e índices, legendas, setas curvas, chaves, molduras) a partir de um documento em branco.
+        if (template is null) return CdxCompat.Write(CdxCompat.Blank(mol), mol, embedded);
+
         var ppb = template?.PointsPerBond ?? DefaultPointsPerBond;
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
@@ -269,7 +282,7 @@ public static class CdxFile
 
         // Escala: a mediana das ligações das moléculas (fora das abreviações), em pontos.
         var positions = new Dictionary<uint, (double X, double Y)>();
-        foreach (var n in doc.Descendants().Where(o => o.Tag == ObjNode && !InsideNode(o)))
+        foreach (var n in doc.Descendants().Where(o => o.Tag == ObjNode && !InsideNode(o) && o.Int16(PropNodeType, 1) is not (10 or 11)))
             if (Position(n) is { } p) positions[n.Id] = p;
         var lengths = new List<double>();
         foreach (var b in doc.Descendants().Where(o => o.Tag == ObjBond && !InsideNode(o)))
@@ -360,7 +373,7 @@ public static class CdxFile
             foreach (var n in fragment.Children.Where(c => c.Tag == ObjNode))
             {
                 var type = n.Int16(PropNodeType, 1);
-                if (type == 12) continue;   // ponto de conexão externo
+                if (type is 12 or 10 or 11) continue;   // ponto de conexão externo e nós de ligação múltipla (hápticas)
                 var (x, y) = Position(n) ?? (0, 0);
                 var z = n.Int16(PropNodeElement, 6);
                 var atom = mol.AddAtom(x / ppb, y / ppb, Elements.Symbol(z) ?? "C");
@@ -378,6 +391,19 @@ public static class CdxFile
                 if (!atoms.TryGetValue(i, out var a) || !atoms.TryGetValue(j, out var c) || a == c) continue;
                 var bond = AddBond(b, a, c);
                 if (bond is not null) bonds.Add((bond, i, j));
+            }
+            // Ligação háptica: ligação comum do metal até o nó de ligação múltipla, que lista os átomos do anel.
+            foreach (var n in fragment.Children.Where(c => c.Tag == ObjNode && c.Int16(PropNodeType, 1) is 10 or 11))
+            {
+                if (n.Get(0x0432) is not { Length: >= 6 } v) continue;
+                var ring = new List<Atom>();
+                for (var p = 2; p + 4 <= v.Length; p += 4) if (atoms.TryGetValue(BitConverter.ToUInt32(v, p), out var ra)) ring.Add(ra);
+                if (ring.Count < 2) continue;
+                foreach (var b in fragment.Children.Where(c => c.Tag == ObjBond && (c.UInt32(PropBondBegin) == n.Id || c.UInt32(PropBondEnd) == n.Id)))
+                {
+                    var other = b.UInt32(PropBondBegin) == n.Id ? b.UInt32(PropBondEnd) : b.UInt32(PropBondBegin);
+                    if (other is { } o && atoms.TryGetValue(o, out var metal) && !ring.Contains(metal)) mol.Haptos.Add(new HaptoBond(ring, metal));
+                }
             }
             foreach (var (inner, placeholder) in nicknames) Expand(inner, placeholder);
             return atoms.Count > 0;
