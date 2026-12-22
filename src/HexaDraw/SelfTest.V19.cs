@@ -31,6 +31,7 @@ public static partial class SelfTest
         Try(report, "Exportação CDX que os outros editores abrem iguais (dipolo, fundos, cores, Symbol, legendas, radical, rótulos)", () => CdxExportRulesTest());
         Try(report, "Átomo pelas ligações e ondulado vermelho no errado", () => AtomInterpretationTest());
         Try(report, "Configurações com abas e modo de compatibilidade", () => SettingsAndCompatUiTest(main, folder));
+        Run195Tests(main, folder, report);
     }
 
 

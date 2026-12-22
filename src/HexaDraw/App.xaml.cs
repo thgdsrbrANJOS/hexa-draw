@@ -45,7 +45,8 @@ public partial class App : Application
         // --update-check <relatório>: procura, baixa e deixa a versão nova para entrar ao sair (teste do atualizador).
         if (Array.IndexOf(e.Args, "--update-check") is var uc and >= 0 && uc + 1 < e.Args.Length)
         {
-            var r = await Services.Updater.CheckAndDownloadAsync();
+            var r = await Services.Updater.CheckAsync();
+            if (r == Services.Updater.Result.Available) r = await Services.Updater.DownloadAsync();
             File.WriteAllText(e.Args[uc + 1], $"instalado={Services.Updater.IsInstalled} versao={Services.Updater.Manager.CurrentVersion} fonte={Services.Updater.SourceName} resultado={r} pronta={Services.Updater.ReadyVersion} erro={Services.Updater.LastError}");
             Shutdown(0);
             return;

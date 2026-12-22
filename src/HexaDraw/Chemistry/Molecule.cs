@@ -13,7 +13,24 @@ public enum BondStereo { None, Wedge, Hash, Wavy, Dashed, Bold, Dative, Variable
 /// <summary>Átomo. As coordenadas são em "comprimentos de ligação" (1,0 = uma ligação), com o y para baixo.</summary>
 public sealed class Atom
 {
-    public string Element { get; set; } = "C";
+    private string _element = "C";
+    public string Element
+    {
+        get => _element;
+        set
+        {
+            // Trocou o elemento: as escolhas de escrita do rótulo antigo não valem mais.
+            if (_element != value) { ShowLabel = false; Interpret = null; }
+            _element = value;
+        }
+    }
+    /// <summary>Carbono com o rótulo à vista (CH3, CH2), escrito pelo usuário; os hidrogênios seguem as ligações.</summary>
+    public bool ShowLabel { get; set; }
+    /// <summary>
+    /// Interpretar o que foi escrito no rótulo (CH3 é metila, OH- tem carga). Falso: o texto fica exatamente como o usuário
+    /// digitou, sem hidrogênios, índices nem estrutura. Null = ainda não escolhido (interpreta).
+    /// </summary>
+    public bool? Interpret { get; set; }
     public double X { get; set; }
     public double Y { get; set; }
     public int Charge { get; set; }
@@ -191,6 +208,8 @@ public sealed class Shape
     public string? Font { get; set; }
     public double? FontSize { get; set; }
     public int Align { get; set; }
+    /// <summary>Caixa de texto: interpretar fórmulas e cargas (CH3 → CH₃, OH- → OH⁻). Falso: fica como foi digitado. Null = texto de antes desta escolha.</summary>
+    public bool? Interpret { get; set; }
 
     // Vidraria e equipamentos (Kind = Apparatus): a caixa X1..X2 é o retângulo da peça já girada.
     /// <summary>Identificador da peça na biblioteca de vidraria (por exemplo "rbf-1").</summary>
@@ -371,13 +390,16 @@ public sealed class Molecule
             if (end.Element == "C" && end.Charge == 0 && Degree(end) == 0) Atoms.Remove(end);
     }
 
+    /// <summary>Escolha do documento: nada do que for escrito nele é interpretado (fórmulas, cargas, grupos).</summary>
+    public bool KeepTextRaw { get; set; }
+
     public int BondOrderSum(Atom a) => BondsOf(a).Sum(b => b.Order);
 
     /// <summary>Chave do rótulo original: elemento, carga e soma das ligações. Mudou algo, o rótulo volta às regras do HexaDraw.</summary>
     public string LabelKey(Atom a) => $"{a.Element}|{a.Charge}|{BondOrderSum(a)}";
 
     /// <summary>Rótulo vindo de um arquivo CDX que ainda vale (o átomo não foi alterado desde a leitura).</summary>
-    public bool HasVerbatimLabel(Atom a) => a.Label is not null && a.LabelFor == LabelKey(a);
+    public bool HasVerbatimLabel(Atom a) => a.Interpret is null && !a.ShowLabel && a.Label is not null && a.LabelFor == LabelKey(a);
 
     /// <summary>
     /// Ligação de coordenação: com um metal ou desenhada como dativa. A dativa não gasta valência (aqua, amin,
@@ -544,19 +566,20 @@ public sealed class Molecule
         foreach (var f in RingFills) copy.RingFills.Add(new RingFill(f.Atoms.Select(x => m[x]), f.Color) { CdxId = f.CdxId });
         copy.CdxSource = CdxSource;
         copy.CdxOffset = CdxOffset;
+        copy.KeepTextRaw = KeepTextRaw;
         return copy;
     }
 
     private static Shape CopyShape(Shape s) =>
         new()
         {
-            Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, ShadowStyle = s.ShadowStyle, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width, Dashed = s.Dashed, Wavy = s.Wavy, Below = s.Below, Above = s.Above, Text = s.Text, Font = s.Font, FontSize = s.FontSize, Align = s.Align,
+            Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, ShadowStyle = s.ShadowStyle, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width, Dashed = s.Dashed, Wavy = s.Wavy, Below = s.Below, Above = s.Above, Text = s.Text, Font = s.Font, FontSize = s.FontSize, Align = s.Align, Interpret = s.Interpret,
             Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level, Solid = s.Solid, SolidLevel = s.SolidLevel, Paper = s.Paper, Flow = s.Flow, Open = s.Open, Half = s.Half, Stir = s.Stir,
             Id = s.Id, LinkA = s.LinkA, LinkB = s.LinkB, DirA = s.DirA, DirB = s.DirB, CdxId = s.CdxId,
         };
 
     private static Atom CopyAtom(Atom a) =>
-        new() { Element = a.Element, X = a.X, Y = a.Y, Charge = a.Charge, Radicals = a.Radicals, LonePairs = a.LonePairs, CircledCharge = a.CircledCharge, Highlight = a.Highlight, Group = a.Group, Color = a.Color, Font = a.Font, FontSize = a.FontSize,
+        new() { Element = a.Element, ShowLabel = a.ShowLabel, Interpret = a.Interpret, X = a.X, Y = a.Y, Charge = a.Charge, Radicals = a.Radicals, LonePairs = a.LonePairs, CircledCharge = a.CircledCharge, Highlight = a.Highlight, Group = a.Group, Color = a.Color, Font = a.Font, FontSize = a.FontSize,
             CdxId = a.CdxId, Label = a.Label, LabelBox = a.LabelBox, LabelFor = a.LabelFor };
 
     /// <summary>Cópia só dos átomos escolhidos e das ligações entre eles.</summary>
@@ -582,6 +605,7 @@ public sealed class Molecule
         // Copiar parte de um esquema vindo de um CDX: o original é a base, e só o que foi copiado fica.
         copy.CdxSource = CdxSource;
         copy.CdxOffset = CdxOffset;
+        copy.KeepTextRaw = KeepTextRaw;
         return copy;
     }
 

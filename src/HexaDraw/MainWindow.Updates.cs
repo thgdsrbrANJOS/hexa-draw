@@ -17,6 +17,7 @@ public partial class MainWindow
     {
         AutoUpdateSwitch.IsChecked = Settings.Current.AutoUpdate;
         SettingsPopup.Opened += (_, _) => RefreshUpdateStatus();
+        SizeChanged += (_, _) => { if (UpdateBadge.IsVisible) RefreshUpdateBadge(); };
         _licenses.AttachUpdates(UpdateStatus, CheckUpdatesButton, () => Settings.Current.AutoUpdate,
             on => { AutoUpdateSwitch.IsChecked = on; OnAutoUpdateChanged(this, new RoutedEventArgs()); },
             () => _ = CheckUpdates(manual: true));
@@ -85,18 +86,31 @@ public partial class MainWindow
     }
 
     private bool _downloading;
+    private UpdateProgress? _progress;
 
     private async Task DownloadUpdate()
     {
         if (_downloading || Updater.AvailableVersion is not { } v) return;
         _downloading = true;
-        UpdateWin.SetDownloading(v, 0);
+        _progress = null;
+        UpdateWin.SetDownloading(v, default);
+        RefreshUpdateBadge();
         UpdateWin.Present(this);
-        var result = await Updater.DownloadAsync(p => Dispatcher.BeginInvoke(() =>
+        // Os avisos chegam de outra linha de execução e em rajada: só o mais novo vai para a tela, um por vez.
+        var pending = false;
+        var result = await Updater.DownloadAsync(p =>
         {
-            UpdateStatus.Text = L.T($"Baixando a versão nova… {p}%", $"Downloading the new version… {p}%");
-            UpdateWin.SetDownloading(v, p);
-        }));
+            _progress = p;
+            if (Interlocked.Exchange(ref pending, true)) return;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, () =>
+            {
+                Interlocked.Exchange(ref pending, false);
+                if (!_downloading || _progress is not { } now) return;
+                UpdateStatus.Text = Views.UpdateWindow.ProgressText(now);
+                UpdateWin.SetDownloading(v, now);
+                RefreshUpdateBadge();
+            });
+        });
         _downloading = false;
         RefreshUpdateStatus();
         if (result == Updater.Result.Ready) OfferRestart(true);
@@ -113,12 +127,25 @@ public partial class MainWindow
     }
 
     /// <summary>Botão largo entre a busca e o GitHub enquanto houver versão nova (baixada ou não).</summary>
+    internal string? BadgeVersionForTest { get; private set; }
+
     private void RefreshUpdateBadge()
     {
         var ready = Updater.ReadyVersion;
-        var available = Updater.AvailableVersion;
+        var available = Updater.AvailableVersion ?? BadgeVersionForTest;
         UpdateBadge.Visibility = ready is null && available is null ? Visibility.Collapsed : Visibility.Visible;
-        UpdateBadgeText.Text = ready is not null
+        // Janela estreita: texto curto e, no limite, só o ícone; a busca continua no meio e nada encosta.
+        var narrow = ActualWidth is > 0 and < 1700;
+        var tiny = ActualWidth is > 0 and < 1180;
+        UpdateBadge.MinWidth = narrow ? 0 : 260;
+        UpdateBadgeText.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
+        UpdateBadgeIcon.Margin = new Thickness(0, 0, tiny ? 0 : 8, 0);
+        UpdateBadgeText.Text = narrow
+            ? _downloading ? _progress is { Preparing: true } ? L.T("Preparando…", "Preparing…") : $"{_progress?.Percent ?? 0}%"
+                : ready is not null ? L.T("Reiniciar", "Restart") : L.T("Atualizar", "Update")
+            : _downloading
+            ? _progress is { Preparing: true } ? L.T("Preparando a atualização…", "Preparing the update…") : L.T($"Baixando a atualização: {_progress?.Percent ?? 0}%", $"Downloading the update: {_progress?.Percent ?? 0}%")
+            : ready is not null
             ? L.T($"Reiniciar e instalar o HexaDraw {ready}", $"Restart and install HexaDraw {ready}")
             : L.T($"Atualização disponível: HexaDraw {available}", $"Update available: HexaDraw {available}");
     }

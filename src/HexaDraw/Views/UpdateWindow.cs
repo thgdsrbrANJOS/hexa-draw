@@ -109,15 +109,20 @@ public sealed class UpdateWindow : Window
     private void SetFill(double fraction)
     {
         _lastFraction = Math.Clamp(fraction, 0, 1);
-        _fill.BeginAnimation(WidthProperty, null);
         _fill.HorizontalAlignment = HorizontalAlignment.Left;
-        _fill.RenderTransform = null;
         var width = Math.Max(0, _track.ActualWidth) * _lastFraction;
-        _fill.BeginAnimation(WidthProperty, new DoubleAnimation(width, TimeSpan.FromMilliseconds(160)));
+        // Parte de onde a barra está agora: limpar a animação antes fazia a barra voltar ao zero a cada aviso.
+        var from = double.IsNaN(_fill.Width) ? 0 : _fill.Width;
+        if (width < from) from = width;
+        _fill.BeginAnimation(WidthProperty, new DoubleAnimation(from, width, TimeSpan.FromMilliseconds(160)));
     }
 
     private void Progress(bool show, double? fraction)
     {
+        if (show && fraction is { } next && _track.Visibility == Visibility.Visible && !_indeterminate) { SetFill(next); return; }
+        // A barra começa do zero (e não do tamanho que tinha no estado anterior).
+        _fill.BeginAnimation(WidthProperty, null);
+        _fill.Width = 0;
         _track.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         _percent.Visibility = show && fraction is not null ? Visibility.Visible : Visibility.Collapsed;
         _indeterminate = show && fraction is null;
@@ -140,6 +145,7 @@ public sealed class UpdateWindow : Window
         _icon.SetResourceReference(TextBlock.ForegroundProperty, accent);
         _title.Text = title;
         _message.Text = message;
+        _downloading = null;
         _buttons.Children.Clear();
     }
 
@@ -162,14 +168,41 @@ public sealed class UpdateWindow : Window
         Footer();
     }
 
-    public void SetDownloading(string version, int percent)
+    private string? _downloading;
+    internal int RebuildsForTest { get; private set; }
+
+    /// <summary>"3,2 de 62,5 MB (5%)" ou, com tudo baixado, a montagem do pacote.</summary>
+    internal static string ProgressText(Services.UpdateProgress p)
     {
+        if (p.Preparing) return L.T("Tudo baixado. Preparando a atualização…", "All downloaded. Preparing the update…");
+        if (p.Total <= 0) return L.T("Começando o download…", "Starting the download…");
+        var (done, total) = (p.Done / 1048576.0, p.Total / 1048576.0);
+        return L.T($"{done:0.0} de {total:0.0} MB ({p.Percent}%)", $"{done:0.0} of {total:0.0} MB ({p.Percent}%)");
+    }
+
+    public void SetDownloading(string version, Services.UpdateProgress p)
+    {
+        // Já baixando: só a barra e o texto mudam (remontar a janela a cada aviso piscava e tirava o foco dos botões).
+        if (_downloading == version)
+        {
+            Progress(true, p.Preparing ? null : p.Fraction);
+            ShowProgressText(p);
+            return;
+        }
         State("\uE896", L.T($"Baixando o HexaDraw {version}", $"Downloading HexaDraw {version}"),
             L.T("Você pode continuar desenhando enquanto a versão nova é baixada.", "You can keep drawing while the new version downloads."));
-        Progress(true, percent / 100.0);
-        _percent.Text = L.T($"{percent}% baixado", $"{percent}% downloaded");
+        _downloading = version;
+        RebuildsForTest++;
+        Progress(true, p.Preparing ? null : p.Fraction);
+        ShowProgressText(p);
         AddButton(L.T("Ocultar", "Hide"), false, Hide);
         Footer();
+    }
+
+    private void ShowProgressText(Services.UpdateProgress p)
+    {
+        _percent.Text = ProgressText(p);
+        _percent.Visibility = Visibility.Visible;
     }
 
     /// <summary>Versão nova encontrada: nada é baixado sem o clique.</summary>

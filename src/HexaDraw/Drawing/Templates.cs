@@ -19,7 +19,7 @@ public sealed record TemplateCategory(string NamePt, string NameEn, string Glyph
 /// metalocenos e geometrias de coordenação. Tudo é montado por código (nada vem da internet) e fica pronto na
 /// tela de abertura.
 /// </summary>
-public static class Templates
+public static partial class Templates
 {
     private static IReadOnlyList<TemplateCategory>? _all;
 
@@ -69,11 +69,10 @@ public static class Templates
         ]),
         new("Bicíclicos", "Bicyclics", "",
         [
+            .. PerspectiveBicyclics(),   // primeiro: é o que se procura nesta categoria
             new("norbornane (bicyclo[2.2.1]heptane)", Norbornane()),
             new("bicyclo[2.2.2]octane", Bicyclooctane()),
             new("decalin", Fused(2, aromatic: false)),
-            new("adamantane", Adamantane(), true),
-            new("cubane", Cubane(), true),
             new("bicyclo[1.1.0]butane", FusedPair(3, 3)),
             new("bicyclo[3.1.0]hexane", FusedPair(5, 3)),
             new("norcarane (bicyclo[4.1.0]heptane)", FusedPair(6, 3)),
@@ -565,15 +564,6 @@ public static class Templates
         return m;
     }
 
-    private static Molecule FromPoints(IReadOnlyList<Point3D> points, IEnumerable<(int, int)> bonds, double yaw, double pitch)
-    {
-        var m = new Molecule();
-        var atoms = points.Select(p => { var q = Project(p, yaw, pitch); return m.AddAtom(q.X, q.Y); }).ToList();
-        foreach (var (a, b) in bonds) m.AddBond(atoms[a], atoms[b]);
-        Scale(m);
-        return m;
-    }
-
     /// <summary>Comprimento médio das ligações = 1.</summary>
     private static void Scale(Molecule m)
     {
@@ -597,36 +587,6 @@ public static class Templates
             .Select(p => m.AddAtom(p.Item1, p.Item2)).ToList();
         foreach (var (a, b) in new[] { (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0), (0, 6), (6, 7), (7, 3) }) m.AddBond(c[a], c[b]);
         return m;
-    }
-
-    private static Molecule Adamantane()
-    {
-        const double a = 0.89, b = 1.78;
-        var pts = new List<Point3D>
-        {
-            new(a, a, a), new(a, -a, -a), new(-a, a, -a), new(-a, -a, a),   // CH
-            new(b, 0, 0), new(-b, 0, 0), new(0, b, 0), new(0, -b, 0), new(0, 0, b), new(0, 0, -b),   // CH2
-        };
-        var bonds = new List<(int, int)>();
-        for (var ch = 0; ch < 4; ch++)
-            for (var c2 = 4; c2 < 10; c2++)
-                if ((pts[ch] - pts[c2]).Length < 1.6) bonds.Add((ch, c2));
-        var e3 = new Vector3D(1, 1, 1); e3.Normalize();
-        var e1 = new Vector3D(1, -1, 0); e1.Normalize();
-        var e2 = Vector3D.CrossProduct(e3, e1);
-        var turned = pts.Select(q => { var v = (Vector3D)q; return new Point3D(Vector3D.DotProduct(v, e1), Vector3D.DotProduct(v, e2), Vector3D.DotProduct(v, e3)); }).ToList();
-        return FromPoints(turned, bonds, 12, 75);
-    }
-
-    private static Molecule Cubane()
-    {
-        var pts = new List<Point3D>();
-        for (var i = 0; i < 8; i++) pts.Add(new Point3D((i & 1) == 0 ? -0.5 : 0.5, (i & 2) == 0 ? -0.5 : 0.5, (i & 4) == 0 ? -0.5 : 0.5));
-        var bonds = new List<(int, int)>();
-        for (var i = 0; i < 8; i++)
-            for (var j = i + 1; j < 8; j++)
-                if (Math.Abs((pts[i] - pts[j]).Length - 1) < 0.01) bonds.Add((i, j));
-        return FromPoints(pts, bonds, 28, 62);
     }
 
     // ================================================================== açúcares

@@ -279,6 +279,7 @@ public sealed partial class MoleculeCanvas : Canvas
         _selectedArrows.UnionWith(incoming.Arrows);
         _selectedShapes.Clear();
         _selectedShapes.UnionWith(incoming.Shapes);
+        Unstack();
         _document.RaiseChanged();
         SelectionChanged?.Invoke();
         ContentInserted?.Invoke(incoming.Bounds());
@@ -325,7 +326,7 @@ public sealed partial class MoleculeCanvas : Canvas
         _dragging = false;
         _movedOnce = false;
         _down = _current = _last = p;
-        _downAtom = Editing.AtomNear(Molecule, _down, 0.3);
+        (_downAtom, _downNote) = EasyTarget ? TextTarget(_down) : (Editing.AtomNear(Molecule, _down, 0.3), null);
         _downBond = _downAtom is null ? Editing.BondNear(Molecule, _down) : null;
         _downArrow = _downAtom is null && _downBond is null ? Editing.ArrowNear(Molecule, _down) : null;
         _downShape = _downAtom is null && _downBond is null && _downArrow is null ? Editing.ShapeNear(Molecule, _down) : null;
@@ -595,13 +596,18 @@ public sealed partial class MoleculeCanvas : Canvas
         return true;
     }
 
+    /// <summary>Caixa de texto sob o clique e sob o mouse (ferramenta Texto).</summary>
+    private Shape? _downNote, _hoverNote;
+
     private void UpdateHover(Point p)
     {
         var erase = _tool == Tool.Eraser ? EraseTargetAt(p) : null;
         if (!ReferenceEquals(erase, _eraseTarget)) { _eraseTarget = erase; InvalidateOverlay(); }
-        var atom = Editing.AtomNear(Molecule, p, 0.3);
-        var bond = atom is null ? Editing.BondNear(Molecule, p) : null;
-        if (atom == _hoverAtom && bond == _hoverBond) return;
+        var (atom, note) = EasyTarget ? TextTarget(p) : (Editing.AtomNear(Molecule, p, 0.3), null);
+        // As ferramentas de texto e carga não agem em ligações: só acende o que o clique vai pegar.
+        var bond = atom is null && !EasyTarget ? Editing.BondNear(Molecule, p) : null;
+        if (atom == _hoverAtom && bond == _hoverBond && note == _hoverNote) return;
+        _hoverNote = note;
         _hoverAtom = atom;
         _hoverBond = bond;
         InvalidateOverlay();
@@ -621,7 +627,7 @@ public sealed partial class MoleculeCanvas : Canvas
             case Tool.Lasso:
                 if (_moving)
                 {
-                    if (_movedOnce) { Hoses.AutoConnect(mol, _selectedShapes.Where(Hoses.IsHose)); _document.RaiseChanged(); }
+                    if (_movedOnce) { Unstack(); Hoses.AutoConnect(mol, _selectedShapes.Where(Hoses.IsHose)); _document.RaiseChanged(); }
                     return;
                 }
                 if (_lasso.Count >= 3)
@@ -640,7 +646,7 @@ public sealed partial class MoleculeCanvas : Canvas
             case Tool.Select:
                 if (_moving)
                 {
-                    if (_movedOnce) { Hoses.AutoConnect(mol, _selectedShapes.Where(Hoses.IsHose)); _document.RaiseChanged(); }
+                    if (_movedOnce) { Unstack(); Hoses.AutoConnect(mol, _selectedShapes.Where(Hoses.IsHose)); _document.RaiseChanged(); }
                     return;
                 }
                 if (_dragging)
@@ -714,8 +720,13 @@ public sealed partial class MoleculeCanvas : Canvas
             case Tool.Apparatus:
                 {
                     if (ApparatusPart is null || Glassware.Get(ApparatusPart) is null) return;
-                    _document.Checkpoint();
                     var piece = Ghost(_current) ?? Glassware.Create(ApparatusPart, _current);
+                    if (OccupiedBySame(piece))
+                    {
+                        Hint?.Invoke(L.T("Já existe uma peça igual exatamente nesse lugar. Clique um pouco ao lado (sobrepor pode; empilhar no mesmo ponto, não).", "An identical piece is already in that exact place. Click slightly aside (overlapping is fine; stacking on the same spot is not)."));
+                        return;
+                    }
+                    _document.Checkpoint();
                     mol.Shapes.Add(piece);
                     mol.Shapes.AddRange(Glassware.Companions(piece));
                     _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear();
@@ -763,8 +774,7 @@ public sealed partial class MoleculeCanvas : Canvas
                 {
                     // T: no átomo, rótulo livre ou abreviação (Bn, OMe…); numa caixa de texto, edita; no vazio, caixa nova.
                     if (_downAtom is not null) { OpenLabelEditor(_downAtom, _down); return; }
-                    var existing = Editing.ShapeNear(Molecule, _down) is { Kind: ShapeKind.Text } t ? t : null;
-                    OpenNoteEditor(existing, _down);
+                    OpenNoteEditor(_downNote, _down);
                     return;
                 }
 
@@ -991,7 +1001,7 @@ public sealed partial class MoleculeCanvas : Canvas
             MinWidth = 54,
             FontFamily = new FontFamily(_document.Style.FontFamily),
             FontSize = Math.Max(13, _document.Style.FontSize * _zoom),
-            Text = atom is null ? "" : atom.Element,
+            Text = atom is null ? "" : WrittenLabel(atom, out _),
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
             Foreground = Brushes.Black,
@@ -1013,12 +1023,13 @@ public sealed partial class MoleculeCanvas : Canvas
             else if (e.Key == Key.Escape) { CloseLabelEditor(apply: false); e.Handled = true; }
         };
         editor.LostKeyboardFocus += (_, _) => CloseLabelEditor(apply: true);
+        ShowLabelToggles(host, atom);
         Children.Add(host);
         _labelEditor = editor;
         _labelHost = host;
         editor.Loaded += (_, _) => { editor.Focus(); editor.SelectAll(); };
-        Hint?.Invoke(L.T("Digite o símbolo (N, Cl), um grupo (OH, NH2) ou uma abreviação (Bn, OMe, CO2Et, Ts, Boc…) e Enter.",
-                         "Type a symbol (N, Cl), a group (OH, NH2) or an abbreviation (Bn, OMe, CO2Et, Ts, Boc…) and press Enter."));
+        Hint?.Invoke(L.T("Digite o símbolo (N, Cl), um grupo (CH3, OH-, NH3+) ou uma abreviação (Bn, OMe, CO2Et, Ts, Boc…) e Enter.",
+                         "Type a symbol (N, Cl), a group (CH3, OH-, NH3+) or an abbreviation (Bn, OMe, CO2Et, Ts, Boc…) and press Enter."));
     }
 
     private void CloseLabelEditor(bool apply)
@@ -1028,15 +1039,9 @@ public sealed partial class MoleculeCanvas : Canvas
         var text = editor.Text.Trim();
         if (_labelHost is not null) Children.Remove(_labelHost);
         _labelHost = null;
+        var interpret = HideLabelToggles();
         if (!apply || text.Length == 0) return;
-        var label = Abbreviations.LabelFor(text);
-        _document.Checkpoint();
-        if (_labelAtom is not null && Molecule.Atoms.Contains(_labelAtom)) _labelAtom.Element = label;
-        else Molecule.AddAtom(_labelPoint.X, _labelPoint.Y, label);
-        _document.RaiseChanged();
-        if (!Elements.IsElement(label) && !Abbreviations.IsKnown(label))
-            Hint?.Invoke(L.T($"\"{label}\" ficou como rótulo livre. Para o 3D e o nome, use um elemento ou uma abreviação conhecida.",
-                             $"\"{label}\" was kept as a free label. For 3D and naming, use an element or a known abbreviation."));
+        WriteLabel(_labelAtom, _labelPoint, text, interpret);
         Focus();
     }
 
@@ -1053,7 +1058,9 @@ public sealed partial class MoleculeCanvas : Canvas
         // Texto novo no mesmo tamanho e fonte dos rótulos dos átomos (no ACS, Arial 10 pt).
         var points = MoleculeRenderer.TextStyleOf(existing ?? new Shape { Kind = ShapeKind.Text }, style).Size * 72 / 96;
         var origin = existing is null ? at : new Point(Math.Min(existing.X1, existing.X2), Math.Min(existing.Y1, existing.Y2));
-        var editor = new Views.TextEditorBox(existing?.Text, font, points, existing?.Align ?? 0, existing?.Color, _zoom);
+        var editor = new Views.TextEditorBox(existing?.Text, font, points, existing?.Align ?? 0, existing?.Color, _zoom,
+            existing is null || (existing.Interpret ?? ChemText.IsInterpreted(existing.Text)), !Molecule.KeepTextRaw);
+        editor.Toggles.Changed += () => SetInterpretDocument(editor.Toggles.Document);
         var s = ToScreen(origin);
         SetLeft(editor, s.X - 8);
         SetTop(editor, s.Y - 5);
@@ -1065,7 +1072,7 @@ public sealed partial class MoleculeCanvas : Canvas
             Children.Remove(editor);
             _noteEditor = null;
             _editingNote = null;
-            if (markup is not null) ApplyNote(existing, origin, markup, editor.FontName, editor.FontPoints, editor.Align, editor.Color);
+            if (markup is not null) ApplyNote(existing, origin, markup, editor.FontName, editor.FontPoints, editor.Align, editor.Color, editor.Toggles.ThisText);
             else InvalidateVisual();
             Focus();
         };
@@ -1079,7 +1086,7 @@ public sealed partial class MoleculeCanvas : Canvas
     /// <summary>A caixa de texto em edição (não é desenhada por baixo do editor).</summary>
     internal Shape? EditingNote => _editingNote;
 
-    private void ApplyNote(Shape? existing, Point origin, string markup, string font, double points, int align, string? color)
+    private void ApplyNote(Shape? existing, Point origin, string markup, string font, double points, int align, string? color, bool interpret)
     {
         var empty = string.IsNullOrWhiteSpace(RichText.Plain(markup));
         if (existing is null && empty) { InvalidateVisual(); return; }
@@ -1093,6 +1100,7 @@ public sealed partial class MoleculeCanvas : Canvas
         {
             var shape = existing ?? new Shape { Kind = ShapeKind.Text };
             shape.Text = markup;
+            shape.Interpret = interpret;
             shape.Font = font == _document.Style.FontFamily ? null : font;
             // Tamanho igual ao dos rótulos fica sem valor próprio: acompanha o estilo do documento.
             shape.FontSize = Math.Abs(points - _document.Style.FontSize * 72 / 96) < 0.01 ? null : points;
@@ -1154,6 +1162,13 @@ public sealed partial class MoleculeCanvas : Canvas
         };
         // Item sob o mouse por baixo do desenho, como antes.
         MoleculeRenderer.DrawHover(dc, _document.Style, overlay);
+        if (!_pressed && _hoverNote is { } hn && hn != _editingNote && Molecule.Shapes.Contains(hn))
+        {
+            var k = _document.Style.BondLength;
+            var r = new Rect(hn.Rect.X * k, hn.Rect.Y * k, hn.Rect.Width * k, hn.Rect.Height * k);
+            r.Inflate(k * 0.12, k * 0.08);
+            dc.DrawRoundedRectangle(overlay.HoverBrush, null, r, k * 0.12, k * 0.12);
+        }
         var highlight = new SolidColorBrush(Color.FromArgb(0x48, accentColor.R, accentColor.G, accentColor.B));
         // Arrastando átomos ou setas (sem formas): a parte parada é desenhada uma vez e guardada; a cada movimento do
         // mouse só a seleção e os vizinhos dela são redesenhados por cima.

@@ -189,10 +189,15 @@ public sealed class DocumentWorkspace : Canvas
         Place(w, Fit(Bounds(w) with { X = GetLeft(w) + delta.X, Y = GetTop(w) + delta.Y }));
     }
 
-    private void OnResized(DocumentWindow w, Vector delta)
+    /// <summary>Arrasta uma borda ou um canto: dx e dy dizem qual (−1 esquerda ou cima, 1 direita ou baixo, 0 não mexe). A borda oposta fica parada.</summary>
+    internal void OnResized(DocumentWindow w, Vector delta, int dx, int dy)
     {
         if (w.IsMaximized || w.IsMinimized) return;
         var b = Bounds(w);
-        Place(w, new Rect(b.X, b.Y, Math.Max(w.MinWidth, b.Width + delta.X), Math.Max(w.MinHeight, b.Height + delta.Y)));
+        var width = Math.Max(w.MinWidth, b.Width + delta.X * dx);
+        var height = Math.Max(w.MinHeight, b.Height + delta.Y * dy);
+        // A barra de título não passa do alto da área de trabalho.
+        if (dy < 0) height = Math.Max(w.MinHeight, Math.Min(height, Math.Max(b.Height, b.Bottom)));
+        Place(w, new Rect(dx < 0 ? b.Right - width : b.X, dy < 0 ? b.Bottom - height : b.Y, width, height));
     }
 }

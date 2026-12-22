@@ -110,7 +110,7 @@ public static partial class SelfTest
             Infrastructure.ThemeManager.Apply(dark ? "dark" : "light");
             var states = new (string Name, Action<Views.UpdateWindow> Set)[]
             {
-                ("baixando", w => w.SetDownloading("1.8.2", 64)),
+                ("baixando", w => w.SetDownloading("1.8.2", new(40L << 20, 62L << 20, false))),
                 ("disponivel", w => w.SetAvailable("1.9.2", () => { })),
                 ("pronta", w => w.SetReady("1.8.2", () => { })),
                 ("atual", w => w.SetUpToDate("1.8.2")),

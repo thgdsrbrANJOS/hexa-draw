@@ -38,6 +38,13 @@ public static partial class SelfTest
             File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
             return;
         }
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "site") { await SiteShots(main, folder); return; }
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "195")
+        {
+            Run195Tests(main, folder, report);
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "19")
         {
             Run19Tests(main, folder, report);
@@ -377,9 +384,13 @@ public static partial class SelfTest
         await WordCopyTest(folder, report);
         ObjectTest(report);
         UpdaterTest(report);
-        Run17Tests(main, folder, report);
-        Run18Tests(main, folder, report);
-        Run19Tests(main, folder, report);
+        // HEXADRAW_SELFTEST=base: tudo menos as partes 17, 18 e 19, que rodam em outros processos ao mesmo tempo.
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") != "base")
+        {
+            Run17Tests(main, folder, report);
+            Run18Tests(main, folder, report);
+            Run19Tests(main, folder, report);
+        }
         TemplateGallery(folder, report);
         File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
         File.WriteAllBytes(Path.Combine(folder, "aspirina-word.png"),
@@ -995,7 +1006,7 @@ public static partial class SelfTest
         using (var dc = visual.RenderOpen())
         {
             dc.DrawRectangle((Brush)Application.Current.FindResource("B.Window"), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
-            dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+            dc.DrawRectangle(new VisualBrush(root) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(new Point() + VisualTreeHelper.GetOffset(root), new Size(root.ActualWidth, root.ActualHeight)) }, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
         }
         bmp.Render(visual);
         var encoder = new PngBitmapEncoder();

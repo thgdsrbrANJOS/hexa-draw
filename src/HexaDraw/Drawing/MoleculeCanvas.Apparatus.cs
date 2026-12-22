@@ -104,7 +104,7 @@ public sealed partial class MoleculeCanvas
     }
 
 
-    private Cursor ToolCursor => _tool switch { Tool.Select or Tool.Lasso => Cursors.Arrow, Tool.Eraser => Infrastructure.ToolCursors.Eraser, Tool.Note => Infrastructure.ToolCursors.Text, _ => Cursors.Cross };
+    private Cursor ToolCursor => _tool switch { Tool.Select or Tool.Lasso => Cursors.Arrow, Tool.Eraser => Infrastructure.ToolCursors.Eraser, Tool.Note => Cursors.IBeam, _ => Cursors.Cross };
 
     /// <summary>Sobre a alça de altura, o cursor vira a seta de subir e descer.</summary>
     private void UpdateAdjustCursor(Point p)

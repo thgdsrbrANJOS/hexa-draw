@@ -66,7 +66,9 @@ public sealed class DrawingDocument
     {
         if (!CanUndo) return;
         _redo.Push(Molecule);
+        var raw = Molecule.KeepTextRaw;   // escolha do documento, fora do histórico
         Molecule = _undo.Pop();
+        Molecule.KeepTextRaw = raw;
         IsDirty = true;
         RaiseChanged();
     }
@@ -75,7 +77,9 @@ public sealed class DrawingDocument
     {
         if (!CanRedo) return;
         _undo.Push(Molecule);
+        var raw = Molecule.KeepTextRaw;
         Molecule = _redo.Pop();
+        Molecule.KeepTextRaw = raw;
         IsDirty = true;
         RaiseChanged();
     }

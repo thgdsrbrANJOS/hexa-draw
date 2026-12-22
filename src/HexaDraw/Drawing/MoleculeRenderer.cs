@@ -59,7 +59,7 @@ public static class MoleculeRenderer
 
     public static bool IsLabeled(Molecule mol, Atom a) =>
         a.Element != Anchor && (_verbatim is { } v && v.Contains(a) ? a.Label!.Length > 0 : mol.HasVerbatimLabel(a) ? a.Label!.Length > 0
-            : a.Element != "C" || a.Charge != 0 || mol.Degree(a) == 0);
+            : a.Element != "C" || a.ShowLabel || a.Charge != 0 || mol.Degree(a) == 0);
 
     /// <summary>
     /// Rótulos do HexaDraw montados como os outros editores montam a partir do CDX (texto, alinhamento e lugar), para o
@@ -625,7 +625,7 @@ public static class MoleculeRenderer
     /// </summary>
     /// <summary>Átomo com erro: valência estourada ou rótulo que não é elemento, abreviação conhecida nem grupo genérico (R, X, Ar).</summary>
     public static bool IsWrong(Molecule mol, Atom a) =>
-        a.Element != Anchor && (mol.HasValenceError(a)
+        a.Element != Anchor && a.Interpret != false && (mol.HasValenceError(a)
             || (!Elements.IsElement(a.Element) && !Abbreviations.IsKnown(a.Element) && !Abbreviations.IsGeneric(a.Element)));
 
     /// <summary>Sublinhado ondulado vermelho embaixo do átomo errado, como o corretor de um texto.</summary>
@@ -1533,7 +1533,7 @@ public static class MoleculeRenderer
         var color = abbreviation ? BrushOf(atom.Color) ?? Ink : BrushOf(atom.Color) ?? (_palette ?? DrawingPalette.Light).For(atom.Element);
         var h = abbreviation ? 0 : mol.ImplicitHydrogens(atom);
         var key = string.Join('|', atom.Element, atom.Font ?? style.FontFamily, atom.FontSize ?? style.FontSize, h, side, atom.Charge, atom.Radicals == 1,
-            atom.CircledCharge, color is SolidColorBrush sb ? sb.Color.ToString() : color.GetHashCode().ToString(), ppd);
+            atom.CircledCharge, atom.Interpret == false, color is SolidColorBrush sb ? sb.Color.ToString() : color.GetHashCode().ToString(), ppd);
         if (!LabelCache.TryGetValue(key, out var drawing))
         {
             if (LabelCache.Count > 3000) LabelCache.Clear();
@@ -1556,7 +1556,7 @@ public static class MoleculeRenderer
 
         var fs = atom.FontSize is { } pt ? pt * 96 / 72 : style.FontSize;
         var symbol = Text(atom.Element, fs);
-        var h = mol.ImplicitHydrogens(atom);
+        var h = atom.Interpret == false ? 0 : mol.ImplicitHydrogens(atom);
         // Hidrogênios à esquerda quando as ligações saem para a direita (HO–, H2N–).
         var neighbors = mol.Neighbors(atom).ToList();
         var hLeft = neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1;
@@ -1638,12 +1638,13 @@ public static class MoleculeRenderer
         var fs = atom.FontSize is { } pt ? pt * 96 / 72 : style.FontSize;
         var neighbors = mol.Neighbors(atom).ToList();
         var fromRight = neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1;
-        var text = Abbreviations.Display(atom.Element, fromRight);
-        var pieces = RichText.ChemFormat(text);
+        var raw = atom.Interpret == false;
+        var text = raw ? atom.Element : Abbreviations.Display(atom.Element, fromRight);
+        var pieces = raw ? [new TextPiece(text)] : RichText.ChemFormat(text);
         // R1, R2… dos substituintes genéricos: número sobrescrito (R¹), como nos artigos.
-        if (Abbreviations.IsGeneric(atom.Element) && text.Length > 1 && text[0] == 'R') pieces = [new TextPiece("R"), new TextPiece(text[1..], Shift: 1)];
+        if (!raw && Abbreviations.IsGeneric(atom.Element) && text.Length > 1 && text[0] == 'R') pieces = [new TextPiece("R"), new TextPiece(text[1..], Shift: 1)];
         // Prefixos n-, s-, t-, i- em itálico (tBu, iPr, nBu).
-        if (pieces.Count > 0 && pieces[0].Text.Length > 1 && pieces[0].Text[0] is 'n' or 's' or 't' or 'i' && char.IsUpper(pieces[0].Text[1]))
+        if (!raw && pieces.Count > 0 && pieces[0].Text.Length > 1 && pieces[0].Text[0] is 'n' or 's' or 't' or 'i' && char.IsUpper(pieces[0].Text[1]))
         {
             var first = pieces[0];
             pieces.RemoveAt(0);

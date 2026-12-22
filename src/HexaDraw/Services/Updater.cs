@@ -27,6 +27,8 @@ public static class Updater
     /// <summary>Criado no pré-carregamento (sem rede). HEXADRAW_UPDATE_SOURCE aponta para uma pasta local nos testes.</summary>
     public static UpdateManager Manager => _manager ??= Create();
 
+    private static readonly DownloadMeter Meter = new();
+
     private static UpdateManager Create()
     {
         var local = Environment.GetEnvironmentVariable("HEXADRAW_UPDATE_SOURCE");
@@ -36,7 +38,7 @@ public static class Updater
             // a 60 consultas por hora quem não tem login, o que pegaria redes com muita gente (universidades).
             : new SimpleWebSource(RepoUrl + "/releases/latest/download/");
         SourceName = source.GetType().Name;
-        return new UpdateManager(source);
+        return new UpdateManager(new MeteredSource(source, Meter));
     }
 
     /// <summary>Tipo da fonte (GithubSource ou, nos testes, SimpleFileSource).</summary>
@@ -78,42 +80,18 @@ public static class Updater
         finally { _busy = false; }
     }
 
-    /// <summary>Baixa a versão encontrada (com o andamento em porcentagem). Não instala.</summary>
-    public static async Task<Result> DownloadAsync(Action<int>? progress = null)
+    /// <summary>Baixa a versão encontrada (com o andamento em bytes). Não instala.</summary>
+    public static async Task<Result> DownloadAsync(Action<UpdateProgress>? progress = null)
     {
         if (ReadyVersion is not null) return Result.Ready;
         if (_found is null || _busy) return Result.Failed;
         _busy = true;
         try
         {
-            await Manager.DownloadUpdatesAsync(_found, progress);
+            Meter.Begin(_found.DeltasToTarget?.Sum(d => d.Size) ?? 0);
+            Meter.Report = progress;
+            await Manager.DownloadUpdatesAsync(_found);
             _ready = _found;
-            return Result.Ready;
-        }
-        catch (Exception ex)
-        {
-            LastError = ex.Message;
-            App.LogError(ex);
-            return Result.Failed;
-        }
-        finally { _busy = false; }
-    }
-
-    /// <summary>Procura e, se houver versão nova, baixa em segundo plano. Não instala: isso fica para reiniciar ou fechar.</summary>
-    public static async Task<Result> CheckAndDownloadAsync(Action<int>? progress = null, Action<string>? found = null)
-    {
-        if (!IsInstalled) return Result.NotInstalled;
-        if (ReadyVersion is not null) return Result.Ready;
-        if (_busy) return Result.UpToDate;
-        _busy = true;
-        try
-        {
-            var info = await Manager.CheckForUpdatesAsync();
-            LastCheck = DateTime.Now;
-            if (info is null) return Result.UpToDate;
-            found?.Invoke(info.TargetFullRelease.Version.ToString());
-            await Manager.DownloadUpdatesAsync(info, progress);
-            _ready = info;
             return Result.Ready;
         }
         catch (Exception ex)

@@ -433,14 +433,19 @@ public sealed class ArrowPicker : ToolFlyout
         new("Não ocorre", "No reaction", ArrowKind.NoReaction, ArrowHead.Standard, 0),
         new("Não ocorre (dois traços)", "No reaction (hashed)", ArrowKind.NoReactionHash, ArrowHead.Standard, 0),
         new("Dipolo", "Dipole", ArrowKind.Dipole, ArrowHead.Standard, 0),
+// Curvas aos pares: para um lado e para o outro.
         new("Curva de 90°", "90° curve", ArrowKind.Reaction, ArrowHead.Standard, 90),
+        new("Curva de 90° para o outro lado", "90° curve, other side", ArrowKind.Reaction, ArrowHead.Standard, -90),
         new("Curva de 120°", "120° curve", ArrowKind.Reaction, ArrowHead.Standard, 120),
-        new("Curva de 180°", "180° curve", ArrowKind.Reaction, ArrowHead.Standard, 180),
-        new("Curva de 270°", "270° curve", ArrowKind.Reaction, ArrowHead.Standard, 270),
-        new("Meia seta curva (um elétron)", "Curved half arrow (one electron)", ArrowKind.Half, ArrowHead.Standard, 120),
-        new("Curva de 180°, ponta grande", "180° curve, large head", ArrowKind.Reaction, ArrowHead.Large, 180),
         new("Curva de 120° para o outro lado", "120° curve, other side", ArrowKind.Reaction, ArrowHead.Standard, -120),
+        new("Curva de 180°", "180° curve", ArrowKind.Reaction, ArrowHead.Standard, 180),
+        new("Curva de 180° para o outro lado", "180° curve, other side", ArrowKind.Reaction, ArrowHead.Standard, -180),
+        new("Curva de 270°", "270° curve", ArrowKind.Reaction, ArrowHead.Standard, 270),
+        new("Curva de 270° para o outro lado", "270° curve, other side", ArrowKind.Reaction, ArrowHead.Standard, -270),
+        new("Meia seta curva (um elétron)", "Curved half arrow (one electron)", ArrowKind.Half, ArrowHead.Standard, 120),
         new("Meia seta curva para o outro lado", "Curved half arrow, other side", ArrowKind.Half, ArrowHead.Standard, -120),
+        new("Curva de 180°, ponta grande", "180° curve, large head", ArrowKind.Reaction, ArrowHead.Large, 180),
+        new("Curva de 180° para o outro lado, ponta grande", "180° curve, other side, large head", ArrowKind.Reaction, ArrowHead.Large, -180),
         new("Meia seta, ponta grande", "Half arrow, large head", ArrowKind.Half, ArrowHead.Large, 0),
         new("Equilíbrio, pontas grandes", "Equilibrium, large heads", ArrowKind.Equilibrium, ArrowHead.Large, 0),
         new("Equilíbrio (setas cheias), pontas grandes", "Equilibrium (full arrows), large heads", ArrowKind.EquilibriumFull, ArrowHead.Large, 0),
@@ -463,7 +468,7 @@ public sealed class ArrowPicker : ToolFlyout
             var mol = new Molecule();
             var curved = Math.Abs(preset.Bend) > 0;
             // Curvas fechadas ficam mais curtas, para caberem na miniatura.
-            var len = preset.Bend >= 180 ? 1.2 : curved ? 2.0 : 2.4;
+            var len = Math.Abs(preset.Bend) >= 180 ? 1.2 : curved ? 2.0 : 2.4;
             mol.Arrows.Add(new Arrow { X1 = 0, Y1 = 0, X2 = len, Y2 = 0, Kind = preset.Kind, Head = preset.Head, Bend = preset.Bend });
             var image = new Image { Source = TemplateLibrary.Thumbnail(mol), Width = 56, Height = 36, Stretch = Stretch.Uniform };
             var card = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(4), Padding = new Thickness(4, 2, 4, 2), Child = image };

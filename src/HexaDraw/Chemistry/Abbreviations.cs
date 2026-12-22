@@ -26,7 +26,8 @@ public static class Abbreviations
         ["OCF3"] = "OC(F)(F)F", ["OPMB"] = "OCc1ccc(OC)cc1", ["OMOM"] = "OCOC", ["OTHP"] = "OC1CCCCO1",
         ["CO2H"] = "C(=O)O", ["COOH"] = "C(=O)O", ["CO2Me"] = "C(=O)OC", ["CO2Et"] = "C(=O)OCC", ["CO2tBu"] = "C(=O)OC(C)(C)C",
         ["CO2Bn"] = "C(=O)OCc1ccccc1", ["COMe"] = "C(C)=O", ["CHO"] = "C=O", ["CONH2"] = "C(N)=O", ["CN"] = "C#N",
-        ["NO2"] = "[N+](=O)[O-]", ["CF3"] = "C(F)(F)F", ["CCl3"] = "C(Cl)(Cl)Cl",
+        ["NO2"] = "[N+](=O)[O-]", ["CO2-"] = "C(=O)[O-]", ["COO-"] = "C(=O)[O-]", ["SO3-"] = "S(=O)(=O)[O-]", ["OSO3-"] = "OS(=O)(=O)[O-]",
+        ["N2+"] = "[N+]#N", ["NMe3+"] = "[N+](C)(C)C", ["NEt3+"] = "[N+](CC)(CC)CC", ["PPh3+"] = "[P+](c1ccccc1)(c1ccccc1)c1ccccc1", ["CF3"] = "C(F)(F)F", ["CCl3"] = "C(Cl)(Cl)Cl",
         ["NHMe"] = "NC", ["NMe2"] = "N(C)C", ["NEt2"] = "N(CC)CC", ["NHAc"] = "NC(C)=O", ["NHBoc"] = "NC(=O)OC(C)(C)C",
         ["NHCbz"] = "NC(=O)OCc1ccccc1", ["NHTs"] = "NS(=O)(=O)c1ccc(C)cc1", ["NPhth"] = "N1C(=O)c2ccccc2C1=O", ["NHPh"] = "Nc1ccccc1",
         ["SMe"] = "SC", ["SPh"] = "Sc1ccccc1", ["SO2Ph"] = "S(=O)(=O)c1ccccc1", ["SO3H"] = "S(=O)(=O)O", ["SO2Me"] = "S(=O)(=O)C",
@@ -140,6 +141,7 @@ public static class Abbreviations
         foreach (var original in (only ?? source.Atoms).ToList())
         {
             var a = map[original];
+            if (a.Interpret == false && a.Element != "C") { problems.Add(a.Element); atoms.Add(a); continue; }
             if (Elements.IsElement(a.Element)) { atoms.Add(a); continue; }
             if (Expand(mol, a) is { } added) atoms.UnionWith(added);
             else { problems.Add(a.Element); atoms.Add(a); }

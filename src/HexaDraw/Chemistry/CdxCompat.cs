@@ -396,12 +396,13 @@ public static class CdxCompat
     public static LabelLayout? StandardLabel(Molecule mol, Atom a, Drawing.DrawingStyle style)
     {
         if (a.CircledCharge || (a.Charge != 0 && a.Radicals == 1) || a.Element.Length == 0) return null;
+        if (a.Interpret == false && a.Element.Length > 1) return null;   // como foi digitado: sem regras de rótulo
         var sizePt = (a.FontSize is { } fs ? fs * 96 / 72 : style.FontSize) / style.BondLength * HexaPointsPerBond;
         var font = a.Font ?? style.FontFamily;
         var grid = style.TextGrid / style.BondLength * HexaPointsPerBond;
-        var h = Elements.Get(a.Element) is null ? 0 : mol.ImplicitHydrogens(a);
+        var h = Elements.Get(a.Element) is null || a.Interpret == false ? 0 : mol.ImplicitHydrogens(a);
         var right = LabelSide(mol, a);
-        var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{a.Element}|{a.Charge}|{h}|{right}|{mol.Degree(a)}|{font}|{sizePt:R}|{grid:R}");
+        var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{a.Element}|{a.Charge}|{h}|{right}|{mol.Degree(a)}|{a.ShowLabel}|{a.Interpret == false}|{font}|{sizePt:R}|{grid:R}");
         lock (LabelLayouts)
         {
             if (LabelLayouts.TryGetValue(key, out var cached)) return cached;
@@ -1780,8 +1781,8 @@ public static class CdxCompat
         {
             node.Remove(PNodeType);
             if (number == 6) node.Remove(PElement); else node.Set(PElement, BitConverter.GetBytes((short)number));
-            var h = mol.ImplicitHydrogens(a);
-            label = a.Element == "C" && a.Charge == 0 && mol.Degree(a) > 0 ? "" : a.Element + (h == 0 ? "" : h == 1 ? "H" : "H" + h);
+            var h = a.Interpret == false ? 0 : mol.ImplicitHydrogens(a);
+            label = a.Element == "C" && a.Charge == 0 && mol.Degree(a) > 0 && !a.ShowLabel ? "" : a.Element + (h == 0 ? "" : h == 1 ? "H" : "H" + h);
         }
         else
         {
@@ -1797,11 +1798,18 @@ public static class CdxCompat
         text.Set(PPos, P2Bytes(new Point(a.X * ppb - size * 0.33, a.Y * ppb + size * 0.35)));
         // Vizinhos à direita: o H vai para a esquerda (HO–, H2N–), como no HexaDraw. Alinhado à direita, o outro editor inverte os grupos.
         var neighbors = mol.Neighbors(a).ToList();
+        if (a.Interpret == false && label.Length > 1 && neighbors.Count > 0 && neighbors.Average(n => n.X - a.X) > 0.1)
+        {
+            // Texto como digitado com a ligação à direita: termina no átomo. Alinhar à direita inverteria os grupos, então só o começo recua.
+            var wide = Drawing.RichText.Measure(new Drawing.TextStyle(a.Font ?? "Arial", size, 0), label[..^1]).Width;
+            text.Set(PPos, P2Bytes(new Point(a.X * ppb - size * 0.33 - wide, a.Y * ppb + size * 0.35)));
+        }
         // Lado do rótulo pela regra do outro editor (H à esquerda, em cima ou embaixo; AcHN, EtO2C); os genéricos (R1) ficam como estão.
-        text.Set(PLabelAlign, [(byte)(z is null && Abbreviations.IsGeneric(a.Element) ? 1 : LabelSide(mol, a))]);
+        text.Set(PLabelAlign, [(byte)(a.Interpret == false || z is null && Abbreviations.IsGeneric(a.Element) ? 1 : LabelSide(mol, a))]);
         var bytes = Latin.GetBytes(Cp1252(label));
         var runs = new List<(int Start, ushort Face)>();
-        if (Abbreviations.IsGeneric(a.Element) && z is null)
+        if (a.Interpret == false) runs.Add((0, 0));   // como foi digitado, sem índices
+        else if (Abbreviations.IsGeneric(a.Element) && z is null)
         {
             // R1, R2', X: o número fica sobrescrito, como os químicos escrevem os grupos genéricos.
             for (var i = 0; i < label.Length; i++)

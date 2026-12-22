@@ -47,6 +47,7 @@ public partial class MainWindow : Window
         Browser.SearchRequested += q => _ = SearchInBrowserAsync(q);
 
         BuildToolbox();
+        SettingsPopup.Opened += (_, _) => SyncInterpretSwitch();
         BuildStylePicker();
         BuildCanvasMenu();
         _format = new FormatPanel(() => Workspace.Active?.Canvas, text => StatusText.Text = text);
@@ -267,6 +268,7 @@ public partial class MainWindow : Window
     internal DocumentWindow NewDocument(Molecule? molecule = null, string? path = null, DrawingStyle? style = null)
     {
         var doc = new DrawingDocument();
+        doc.Molecule.KeepTextRaw = !Settings.Current.InterpretText;
         if (style is not null) doc.Style = style;
         if (molecule is not null) doc.Replace(molecule, path);
         var w = Workspace.Add(doc, ZoomSlider.Value / 100);
@@ -420,6 +422,36 @@ public partial class MainWindow : Window
         ApplyViewToAll();
     }
 
+    /// <summary>Interpretar o que é escrito: vale para o documento ativo (fica guardado nele) e para os próximos.</summary>
+    private void OnInterpretChanged(object sender, RoutedEventArgs e)
+    {
+        var on = InterpretSwitch.IsChecked == true;
+        Settings.Current.InterpretText = on;
+        Settings.Save();
+        if (Workspace.Active is not { } w || w.Document.Molecule.KeepTextRaw == !on) return;
+        w.Canvas.SetInterpretDocument(on);
+    }
+
+    internal void HideOfficeBannerForTest() => OfficeBanner.Visibility = Visibility.Collapsed;
+    internal Views.TitleBarPanel TitleBarForTest => TitlePanel;
+    internal Views.DocumentWorkspace WorkspaceForTest => Workspace;
+    internal void ShowUpdateBadgeForTest(bool on)
+    {
+        BadgeVersionForTest = on ? "9.9.9" : null;
+        RefreshUpdateBadge();
+    }
+    /// <summary>Ferramentas na ordem em que aparecem na tela (linha a linha).</summary>
+    internal IEnumerable<Tool> ToolOrderForTest() => _toolButtons.OrderBy(kv => Math.Round(kv.Value.TranslatePoint(default, Toolbox).Y)).ThenBy(kv => kv.Value.TranslatePoint(default, Toolbox).X).Select(kv => kv.Key);
+    internal void ClickToolForTest(Tool tool)
+    {
+        _toolButtons[tool].IsChecked = true;
+        _toolButtons[tool].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    }
+    internal bool IsToolCheckedForTest(Tool tool) => _toolButtons[tool].IsChecked == true;
+
+    private void SyncInterpretSwitch() =>
+        InterpretSwitch.IsChecked = Workspace.Active is { } w ? !w.Document.Molecule.KeepTextRaw : Settings.Current.InterpretText;
+
     internal void ApplyViewToAll()
     {
         foreach (var w in Workspace.Windows) w.ApplyView();
@@ -429,7 +461,7 @@ public partial class MainWindow : Window
 
     private void BuildToolbox()
     {
-        void Add(Tool tool, string pt, string en, string? path = null, string? glyph = null, bool fill = false, string? text = null, bool thick = false)
+        void Add(Tool tool, string pt, string en, string? path = null, string? glyph = null, bool fill = false, string? text = null, bool thick = false, string? pointer = null)
         {
             var button = new RadioButton { Style = (Style)FindResource("ToolButton"), Tag = tool, Margin = new Thickness(1) };
             // Dica com o nome e a explicação de uso (montada ao abrir, no idioma atual); aparece mesmo sem documento aberto.
@@ -444,7 +476,15 @@ public partial class MainWindow : Window
                 var bind = new Binding(nameof(Foreground)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(RadioButton), 1) };
                 shape.SetBinding(Shapes.Shape.StrokeProperty, bind);
                 if (fill) shape.SetBinding(Shapes.Shape.FillProperty, bind);
-                button.Content = shape;
+                if (pointer is null) button.Content = shape;
+                else
+                {
+                    // Seta cheia no verde do programa por cima do contorno tracejado, com um fio da cor do fundo em volta.
+                    var arrow = new Shapes.Path { Data = Geometry.Parse(pointer), Width = 20, Height = 20, StrokeThickness = 1.2, StrokeLineJoin = PenLineJoin.Round };
+                    arrow.SetResourceReference(Shapes.Shape.FillProperty, "B.Accent");
+                    arrow.SetResourceReference(Shapes.Shape.StrokeProperty, "B.Window");
+                    button.Content = new Grid { Children = { shape, arrow } };
+                }
             }
             else if (glyph is not null) button.Content = new TextBlock { Text = glyph, Style = (Style)FindResource("Icon"), FontSize = 17 };
             else button.Content = new TextBlock { Text = text, FontSize = 16, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Arial") };
@@ -453,22 +493,14 @@ public partial class MainWindow : Window
             Toolbox.Children.Add(button);
         }
         void Sep() => Toolbox.Children.Add(new Border { Height = 1, Width = 76, Margin = new Thickness(0, 5, 0, 5), Background = (Brush)FindResource("B.BorderStrong") });
-        void Action(string pt, string en, string path, Action run)
-        {
-            var shape = new Shapes.Path { Data = Geometry.Parse(path), Width = 20, Height = 20, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
-            shape.SetBinding(Shapes.Shape.StrokeProperty, new Binding(nameof(Foreground)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1) });
-            var button = new Button { Style = (Style)FindResource("ToolAction"), Content = shape, Margin = new Thickness(1) };
-            button.SetBinding(ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en) });
-            button.Click += (_, _) => run();
-            Toolbox.Children.Add(button);
-        }
 
         // Duas colunas; pares lado a lado, grupos separados por uma linha.
-        Add(Tool.Select, "Selecionar e mover (Shift soma à seleção)", "Select and move (Shift adds to selection)", "M5,2.5 L5,16 L8.6,12.6 L11.2,18 L13.3,17 L10.8,11.6 L15.5,11.6 Z", fill: true);
         Add(Tool.Lasso, "Seleção em laço (contorne o que quer selecionar)", "Lasso selection (draw around what you want)", "M10,3 C15.5,3 18,5.5 17.5,8.5 C17,11.5 12.5,12.5 9,12 C5,11.5 2.5,9.5 3,7 C3.5,4.5 6,3 10,3 Z M6,11.5 C4.5,13 5,15 7,15.5 L6.5,18");
+        Add(Tool.Select, "Selecionar e mover (Shift soma à seleção; Ctrl+A seleciona tudo)", "Select and move (Shift adds to selection; Ctrl+A selects all)",
+            "M2.5,5.5 L2.5,2.5 L5.5,2.5 M8,2.5 L11,2.5 M13.5,2.5 L16.5,2.5 L16.5,5.5 M2.5,8 L2.5,11 M2.5,13.5 L2.5,16.5 L5.5,16.5",
+            pointer: "M8,6.5 L8,18.2 L11,15.4 L13,19.4 L15.2,18.3 L13.2,14.4 L17.2,14.1 Z");
         Add(Tool.Eraser, "Borracha", "Eraser", glyph: "");
-        Action("Selecionar o último objeto editado e mover (para tudo: Ctrl+A ou botão direito, Selecionar tudo)", "Select the last edited object and move it (for everything: Ctrl+A or right-click, Select all)", "M3,3 L7,3 M9,3 L11,3 M13,3 L17,3 L17,7 M17,9 L17,11 M17,13 L17,17 L13,17 M11,17 L9,17 M7,17 L3,17 L3,13 M3,11 L3,9 M3,7 L3,3 M7,7 L13,7 L13,13 L7,13 Z",
-            () => { SelectTool(Tool.Select); if (Canvas.SelectRecent()) StatusText.Text = L.T("Último objeto editado selecionado: arraste para mover. Para selecionar tudo, Ctrl+A ou botão direito.", "Last edited object selected: drag to move it. To select everything, Ctrl+A or right-click."); });
+        Add(Tool.Note, "Texto: caixas de texto formatadas e abreviações nos átomos (Bn, OMe, CO2Et…)", "Text: formatted text boxes and abbreviations on atoms (Bn, OMe, CO2Et…)", text: "T");
         Sep();
         Add(Tool.Single, "Ligação simples (clique de novo: dupla, tripla)", "Single bond (click again: double, triple)", "M4,16 L16,4");
         Add(Tool.Double, "Ligação dupla", "Double bond", "M3,14 L14,3 M6,17 L17,6");
@@ -495,10 +527,12 @@ public partial class MainWindow : Window
         Add(Tool.Apparatus, "Vidraria e equipamentos: balões, condensadores, funis, colunas, placas… que se encaixam", "Glassware and equipment: flasks, condensers, funnels, columns, hotplates… that snap together", "M8,1.5 L12,1.5 M8.6,1.5 L8.6,7.4 A6,6 0 1 0 11.4,7.4 L11.4,1.5 M4.6,13 L15.4,13");
         Sep();
         Add(Tool.Text, "Tabela periódica: escolha o elemento do átomo", "Periodic table: choose the atom's element", "M2,3 L5,3 L5,6.5 L2,6.5 Z M15,3 L18,3 L18,6.5 L15,6.5 Z M2,6.5 L18,6.5 L18,14 L2,14 Z M5,6.5 L5,14 M8.5,8.5 L8.5,14 M12,8.5 L12,14 M15,6.5 L15,14 M5,8.5 L15,8.5 M2,10.3 L18,10.3 M4,16.5 L16,16.5 M4,18.5 L16,18.5");
-        Add(Tool.Note, "Texto: caixas de texto formatadas e abreviações nos átomos (Bn, OMe, CO2Et…)", "Text: formatted text boxes and abbreviations on atoms (Bn, OMe, CO2Et…)", text: "T");
         Add(Tool.ChargePlus, "Carga positiva", "Positive charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M10,7 L10,13 M7,10 L13,10");
         Add(Tool.ChargeMinus, "Carga negativa", "Negative charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M7,10 L13,10");
         Add(Tool.ChargeOther, "Outras cargas e elétrons: em círculo, cátion e ânion radical, radical e par de elétrons (clique de novo para escolher)", "Other charges and electrons: circled, radical cation and anion, radical and lone pair (click again to choose)", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M7.2,10 A0.9,0.9 0 1 1 7.19,10 M12.8,10 A0.9,0.9 0 1 1 12.79,10", fill: false);
+
+        // Selecionar sem nada selecionado já pega o último objeto editado, pronto para arrastar.
+        _toolButtons[Tool.Select].Click += (_, _) => { if (!Canvas.HasSelection && Canvas.SelectRecent()) StatusText.Text = L.T("Último objeto editado selecionado: arraste para mover. Clique em outro para trocar; Ctrl+A seleciona tudo.", "Last edited object selected: drag to move it. Click another to switch; Ctrl+A selects everything."); };
 
         // Modelos e formas abrem um painel ao lado; clicar de novo no botão já escolhido também abre.
         foreach (var (tool, flyout) in new (Tool, ToolFlyout)[] { (Tool.Template, _templates), (Tool.Shape, _shapePicker), (Tool.Apparatus, _glassware), (Tool.Arrow, _arrowPicker), (Tool.ChargeOther, _chargePicker) })
@@ -682,7 +716,7 @@ public partial class MainWindow : Window
                 "Ring: click an empty spot, an atom (attached ring) or a bond (fused ring)."),
         Tool.Text => L.T("Tabela periódica: escolha o elemento na tabela e depois clique no átomo ou num lugar vazio (pode repetir). Também dá para passar o mouse e apertar a letra (S maiúsculo = Se, T = Te).",
                          "Periodic table: pick the element in the table, then click the atom or an empty spot (repeatable). You can also hover and press the letter (capital S = Se, T = Te)."),
-        Tool.Note => L.T("Texto: clique num lugar vazio para escrever (a barra em cima formata: fórmula química, subscrito, sobrescrito, negrito, cor). Clique num átomo para escrever uma abreviação (Bn, OMe, CO2Et, Ts, Boc…): ela fica escrita, mas o 3D e o nome a entendem.", "Text: click an empty spot to type (the bar above formats: chemical formula, subscript, superscript, bold, color). Click an atom to type an abbreviation (Bn, OMe, CO2Et, Ts, Boc…): it stays written, but 3D and naming understand it."),
+        Tool.Note => L.T("Texto: clique num lugar vazio para escrever (a barra em cima formata e tem a chave Interpretar: CH3 vira CH₃, OH- vira OH⁻). Clique num átomo para escrever uma abreviação (Bn, OMe, CO2Et, Ts, Boc…): ela fica escrita, mas o 3D e o nome a entendem.", "Text: click an empty spot to type (the bar above formats and has the Interpret switch: CH3 becomes CH₃, OH- becomes OH⁻). Click an atom to type an abbreviation (Bn, OMe, CO2Et, Ts, Boc…): it stays written, but 3D and naming understand it."),
         Tool.ChargePlus or Tool.ChargeMinus => L.T("Carga: clique no átomo (cada clique soma mais uma).", "Charge: click the atom (each click adds one more)."),
         Tool.ChargeOther => L.T("Outras cargas: escolha a marca no painel e depois clique no átomo.", "Other charges: choose the mark in the panel, then click the atom."),
         Tool.Arrow => L.T("Seta: clique ou arraste. Clique no botão de novo para escolher o tipo (equilíbrio, ressonância, meia seta, curvas). Com a seta selecionada, o losango do meio entorta e mostra os graus.", "Arrow: click or drag. Click the button again to pick the type (equilibrium, resonance, half arrow, curves). With the arrow selected, the middle diamond bends it and shows the degrees."),

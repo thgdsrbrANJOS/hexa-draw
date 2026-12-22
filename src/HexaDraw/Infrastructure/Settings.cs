@@ -22,6 +22,8 @@ public sealed class Settings
     public bool SmartGuides { get; set; } = true;
     /// <summary>Ligações do tamanho do arraste do mouse, em vez do comprimento fixo do estilo. Desligado de início.</summary>
     public bool BondLengthFromDrag { get; set; }
+    /// <summary>Documentos novos começam interpretando o que é escrito (CH3 → CH₃, OH- → OH⁻); cada documento guarda a sua escolha.</summary>
+    public bool InterpretText { get; set; } = true;
     /// <summary>Ao exportar imagem com a página escura: "ask" (pergunta), "screen" (como na tela) ou "light".</summary>
     public string ExportLook { get; set; } = "ask";
     /// <summary>Formato padrão de "Salvar": "cdx" (abre nos outros editores de estruturas) ou "hxd" (formato do HexaDraw).</summary>

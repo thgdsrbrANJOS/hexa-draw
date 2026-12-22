@@ -32,6 +32,7 @@ public sealed class DocumentWindow : Border
     private readonly Border _pageShadow;
     private readonly Border _shadow;
     private readonly List<Thumb> _grips = [];
+    internal IReadOnlyList<Thumb> GripsForTest => _grips;
     private bool _active;
 
     public DocumentWindow(DrawingDocument document)
@@ -153,10 +154,16 @@ public sealed class DocumentWindow : Border
         layout.Children.Add(_titleBar);
         layout.Children.Add(_body);
 
-        // Alças de redimensionar: borda direita, de baixo e o canto.
-        layout.Children.Add(Grip(HorizontalAlignment.Right, VerticalAlignment.Stretch, Cursors.SizeWE, 6, double.NaN, 1, 0));
-        layout.Children.Add(Grip(HorizontalAlignment.Stretch, VerticalAlignment.Bottom, Cursors.SizeNS, double.NaN, 6, 0, 1));
-        layout.Children.Add(Grip(HorizontalAlignment.Right, VerticalAlignment.Bottom, Cursors.SizeNWSE, 14, 14, 1, 1));
+        // Alças de redimensionar: as quatro bordas e os quatro cantos (os cantos por cima das bordas).
+        const double edge = 9, corner = 13;
+        layout.Children.Add(Grip(HorizontalAlignment.Left, VerticalAlignment.Stretch, Cursors.SizeWE, edge, double.NaN, -1, 0));
+        layout.Children.Add(Grip(HorizontalAlignment.Right, VerticalAlignment.Stretch, Cursors.SizeWE, edge, double.NaN, 1, 0));
+        layout.Children.Add(Grip(HorizontalAlignment.Stretch, VerticalAlignment.Top, Cursors.SizeNS, double.NaN, edge, 0, -1));
+        layout.Children.Add(Grip(HorizontalAlignment.Stretch, VerticalAlignment.Bottom, Cursors.SizeNS, double.NaN, edge, 0, 1));
+        layout.Children.Add(Grip(HorizontalAlignment.Left, VerticalAlignment.Top, Cursors.SizeNWSE, corner, corner, -1, -1));
+        layout.Children.Add(Grip(HorizontalAlignment.Right, VerticalAlignment.Top, Cursors.SizeNESW, corner, corner, 1, -1));
+        layout.Children.Add(Grip(HorizontalAlignment.Left, VerticalAlignment.Bottom, Cursors.SizeNESW, corner, corner, -1, 1));
+        layout.Children.Add(Grip(HorizontalAlignment.Right, VerticalAlignment.Bottom, Cursors.SizeNWSE, corner, corner, 1, 1));
         Child = layout;
 
         // Clicar em qualquer ponto ativa a janela.
@@ -183,7 +190,7 @@ public sealed class DocumentWindow : Border
     public event Action<DocumentWindow>? MinimizeRequested;
     public event Action<DocumentWindow>? MaximizeRequested;
     public event Action<DocumentWindow, Vector>? DragMoved;
-    public event Action<DocumentWindow, Vector>? Resized;
+    public event Action<DocumentWindow, Vector, int, int>? Resized;
 
     public void SetActive(bool active)
     {
@@ -306,11 +313,13 @@ public sealed class DocumentWindow : Border
 
     private Thumb Grip(HorizontalAlignment h, VerticalAlignment v, Cursor cursor, double width, double height, int dx, int dy)
     {
-        var t = new Thumb { HorizontalAlignment = h, VerticalAlignment = v, Cursor = cursor, Template = TransparentThumb() };
+        var t = new Thumb { HorizontalAlignment = h, VerticalAlignment = v, Cursor = cursor, Template = TransparentThumb(), Tag = (dx, dy) };
+        // Metade para fora da borda: dá para pegar chegando pelos dois lados, sem cobrir a rolagem nem os botões.
+        t.Margin = new Thickness(-5);
         if (!double.IsNaN(width)) t.Width = width;
         if (!double.IsNaN(height)) t.Height = height;
         Grid.SetRowSpan(t, 2);
-        t.DragDelta += (_, e) => Resized?.Invoke(this, new Vector(e.HorizontalChange * dx, e.VerticalChange * dy));
+        t.DragDelta += (_, e) => Resized?.Invoke(this, new Vector(e.HorizontalChange, e.VerticalChange), dx, dy);
         _grips.Add(t);
         return t;
     }

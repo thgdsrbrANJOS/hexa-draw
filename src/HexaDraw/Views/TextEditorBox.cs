@@ -26,6 +26,7 @@ public sealed class TextEditorBox : Border
     private bool _closed;
     private bool _menuOpen;
 
+    internal void SetTextForTest(string text) => Load(text);
     internal FrameworkElement BarForTest => (FrameworkElement)_barPopup.Child;
 
     public string FontName { get; private set; }
@@ -33,13 +34,18 @@ public sealed class TextEditorBox : Border
     public int Align { get; private set; }
     public string? Color { get; private set; }
 
+    /// <summary>Interpretar este texto e interpretar no documento.</summary>
+    public InterpretToggles Toggles { get; }
+
     /// <summary>Confirmado (marcação) ou cancelado (null).</summary>
     public event Action<string?>? Done;
 
     public static readonly string[] Fonts = ["Arial", "Calibri", "Segoe UI", "Times New Roman", "Cambria", "Georgia", "Verdana", "Consolas", "Cambria Math"];
 
-    public TextEditorBox(string? markup, string font, double points, int align, string? color, double zoom)
+    public TextEditorBox(string? markup, string font, double points, int align, string? color, double zoom, bool interpret = true, bool interpretDocument = true)
     {
+        Toggles = new InterpretToggles(interpret, interpretDocument);
+        Toggles.Changed += Reinterpret;
         _zoom = zoom;
         FontName = font;
         FontPoints = points;
@@ -103,7 +109,18 @@ public sealed class TextEditorBox : Border
         if (_closed) return;
         _closed = true;
         _barPopup.IsOpen = false;
-        Done?.Invoke(apply ? Save() : null);
+        Done?.Invoke(apply ? Toggles.Active ? ChemText.Interpret(Save()) : Save() : null);
+    }
+
+    /// <summary>Uma das chaves mudou: o texto que já está na caixa ganha ou perde os índices e as cargas na hora.</summary>
+    private void Reinterpret()
+    {
+        var was = Save();
+        var now = Toggles.Active ? ChemText.Interpret(was) : ChemText.Raw(was);
+        if (now == was) return;
+        Load(now);
+        ApplyWholeStyle();
+        _box.CaretPosition = _box.Document.ContentEnd;
     }
 
     private void Resize()
@@ -232,7 +249,15 @@ public sealed class TextEditorBox : Border
         _box.InputBindings.Add(new KeyBinding(new RelayCommand(() => ToggleShift(BaselineAlignment.Subscript)), Key.OemPlus, ModifierKeys.Control));
         _box.InputBindings.Add(new KeyBinding(new RelayCommand(() => ToggleShift(BaselineAlignment.Superscript)), Key.OemPlus, ModifierKeys.Control | ModifierKeys.Shift));
 
-        var card = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6), BorderThickness = new Thickness(1), Child = row, Margin = new Thickness(8, 4, 8, 12) };
+        var line = new Border { Height = 1, Margin = new Thickness(2, 6, 2, 6) };
+        line.SetResourceReference(BackgroundProperty, "B.Border");
+        return Card(new StackPanel { Children = { row, line, Toggles } });
+    }
+
+    /// <summary>Cartão flutuante dos editores de texto (barra de formatação e chaves de interpretar).</summary>
+    internal static Border Card(UIElement content)
+    {
+        var card = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6), BorderThickness = new Thickness(1), Child = content, Margin = new Thickness(8, 4, 8, 12) };
         card.SetResourceReference(BackgroundProperty, "B.Menu");
         card.SetResourceReference(BorderBrushProperty, "B.MenuBorder");
         card.Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = 0.22, Direction = 270 };
