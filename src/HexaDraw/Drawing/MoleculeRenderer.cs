@@ -62,7 +62,7 @@ public static partial class MoleculeRenderer
 
     public static bool IsLabeled(Molecule mol, Atom a) =>
         a.Element != Anchor && (_verbatim is { } v && v.Contains(a) ? a.Label!.Length > 0 : mol.HasVerbatimLabel(a) ? a.Label!.Length > 0
-            : a.Element != "C" || a.Isotope > 0 || a.ShowLabel || a.Charge != 0 || mol.Degree(a) == 0);
+            : a.Element != "C" || a.Isotope > 0 || a.ShowLabel || a.Charge != 0 || mol.DrawnDegree(a) == 0);
 
     /// <summary>
     /// Rótulos do HexaDraw montados como os outros editores montam a partir do CDX (texto, alinhamento e lugar), para o
@@ -161,7 +161,8 @@ public static partial class MoleculeRenderer
         var cuts = new Dictionary<Bond, GeometryGroup>();
         var seen = new HashSet<(int, int)>();
         var half = style.LineWidth / 2 + style.MarginWidth;
-        var reach = style.BondSpacing * k * 1.5 + style.LineWidth;
+        // O corte alcança todas as linhas de uma dupla ou tripla, sem mudar o comprimento delas.
+        var reach = DoubleGap(style) * 1.5 + style.LineWidth;
         foreach (var list in grid.Values)
             for (var x = 0; x < list.Count; x++)
                 for (var y = x + 1; y < list.Count; y++)
@@ -172,8 +173,6 @@ public static partial class MoleculeRenderer
                     var front = lines[j];
                     var back = lines[i];
                     if (back.Bond?.Stereo == BondStereo.Variable && front.Bond is { Stereo: not BondStereo.Variable }) (front, back) = (back, front);
-                    // Dupla e tripla ficam inteiras: a perpendicular só passa por cima.
-                    if (back.Bond is { Order: >= 2 } && (front.Bond?.Stereo == BondStereo.Variable || front.Bond is null)) continue;
                     if (back.Bond is not { } behind || front.Skip(behind) || behind.Stereo == BondStereo.Variable) continue;
                     if (front.Bond is { } fb && (fb.Stereo == BondStereo.Hidden || behind.Has(fb.A) || behind.Has(fb.B))) continue;
                     if (Intersect(front.A, front.B, back.A, back.B) is not { } at) continue;
@@ -181,6 +180,17 @@ public static partial class MoleculeRenderer
                     var u = v / v.Length;
                     // A ligação larga da frente abre um vão maior: a folga conta a partir da borda dela.
                     var wide = front.Bond?.Stereo is BondStereo.Bold or BondStereo.Wedge ? style.BoldWidth / 2 + style.MarginWidth : half;
+                    // Dupla ou tripla que termina num símbolo (C=O, C≡N): a linha visível é curta, então o vão estreita para
+                    // sobrar traço dos dois lados.
+                    if (behind.Order >= 2)
+                        foreach (var end in new[] { behind.A, behind.B })
+                        {
+                            if (!IsLabeled(mol, end)) continue;
+                            var toward = at - P(end);
+                            if (toward.Length < 1e-6) continue;
+                            var visible = toward.Length - LabelCut(end, style, toward / toward.Length, style.FontSize * 0.46 + style.MarginWidth);
+                            wide = Math.Min(wide, Math.Max(style.LineWidth * 1.5, visible * 0.5));
+                        }
                     var n = new Vector(-u.Y, u.X) * wide;
                     var s = at - u * reach;
                     var e = at + u * reach;
@@ -464,17 +474,17 @@ public static partial class MoleculeRenderer
         var u = p2 - p1;
         if (DoubleRing(mol, bond) is { } ring)
             return Math.Sign(Vector.CrossProduct(u, new Point(ring.Average(a => P(a).X), ring.Average(a => P(a).Y)) - p1));
-        int degA = mol.Degree(bond.A), degB = mol.Degree(bond.B);
+        int degA = mol.DrawnDegree(bond.A), degB = mol.DrawnDegree(bond.B);
         double side = 0;
         if (!((degA == 1 && degB != 2) || (degB == 1 && degA != 2)))
         {
             // Ligações em linha reta (CO₂, alenos): centrada.
             var (dir, len) = (u / u.Length, 0.0);
-            foreach (var nb in mol.Neighbors(bond.A).Concat(mol.Neighbors(bond.B)).Where(x => x != bond.A && x != bond.B)) len = Math.Max(len, Math.Abs(Vector.CrossProduct(dir, P(nb) - p1)));
+            foreach (var nb in mol.DrawnNeighbors(bond.A).Concat(mol.DrawnNeighbors(bond.B)).Where(x => x != bond.A && x != bond.B)) len = Math.Max(len, Math.Abs(Vector.CrossProduct(dir, P(nb) - p1)));
             if (len < 0.05 * u.Length) return bond.FlipSide ? 1 : 0;
             double score = 0;
-            foreach (var nb in mol.Neighbors(bond.A).Where(x => x != bond.B)) score += Math.Sign(Vector.CrossProduct(u, P(nb) - p1));
-            foreach (var nb in mol.Neighbors(bond.B).Where(x => x != bond.A)) score += Math.Sign(Vector.CrossProduct(u, P(nb) - p2));
+            foreach (var nb in mol.DrawnNeighbors(bond.A).Where(x => x != bond.B)) score += Math.Sign(Vector.CrossProduct(u, P(nb) - p1));
+            foreach (var nb in mol.DrawnNeighbors(bond.B).Where(x => x != bond.A)) score += Math.Sign(Vector.CrossProduct(u, P(nb) - p2));
             // Empate (alceno trans ou com quatro substituintes): sempre o mesmo lado, de quem vai do primeiro ao segundo átomo.
             side = score == 0 ? -1 : Math.Sign(score);
         }
@@ -485,10 +495,10 @@ public static partial class MoleculeRenderer
     private static List<Atom>? DoubleRing(Molecule mol, Bond bond)
     {
         var first = mol.SmallestRing(bond);
-        if (first is null || mol.Degree(bond.A) < 3 || mol.Degree(bond.B) < 3) return first;
+        if (first is null || mol.DrawnDegree(bond.A) < 3 || mol.DrawnDegree(bond.B) < 3) return first;
         int Doubles(List<Atom> ring) => mol.Bonds.Count(b => b.Order == 2 && ring.Contains(b.A) && ring.Contains(b.B));
         // O outro anel: o menor que não passa pelos vizinhos usados no primeiro.
-        var used = first.Where(a => a != bond.A && a != bond.B && mol.Neighbors(bond.A).Contains(a)).ToHashSet();
+        var used = first.Where(a => a != bond.A && a != bond.B && mol.DrawnNeighbors(bond.A).Contains(a)).ToHashSet();
         var second = mol.SmallestRing(bond, 8, used);
         return second is not null && Doubles(second) > Doubles(first) ? second : first;
     }
@@ -496,7 +506,7 @@ public static partial class MoleculeRenderer
     /// <summary>Rótulo na ponta de uma dupla de lado (o O de um aldeído): fica no meio das duas linhas, como no formato CDX.</summary>
     private static Vector LabelShift(Molecule mol, Atom atom, DrawingStyle style, Func<Atom, Point> P)
     {
-        if (_verbatim?.Contains(atom) == true || mol.HasVerbatimLabel(atom) || mol.Degree(atom) != 1) return default;
+        if (_verbatim?.Contains(atom) == true || mol.HasVerbatimLabel(atom) || mol.DrawnDegree(atom) != 1) return default;
         var bond = mol.BondsOf(atom).First();
         if (bond.Order != 2) return default;
         var u = P(bond.B) - P(bond.A);
@@ -658,7 +668,7 @@ public static partial class MoleculeRenderer
         double Inset(Atom at, Atom other, Vector along)
         {
             var smallest = Math.PI;
-            foreach (var nb in mol.Neighbors(at))
+            foreach (var nb in mol.DrawnNeighbors(at))
             {
                 if (nb == other) continue;
                 var v = P(nb) - P(at);
@@ -1584,7 +1594,7 @@ public static partial class MoleculeRenderer
     {
         if (Laid(atom)) { DrawVerbatim(dc, atom, style, at, ppd); return; }
         var abbreviation = !Elements.IsElement(atom.Element);
-        var neighbors = mol.Neighbors(atom).ToList();
+        var neighbors = mol.DrawnNeighbors(atom).ToList();
         // Carga num átomo cercado vai para o maior vão entre as ligações: depende da geometria, então não é guardada.
         if (!abbreviation && atom.Charge != 0 && neighbors.Count >= 3) { DrawLabelCore(dc, mol, atom, style, at, ppd); return; }
         var side = neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1;
@@ -1616,7 +1626,7 @@ public static partial class MoleculeRenderer
         var symbol = Text(atom.Element, fs);
         var h = atom.Interpret == false ? 0 : mol.ImplicitHydrogens(atom);
         // Hidrogênios à esquerda quando as ligações saem para a direita (HO–, H2N–).
-        var neighbors = mol.Neighbors(atom).ToList();
+        var neighbors = mol.DrawnNeighbors(atom).ToList();
         var hLeft = neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1;
 
         var baseline = at.Y - symbol.Baseline + fs * 0.3875;
@@ -1701,7 +1711,7 @@ public static partial class MoleculeRenderer
     {
         var color = BrushOf(atom.Color) ?? Ink;
         var fs = atom.FontSize is { } pt ? pt * 96 / 72 : style.FontSize;
-        var neighbors = mol.Neighbors(atom).ToList();
+        var neighbors = mol.DrawnNeighbors(atom).ToList();
         var fromRight = neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1;
         var raw = atom.Interpret == false;
         var text = raw ? atom.Element : Abbreviations.Display(atom.Element, fromRight);
@@ -1760,7 +1770,7 @@ public static partial class MoleculeRenderer
     {
         var fs = atom.FontSize is { } pt ? pt * 96 / 72 : style.FontSize;
         var labeled = IsLabeled(mol, atom);
-        var neighbors = mol.Neighbors(atom).ToList();
+        var neighbors = mol.DrawnNeighbors(atom).ToList();
         var busy = neighbors.Select(n => Math.Atan2(n.Y - atom.Y, n.X - atom.X)).ToList();
         if (labeled && mol.ImplicitHydrogens(atom) > 0)
             busy.Add(neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1 ? Math.PI : 0);

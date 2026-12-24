@@ -426,7 +426,7 @@ public static class CdxCompat
     /// </summary>
     internal static int LabelSide(Molecule mol, Atom a)
     {
-        var angles = mol.Neighbors(a).Select(n => Math.Atan2(-(n.Y - a.Y), n.X - a.X) * 180 / Math.PI).Select(d => (d + 360) % 360).OrderBy(d => d).ToList();
+        var angles = mol.DrawnNeighbors(a).Select(n => Math.Atan2(-(n.Y - a.Y), n.X - a.X) * 180 / Math.PI).Select(d => (d + 360) % 360).OrderBy(d => d).ToList();
         if (angles.Count == 0) return 1;
         if (angles.Count == 1) return Math.Cos(angles[0] * Math.PI / 180) > 1e-3 ? 3 : 1;
         // Sem H, com duas ligações ou mais: o rótulo fica à direita, ou centrado (2) entre duas ligações quase opostas (–Mg–).
@@ -464,7 +464,7 @@ public static class CdxCompat
         var pieces = RichText.Parse(a.Label).SelectMany(l => l).Where(p => p.Text.Length > 0).ToList();
         if (pieces.Count == 0) return new LabelLayout("", Rect.Empty, font, sizePt);
         double Width(IEnumerable<TextPiece> p) { var list = p.Where(x => x.Text.Length > 0).ToList(); return list.Count == 0 ? 0 : Drawing.RichText.Measure(st, RichText.Write([list])).Width; }
-        var side = mol.Neighbors(a).Any() ? LabelSide(mol, a) : 1;
+        var side = mol.DrawnNeighbors(a).Any() ? LabelSide(mol, a) : 1;
         var k = side == 3 ? Math.Max(0, pieces.FindLastIndex(p => p.Shift == 0)) : 0;
         var anchor = pieces[k];
         var at = side == 3 ? anchor.Text.Length - 1 : 0;

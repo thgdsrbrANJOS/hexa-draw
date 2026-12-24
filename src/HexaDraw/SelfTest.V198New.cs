@@ -4,6 +4,7 @@ using HexaDraw.Infrastructure;
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Media;
 
 namespace HexaDraw;
 
@@ -15,6 +16,7 @@ public static partial class SelfTest
         Try(report, "Ligação perpendicular em duplas e triplas, e coordenação η², η³ e η⁴", () => CoordinationTest(main, folder));
         Try(report, "Isótopos em todos os formatos", IsotopeTest);
         Try(report, "R/S e E/Z: descritores, nomes, SMILES, MOL e no desenho", () => StereoTest(main, folder));
+        Try(report, "Perpendicular não encurta a dupla nem a tripla", () => CrossKeepsLinesTest(folder));
         Try(report, "Imprimir, procurar no desenho e ajuda", () => ToolsTest(main, folder));
         Try(report, "CDX sem o modo de compatibilidade: rótulos, radicais e isótopos", PlainCdxTest);
     }
@@ -44,7 +46,7 @@ public static partial class SelfTest
             check(tip is not null && mol.Atoms.Count == before + 2, $"{name}: o clique ao lado da ligação não criou a perpendicular");
             if (tip is null) return;
             check(pi.Order == order && mol.Bonds.Contains(pi), $"{name}: a ligação múltipla mudou");
-            check(MoleculeRenderer.Gaps(mol, d.Style, a => new Point(a.X * d.Style.BondLength, a.Y * d.Style.BondLength))?.ContainsKey(pi) != true, $"{name}: a ligação múltipla ficou cortada");
+            check(MoleculeRenderer.Gaps(mol, d.Style, a => new Point(a.X * d.Style.BondLength, a.Y * d.Style.BondLength))?.ContainsKey(pi) == true, $"{name}: a ligação múltipla não abriu o vão onde a perpendicular passa");
             check(!mol.HasValenceError(pi.A) && !mol.HasValenceError(pi.B), $"{name}: erro de valência");
             tip.Element = "R1";
             d.RaiseChanged();
@@ -152,7 +154,123 @@ public static partial class SelfTest
             SnapshotVisual(win.Canvas, Path.Combine(folder, file));
         }
         foreach (var x2 in new[] { w, w2, w3 }) x2.Document.IsDirty = false;
-    }, "a dupla fica inteira; com metal vira η²; alila η³ e dieno η⁴");
+    }, "a dupla mantém o tamanho e abre o vão; com metal vira η²; alila η³ e dieno η⁴");
+
+    /// <summary>Todas as linhas do desenho, em unidades da página.</summary>
+    private static List<(Point A, Point B)> LinesOf(Molecule mol)
+    {
+        var group = new DrawingGroup();
+        using (var dc = group.Open()) MoleculeRenderer.Render(dc, mol, DrawingStyle.Acs1996, new DrawOptions { ShowValenceErrors = false });
+        var lines = new List<(Point, Point)>();
+        void Walk(DrawingGroup g)
+        {
+            foreach (var x in g.Children)
+            {
+                if (x is DrawingGroup inner) { Walk(inner); continue; }
+                if (x is not GeometryDrawing { Pen: not null } gd) continue;
+                foreach (var f in PathGeometry.CreateFromGeometry(gd.Geometry).Figures)
+                {
+                    var from = f.StartPoint;
+                    foreach (var s in f.Segments)
+                        foreach (var to in s switch { LineSegment l => [l.Point], PolyLineSegment p => p.Points.ToArray(), _ => Array.Empty<Point>() }) { lines.Add((from, to)); from = to; }
+                }
+            }
+        }
+        Walk(group);
+        return lines;
+    }
+
+    private static (bool Ok, string Note) CrossKeepsLinesTest(string folder)
+    {
+        var measured = 0;
+        var figure = new Molecule();
+        var place = 0.0;
+        var (ok, note) = Checked(check =>
+        {
+            foreach (var smiles in new[] { "c1ccccc1", "C=C", "C#C", "C/C=C/C", "C/C=C\\C", "CC=C", "CC(C)=C", "CC(C)=C(C)C", "CC#CC", "C1=CCC=C1", "C1=CCCCC1", "c1ccc2ccccc2c1", "c1ccc2[nH]ccc2c1", "c1ccncc1", "CC=O", "CC(=O)C", "CC=NC", "CC#N", "C=CC=C", "C=Cc1ccccc1" })
+            {
+                var original = SmilesReader.Read(smiles);
+                for (var i = 0; i < original.Bonds.Count; i++)
+                {
+                    if (original.Bonds[i].Order < 2) continue;
+                    foreach (var sign in new[] { 1, -1 })
+                        foreach (var tipLabel in new[] { "C", "R1", "Pt" })
+                        {
+                            var mol = original.Clone();
+                            var bond = mol.Bonds[i];
+                            var (a, b) = (bond.A.Position, bond.B.Position);
+                            var mid = a + (b - a) / 2;
+                            var normal = new Vector(-(b - a).Y, (b - a).X) * sign;
+                            if (Editing.CrossDirection(mol, bond, mid + normal) is not { } dir) continue;
+                            // As linhas da ligação múltipla: paralelas a ela e a menos de 0,3 do meio.
+                            List<(Point A, Point B)> Of(Molecule m)
+                            {
+                                var k = DrawingStyle.Acs1996.BondLength;
+                                var u = (b - a) / (b - a).Length;
+                                return LinesOf(m).Where(l =>
+                                {
+                                    var v = l.B - l.A;
+                                    var c = l.A + v / 2;
+                                    var off = new Point(c.X / k, c.Y / k) - mid;
+                                    return v.Length > 0.05 * k && Math.Abs(Vector.CrossProduct(v / v.Length, u)) < 0.01 && Math.Abs(off * u) < 0.45 && Math.Abs(Vector.CrossProduct(off, u)) < 0.3;
+                                }).Select(l => (l.B - l.A) * u > 0 ? (l.A, l.B) : (l.B, l.A)).ToList();
+                            }
+                            // As mesmas linhas, em qualquer ordem, com folga de 0,1.
+                            bool Same(List<(Point A, Point B)> x, List<(Point A, Point B)> y) => x.Count == y.Count && x.All(l => y.Any(o => (o.A - l.A).Length < 0.1 && (o.B - l.B).Length < 0.1));
+                            string Text(List<(Point A, Point B)> x) => string.Join(" ", x.Select(l => FormattableString.Invariant($"{l.A.X:0.0},{l.A.Y:0.0}-{l.B.X:0.0},{l.B.Y:0.0}")));
+                            var before = Of(mol);
+                            Editing.AddCross(mol, bond, mid + dir * Editing.CrossOut, tipLabel);
+                            Coordination.Sync(mol);
+                            var after = Of(mol);
+                            measured++;
+                            // Onde a perpendicular passa na frente, cada linha da múltipla abre um vão; as pontas ficam no lugar.
+                            if (tipLabel != "Pt")
+                            {
+                                var k1 = DrawingStyle.Acs1996.BondLength;
+                                var clip = MoleculeRenderer.Gaps(mol, DrawingStyle.Acs1996, q => new Point(q.X * k1, q.Y * k1))?.GetValueOrDefault(bond);
+                                check(clip is not null, $"{smiles} ligação {i} com {tipLabel}: sem vão no cruzamento");
+                                if (clip is not null) foreach (var l in after)
+                                {
+                                    var center = new Point(mid.X * k1, mid.Y * k1);
+                                    var along = (l.B - l.A) / (l.B - l.A).Length;
+                                    var at = l.A + along * ((center - l.A) * along);
+                                    var open = Enumerable.Range(0, 201).Count(q => !clip.FillContains(l.A + (l.B - l.A) * (q / 200.0))) / 200.0;
+                                    check(!clip.FillContains(at) && clip.FillContains(l.A) && clip.FillContains(l.B) && open is > 0.05 and < 0.5, $"{smiles} ligação {i} com {tipLabel}: vão errado numa das linhas ({open:P0})");
+                                }
+                            }
+                            check(before.Count >= bond.Order && Same(before, after), $"{smiles} ligação {i} com {tipLabel}: era {Text(before)} e ficou {Text(after)}");
+                            var reopened = Of(DocumentFile.Deserialize(DocumentFile.Serialize(mol), out string _));
+                            check(Same(before, reopened), $"{smiles} ligação {i} com {tipLabel}: mudou ao salvar e abrir");
+                            // Pelo CDX: a mesma dupla com e sem a perpendicular (a página muda de lugar; alinha pelos átomos da molécula).
+                            List<(Point A, Point B)> ByCdx(Molecule m)
+                            {
+                                var r = CdxCompat.Read(CdxFile.Write(m, style: DrawingStyle.Acs1996)).Molecule;
+                                var n = original.Atoms.Count;
+                                check(r.Atoms.Count >= n && r.Bonds.Count(x => x.Order >= 2) == original.Bonds.Count(x => x.Order >= 2), $"{smiles} com {tipLabel}: o CDX mudou as ligações");
+                                var move = original.Atoms[0].Position - r.Atoms[0].Position;
+                                foreach (var q in r.Atoms) { q.X += move.X; q.Y += move.Y; }
+                                return Of(r);
+                            }
+                            var (plain, crossed) = (ByCdx(original), ByCdx(mol));
+                            check(plain.Count >= bond.Order && Same(plain, crossed), $"{smiles} ligação {i} com {tipLabel}: pelo CDX era {Text(plain)} e ficou {Text(crossed)}");
+                            if (sign == 1 && tipLabel == "R1" && i == original.Bonds.FindIndex(x => x.Order >= 2))
+                            {
+                                var left = mol.Atoms.Min(q => q.X);
+                                var top = mol.Atoms.Min(q => q.Y);
+                                foreach (var q in mol.Atoms) { q.X += place % 24 - left; q.Y += Math.Floor(place / 24) * 5 - top; }
+                                place += 4.8;
+                                figure.Merge(mol);
+                            }
+                        }
+                }
+            }
+            check(measured > 100, $"só {measured} casos medidos");
+        }, "linhas iguais antes e depois, com C, R1 e Pt");
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(Services.ClipboardService.RenderBitmap(figure, DrawingStyle.Acs1996, 200, whiteBackground: true)));
+        using (var file = File.Create(Path.Combine(folder, "perpendicular-duplas.png"))) png.Save(file);
+        return (ok, $"{measured} casos: {note}");
+    }
 
     private static (bool Ok, string Note) IsotopeTest() => Checked(check =>
     {

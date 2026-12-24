@@ -394,6 +394,14 @@ public sealed class Molecule
 
     public int Degree(Atom a) => _index is { } ix ? (ix.TryGetValue(a, out var l) ? l.Count : 0) : Bonds.Count(b => b.Has(a));
 
+    /// <summary>
+    /// Vizinhos que aparecem no desenho. O apoio invisível da ligação perpendicular não conta: ele fica em cima da ligação
+    /// cruzada e, contado como vizinho, encurtava a linha de dentro da dupla e mudava o lado dela e dos H.
+    /// </summary>
+    public IEnumerable<Atom> DrawnNeighbors(Atom a) => BondsOf(a).Where(b => b.Stereo != BondStereo.Hidden).Select(b => b.Other(a));
+
+    public int DrawnDegree(Atom a) => BondsOf(a).Count(b => b.Stereo != BondStereo.Hidden);
+
     public void RemoveAtom(Atom a)
     {
         Bonds.RemoveAll(b => b.Has(a));
