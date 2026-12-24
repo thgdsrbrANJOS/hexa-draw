@@ -43,6 +43,7 @@ public partial class MainWindow
             }
         }
         finally { _syncingTabs = false; }
+        QueueFit();
     }
 
     private (RadioButton, TextBlock) NewDocTab(DocumentWindow w)

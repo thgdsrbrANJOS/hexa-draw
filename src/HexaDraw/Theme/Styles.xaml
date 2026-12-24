@@ -384,7 +384,7 @@
                         <TextBlock Text="&#xE721;" FontFamily="{StaticResource F.Icons}" FontSize="13" Margin="10,0,0,0"
                                    VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" Opacity="0.85" />
                         <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="Hint" Text="{TemplateBinding Tag}" Margin="32,0,0,0" VerticalAlignment="Center"
+                        <TextBlock x:Name="Hint" Text="{TemplateBinding Tag}" TextTrimming="CharacterEllipsis" Margin="32,0,8,0" VerticalAlignment="Center"
                                    Foreground="{TemplateBinding Foreground}" Opacity="0.8" IsHitTestVisible="False" Visibility="Collapsed" />
                     </Grid>
                     <ControlTemplate.Triggers>

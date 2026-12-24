@@ -62,7 +62,7 @@ public static partial class MoleculeRenderer
 
     public static bool IsLabeled(Molecule mol, Atom a) =>
         a.Element != Anchor && (_verbatim is { } v && v.Contains(a) ? a.Label!.Length > 0 : mol.HasVerbatimLabel(a) ? a.Label!.Length > 0
-            : a.Element != "C" || a.ShowLabel || a.Charge != 0 || mol.Degree(a) == 0);
+            : a.Element != "C" || a.Isotope > 0 || a.ShowLabel || a.Charge != 0 || mol.Degree(a) == 0);
 
     /// <summary>
     /// Rótulos do HexaDraw montados como os outros editores montam a partir do CDX (texto, alinhamento e lugar), para o
@@ -172,6 +172,8 @@ public static partial class MoleculeRenderer
                     var front = lines[j];
                     var back = lines[i];
                     if (back.Bond?.Stereo == BondStereo.Variable && front.Bond is { Stereo: not BondStereo.Variable }) (front, back) = (back, front);
+                    // Dupla e tripla ficam inteiras: a perpendicular só passa por cima.
+                    if (back.Bond is { Order: >= 2 } && (front.Bond?.Stereo == BondStereo.Variable || front.Bond is null)) continue;
                     if (back.Bond is not { } behind || front.Skip(behind) || behind.Stereo == BondStereo.Variable) continue;
                     if (front.Bond is { } fb && (fb.Stereo == BondStereo.Hidden || behind.Has(fb.A) || behind.Has(fb.B))) continue;
                     if (Intersect(front.A, front.B, back.A, back.B) is not { } at) continue;
@@ -359,7 +361,62 @@ public static partial class MoleculeRenderer
             if (atom.LonePairs > 0 || (atom.Radicals > 0 && !(atom.Charge != 0 && atom.Radicals == 1))) DrawElectrons(dc, mol, atom, style, P(atom));
             if (options.ShowValenceErrors && _verbatim?.Contains(atom) != true && IsWrong(mol, atom)) DrawSquiggle(dc, mol, atom, style, P(atom), labelRadius);
         }
+        if (mol.ShowStereo) DrawStereo(dc, mol, style, P, options.PixelsPerDip, a => Keep(moving?.Contains(a) == true));
         if (options.EraseTarget is { } target) DrawEraseTarget(dc, mol, target, k, P);
+    }
+
+    /// <summary>(R), (S), (E) e (Z) ao lado do centro ou da dupla, no espaço mais livre em volta.</summary>
+    private static void DrawStereo(DrawingContext dc, Molecule mol, DrawingStyle style, Func<Atom, Point> P, double ppd, Func<Atom, bool> keep)
+    {
+        var found = Chemistry.Stereo.Of(mol);
+        if (found.IsEmpty) return;
+        var size = style.FontSize * 0.72;
+        FormattedText Mark(char c) => Ft($"({c})", style.FontFamily, true, size, Ink, ppd);
+        var placed = new List<Rect>();
+        // Quanto um lugar aperta: ligações que passam por ele, átomos e outras marcas.
+        double Crowd(Rect r, Point origin)
+        {
+            var s = 0.0;
+            var c = new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
+            var near = r;
+            near.Inflate(style.BondLength, style.BondLength);
+            foreach (var b in mol.Bonds)
+            {
+                var (p, q) = (P(b.A), P(b.B));
+                if (!near.Contains(p) && !near.Contains(q)) continue;
+                for (var t = 0.0; t <= 1; t += 0.125) if (r.Contains(p + t * (q - p))) s += 3;
+            }
+            foreach (var a in mol.Atoms)
+            {
+                var p = P(a);
+                if (!near.Contains(p)) continue;
+                var half = IsLabeled(mol, a) ? style.FontSize * (0.5 + 0.35 * Math.Min(3, a.Element.Length - 1 + mol.ImplicitHydrogens(a))) : style.FontSize * 0.1;
+                var box = new Rect(p.X - half, p.Y - style.FontSize * 0.5, half * 2, style.FontSize);
+                if (box.IntersectsWith(r)) s += 6;
+            }
+            foreach (var o in placed) if (o.IntersectsWith(r)) s += 6;
+            return s + (c - origin).Length / style.BondLength * 0.8;
+        }
+        void Put(char mark, Point at, IEnumerable<Vector> ways)
+        {
+            var text = Mark(mark);
+            var options = ways.Select(w => { var c = at + w; return new Rect(c.X - text.Width / 2, c.Y - text.Height / 2, text.Width, text.Height); });
+            var best = options.MinBy(r => Crowd(r, at));
+            placed.Add(best);
+            dc.DrawText(text, best.TopLeft);
+        }
+        foreach (var a in mol.Atoms)
+            if (found.Centers.TryGetValue(a, out var c) && keep(a))
+                Put(c, P(a), new[] { 0.9, 1.15, 1.5 }.SelectMany(d => Enumerable.Range(0, 16).Select(i => { var (sin, cos) = Math.SinCos(i * Math.PI / 8); return new Vector(cos * d * size * 1.15, sin * d * size); })));
+        foreach (var b in mol.Bonds)
+            if (found.Bonds.TryGetValue(b, out var c) && keep(b.A))
+            {
+                var (p, q) = (P(b.A), P(b.B));
+                var u = q - p;
+                u.Normalize();
+                var n = new Vector(-u.Y, u.X);
+                Put(c, p + (q - p) / 2, new[] { 1.0, 1.3, 1.7 }.SelectMany(d => new[] { n * d * size * 1.05, -n * d * size * 1.05 }));
+            }
     }
 
     private static readonly Dictionary<string, Brush> Brushes_ = [];
@@ -1533,7 +1590,7 @@ public static partial class MoleculeRenderer
         var side = neighbors.Count > 0 && neighbors.Average(nb => nb.X - atom.X) > 0.1;
         var color = abbreviation ? BrushOf(atom.Color) ?? Ink : BrushOf(atom.Color) ?? (_palette ?? DrawingPalette.Light).For(atom.Element);
         var h = abbreviation ? 0 : mol.ImplicitHydrogens(atom);
-        var key = string.Join('|', atom.Element, atom.Font ?? style.FontFamily, atom.FontSize ?? style.FontSize, h, side, atom.Charge, atom.Radicals == 1,
+        var key = string.Join('|', atom.Isotope, atom.Element, atom.Font ?? style.FontFamily, atom.FontSize ?? style.FontSize, h, side, atom.Charge, atom.Radicals == 1,
             atom.CircledCharge, atom.Interpret == false, color is SolidColorBrush sb ? sb.Color.ToString() : color.GetHashCode().ToString(), ppd);
         if (!LabelCache.TryGetValue(key, out var drawing))
         {
@@ -1591,6 +1648,13 @@ public static partial class MoleculeRenderer
                 if (sub is not null) dc.DrawText(sub, new Point(x + hText.Width, baseline + hText.Baseline - sub.Baseline + subDy));
                 left = x;
             }
+        }
+
+        if (atom.Isotope > 0 && atom.Interpret != false)
+        {
+            // Número de massa: sobrescrito, encostado no lado esquerdo do rótulo.
+            var mark = Text(atom.Isotope.ToString(CultureInfo.InvariantCulture), fs * 0.75);
+            dc.DrawText(mark, new Point(left - mark.Width, baseline - fs * 0.32));
         }
 
         if (atom.Charge != 0)

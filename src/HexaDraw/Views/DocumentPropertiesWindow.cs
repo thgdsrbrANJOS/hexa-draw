@@ -63,7 +63,7 @@ public sealed class DocumentPropertiesWindow : Window
 
     public DocumentPropertiesWindow()
     {
-        Title = L.T("Propriedades do documento", "Document properties");
+        LocBinding.Bind(this, TitleProperty, "Propriedades do documento", "Document properties");
         Width = 980;
         Height = 700;
         MinWidth = 820;
@@ -261,8 +261,8 @@ public sealed class DocumentPropertiesWindow : Window
     {
         var p = _layoutPage;
         p.Children.Add(Section("Tamanho da página", "Page size"));
-        p.Children.Add(Help("A página é a área branca onde você desenha e o que vai para a impressão e para \"Salvar a página como imagem\". Em \"Automática\", ela acompanha o comprimento da ligação (48 × 30 ligações).",
-                            "The page is the white area you draw on, and what goes to printing and to \"Save page as image\". On \"Automatic\" it follows the bond length (48 × 30 bonds)."));
+        p.Children.Add(Help("A página é a área branca onde você desenha e o que vai para a impressão e para a imagem (botão Exportar). Em \"Automática\", ela acompanha o comprimento da ligação (48 × 30 ligações).",
+                            "The page is the white area you draw on, and what goes to printing and to the image (Export button). On \"Automatic\" it follows the bond length (48 × 30 bonds)."));
         var presetRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4) };
         var presetLabel = new TextBlock { Width = 210, VerticalAlignment = VerticalAlignment.Center };
         presetLabel.SetBinding(TextBlock.TextProperty, Loc("Modelo de página", "Page preset"));
@@ -536,6 +536,8 @@ public sealed class DocumentPropertiesWindow : Window
             _error.Text = L.T("Já existe um estilo pronto com esse nome. Escolha outro.", "A built-in style already has that name. Choose another.");
             return;
         }
+        if (DrawingStyle.Custom.Any(c => string.Equals(c.NamePt, name, StringComparison.CurrentCultureIgnoreCase))
+            && Dialog.Show(this, L.T("Substituir o estilo?", "Replace the style?"), L.T($"Já existe um estilo seu chamado \"{name}\".", $"You already have a style named \"{name}\"."), DialogKind.Question, [L.T("Substituir", "Replace"), L.T("Cancelar", "Cancel")], primary: 0, cancel: 1) != 0) return;
         DrawingStyle.Custom.RemoveAll(c => string.Equals(c.NamePt, name, StringComparison.CurrentCultureIgnoreCase));
         var created = s with { Id = "user:" + Guid.NewGuid().ToString("N")[..10], NamePt = name, NameEn = name, IsCustom = true };
         DrawingStyle.Custom.Add(created);

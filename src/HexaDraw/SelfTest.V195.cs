@@ -57,7 +57,7 @@ public static partial class SelfTest
             ("CH3", "C", 0, true), ("H3C", "C", 0, true), ("C", "C", 0, false), ("OH-", "O", -1, false), ("O-", "O", -1, false), ("HO", "O", 0, false),
             ("NH3+", "N", 1, false), ("Cu2+", "Cu", 2, false), ("OMe", "OMe", 0, false), ("CO2-", "CO2-", 0, false), ("Cl", "Cl", 0, false), ("Ho", "Ho", 0, false), ("N", "N", 0, false),
         })
-            check(ChemText.Label(text) == (element, charge, show), $"rótulo {text}: {ChemText.Label(text)}");
+            check(ChemText.Label(text) == (element, charge, show, 0), $"rótulo {text}: {ChemText.Label(text)}");
     }, "fórmulas, íons e cargas certas; códigos e palavras intactos; desligar devolve o que foi digitado");
 
     private static (bool Ok, string Note) TextToolTest(MainWindow main, string folder) => Checked(check =>

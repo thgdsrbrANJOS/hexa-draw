@@ -17,6 +17,9 @@ public static class L
 
     public static string T(string pt, string en) => IsEnglish ? en : pt;
 
+    /// <summary>Número com o nome no singular ou no plural: "1 anel", "3 anéis".</summary>
+    public static string N(int n, string pt, string ptMany, string en, string enMany) => $"{n} {(n == 1 ? T(pt, en) : T(ptMany, enMany))}";
+
     public static CultureInfo Culture => IsEnglish ? CultureInfo.GetCultureInfo("en-US") : CultureInfo.GetCultureInfo("pt-BR");
 
     public static void SetEnglish(bool english)

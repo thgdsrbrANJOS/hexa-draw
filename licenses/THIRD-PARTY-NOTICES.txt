@@ -78,8 +78,8 @@ of Medicine, NIH) - https://pubchem.ncbi.nlm.nih.gov
 These are NOT included in the installer. When the user asks for a semi-empirical
 optimization, HexaDraw offers to download the official build into the user's
 folder and shows its license first. They run as separate programs.
-NÃO vão no instalador. Quando o usuário pede uma otimização semiempírica, o Hexa
-Draw oferece baixar a versão oficial para a pasta do usuário e mostra a licença
+NÃO vão no instalador. Quando o usuário pede uma otimização semiempírica, o
+HexaDraw oferece baixar a versão oficial para a pasta do usuário e mostra a licença
 antes. Rodam como programas separados.
 
 xtb (GFN2-xTB) - Grimme group, University of Bonn
@@ -121,6 +121,12 @@ CDX format constants table (compatibility mode, since 1.9.3): the published CDX 
   the object and property numbers. The reader and writer are written for HexaDraw; no code copied.
 IUPAC nomenclature (local naming, since 1.8.0): Favre H. A., Powell W. H. Nomenclature of Organic Chemistry: IUPAC
   Recommendations and Preferred Names 2013, RSC, 2014. Rules implemented from the recommendations; no third-party code.
+CIP stereodescriptors R/S and E/Z (since 1.9.8): Cahn R. S., Ingold C., Prelog V. Angew. Chem. Int. Ed. Engl. 1966, 5,
+  385-415; Prelog V., Helmchen G. Angew. Chem. Int. Ed. Engl. 1982, 21, 567-583. Sequence rules 1a, 1b and 2 written
+  for HexaDraw; no third-party code.
+Isotope masses (since 1.9.8): National Institute of Standards and Technology (NIST), Atomic Weights and Isotopic
+  Compositions with Relative Atomic Masses; public data of the United States government.
+MOL V3000 (since 1.9.8): CTfile Formats, BIOVIA. Reader and writer written for HexaDraw from the public specification.
 SMILES (since 1.8.0): Weininger D. J. Chem. Inf. Comput. Sci. 1988, 28, 31-36. Reader and 2D layout written for HexaDraw.
 Structure alignment in 2D cleanup (since 1.8.0): Kabsch W. Acta Crystallogr. A 1976, 32, 922-923.
 VSEPR geometries in the templates (since 1.8.0): Gillespie R. J., Nyholm R. S. Q. Rev. Chem. Soc. 1957, 11, 339-380.

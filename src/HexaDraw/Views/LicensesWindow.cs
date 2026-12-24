@@ -89,7 +89,7 @@ public sealed class LicensesWindow : Window
 
     public LicensesWindow()
     {
-        Title = L.T("Sobre e licenças", "About and licenses");
+        LocBinding.Bind(this, TitleProperty, "Sobre e licenças", "About and licenses");
         Width = 920;
         Height = 760;
         WindowStyle = WindowStyle.None;
@@ -264,8 +264,8 @@ public sealed class LicensesWindow : Window
             ("Desenvolvimento", "Development", "Thiago Anjos", "Thiago Anjos"),
             ("Colaboração", "Collaboration", "Elba Lixinski", "Elba Lixinski"),
             ("Licença", "License", "MIT: uso livre, inclusive comercial, com o aviso de direitos mantido.", "MIT: free use, including commercial, keeping the copyright notice."),
-            ("Privacidade", "Privacy", "O programa não coleta dados e as suas moléculas não são registradas. Erros ficam só neste computador e só saem dele se você os relatar.",
-                                       "The program collects no data and your molecules are not recorded. Errors stay on this computer and only leave it if you report them."),
+            ("Privacidade", "Privacy", "O programa não coleta dados e as suas moléculas não são enviadas. Erros ficam só neste computador e só saem dele se você os relatar.",
+                                       "The program collects no data and your molecules are not sent. Errors stay on this computer and only leave it if you report them."),
             ("Nomenclatura", "Nomenclature", "Nomes químicos sempre em inglês (IUPAC/CAS), mesmo com a interface em português.", "Chemical names always in English (IUPAC/CAS), even with the interface in Portuguese."),
         };
         for (var i = 0; i < rows.Length; i++)

@@ -11,13 +11,14 @@ namespace HexaDraw.Chemistry;
 /// ordem alfabética) e monta o nome com prefixos em ordem alfabética, multiplicadores e elisões.
 /// <para>Cobre: cadeias com ramificações, ligações duplas e triplas; anéis carbocíclicos isolados (benzeno,
 /// cicloalcanos e cicloalcenos) como mãe ou substituinte; halogênios, nitro, OH, =O, NH2, SH, éteres (alcóxi),
-/// sulfetos (sulfanil), aminas com substituintes no N, ácidos, ésteres, amidas, nitrilas, aldeídos e cetonas. Ficam de
-/// fora (com aviso, nunca um nome errado de propósito): anéis fundidos, em ponte ou com heteroátomo, cargas, metais e
-/// estereodescritores (E/Z, R/S).</para>
+/// sulfetos (sulfanil), aminas com substituintes no N, ácidos, ésteres, amidas, nitrilas, aldeídos e cetonas, com os
+/// estereodescritores (R/S, E/Z) dos centros e duplas da mãe. Ficam de fora (com aviso, nunca um nome errado de
+/// propósito): anéis fundidos, em ponte ou com heteroátomo, cargas, metais, isótopos e a estereoquímica dos ramos.</para>
 /// </summary>
 public static class IupacNamer
 {
-    public sealed record Result(string? Name, string? Problem);
+    /// <param name="StereoLeftOut">O desenho tem centros ou duplas definidos que o nome não diz (ficam num ramo).</param>
+    public sealed record Result(string? Name, string? Problem, bool StereoLeftOut = false);
 
     private enum G { Acid = 1, Ester, Amide, Nitrile, Aldehyde, Ketone, Alcohol, Thiol, Amine }
 
@@ -27,6 +28,8 @@ public static class IupacNamer
         public string E = "C";
         public int H;
         public int Charge;
+        /// <summary>Descritor do centro (R ou S); '\0' = nenhum.</summary>
+        public char Center;
         public readonly List<(N To, int Order)> Nb = [];
         public bool IsC => E == "C";
         public int OrderTo(N o) => Nb.FirstOrDefault(x => x.To == o).Order;
@@ -47,7 +50,7 @@ public static class IupacNamer
 
     public static Result Name(Molecule mol, IReadOnlyCollection<Atom>? only = null)
     {
-        if ((only ?? mol.Atoms).Any(a => Abbreviations.IsKnown(a.Element)))
+        if ((only is { Count: > 0 } ? only : mol.Atoms).Any(a => Abbreviations.IsGroup(mol, a)))
         {
             var expanded = Abbreviations.ExpandAll(mol, only is { Count: > 0 } ? only : null, out _, out var inCopy);
             return Name(expanded, inCopy);
@@ -56,26 +59,30 @@ public static class IupacNamer
         if (atoms.Count == 0) return new(null, "empty");
         var frags = mol.Fragments().Select(f => f.Where(atoms.Contains).ToList()).Where(f => f.Count > 0).ToList();
         var names = new List<string>();
+        var left = false;
         foreach (var f in frags)
         {
             var r = NameFragment(mol, f);
             if (r.Name is null) return r;
+            left |= r.StereoLeftOut;
             names.Add(r.Name);
         }
         // Peças iguais (sal, mistura) contam uma vez com o número na frente.
         var grouped = names.GroupBy(n => n).Select(g => g.Count() > 1 ? $"{g.Key} (×{g.Count()})" : g.Key);
-        return new(string.Join("; ", grouped), null);
+        return new(string.Join("; ", grouped), null, left);
     }
 
     private static Result NameFragment(Molecule mol, List<Atom> frag)
     {
         if (mol.Haptos.Any(h => h.Atoms.Any(frag.Contains))) return new(null, "hapto");
         var map = new Dictionary<Atom, N>();
+        var stereo = Stereo.Of(mol);
         foreach (var a in frag.Where(a => a.Element != "H"))
         {
             if (a.Element is not ("C" or "N" or "O" or "S" or "F" or "Cl" or "Br" or "I")) return new(null, "element:" + a.Element);
             if (a.Radicals != 0) return new(null, "radical");
-            map[a] = new N { Id = map.Count, E = a.Element, H = mol.ImplicitHydrogens(a), Charge = a.Charge };
+            if (a.Isotope > 0) return new(null, "isotope");
+            map[a] = new N { Id = map.Count, Center = stereo.Centers.GetValueOrDefault(a), E = a.Element, H = mol.ImplicitHydrogens(a), Charge = a.Charge };
         }
         foreach (var b in mol.Bonds.Where(b => frag.Contains(b.A) && frag.Contains(b.B)))
         {
@@ -94,7 +101,12 @@ public static class IupacNamer
         var nodes = map.Values.ToList();
         if (nodes.Count == 0) return new(null, "empty");
         if (!nodes.Any(n => n.IsC)) return new(null, "no-carbon");
-        try { return new(new Namer(nodes).Run(), null); }
+        var doubles = stereo.Bonds.Where(b => map.ContainsKey(b.Key.A) && map.ContainsKey(b.Key.B)).Select(b => (A: map[b.Key.A], B: map[b.Key.B], b.Value)).ToList();
+        try
+        {
+            var namer = new Namer(nodes, doubles);
+            return new(namer.Run(), null, namer.StereoLeftOut);
+        }
         catch (NotSupportedException ex) { return new(null, ex.Message); }
     }
 
@@ -104,9 +116,12 @@ public static class IupacNamer
         "fused" => Infrastructure.L.T("Anéis fundidos, em ponte ou espiro ainda não são nomeados aqui.", "Fused, bridged or spiro rings are not named here yet."),
         "heterocycle" => Infrastructure.L.T("Anéis com heteroátomo (N, O, S no anel) ainda não são nomeados aqui.", "Rings containing a heteroatom (N, O, S in the ring) are not named here yet."),
         "charge" => Infrastructure.L.T("Estruturas com carga ainda não são nomeadas aqui.", "Charged structures are not named here yet."),
+        "isotope" => Infrastructure.L.T("Estruturas com isótopos marcados ainda não são nomeadas aqui.", "Isotopically labelled structures are not named here yet."),
         "radical" => Infrastructure.L.T("Radicais ainda não são nomeados aqui.", "Radicals are not named here yet."),
         "hapto" or "coordination" => Infrastructure.L.T("Complexos e organometálicos ainda não são nomeados aqui.", "Complexes and organometallics are not named here yet."),
         "no-carbon" => Infrastructure.L.T("A nomenclatura local cobre compostos orgânicos (com carbono).", "Local naming covers organic compounds (with carbon)."),
+        "carbonyl" or "acyl" => Infrastructure.L.T("Ureias, carbamatos, carbonatos e haletos de acila ainda não são nomeados aqui.", "Ureas, carbamates, carbonates and acyl halides are not named here yet."),
+        "size" => Infrastructure.L.T("Estrutura ramificada demais para a nomenclatura local.", "This structure is too branched for local naming."),
         "exo" => Infrastructure.L.T("Ligações duplas para fora da cadeia principal (ilideno) ainda não são nomeadas aqui.", "Double bonds leaving the parent chain (ylidene) are not named here yet."),
         _ when problem.StartsWith("element:", StringComparison.Ordinal) => Infrastructure.L.T($"O elemento {problem[8..]} ainda não entra na nomenclatura local.", $"Element {problem[8..]} is not covered by local naming yet."),
         _ => Infrastructure.L.T("Esta combinação de grupos ainda não é nomeada aqui.", "This combination of groups is not named here yet.") + " (" + problem + ")",
@@ -114,12 +129,18 @@ public static class IupacNamer
 
     // ------------------------------------------------------------------ o nomeador
 
-    private sealed class Namer(List<N> nodes)
+    private sealed class Namer(List<N> nodes, List<(N A, N B, char Kind)> doubles)
     {
+        public bool StereoLeftOut { get; private set; }
+
         private readonly Dictionary<N, List<G>> _groups = [];
         private readonly HashSet<N> _excluded = [];   // carbonos de grupos terminais que não são o principal (viram prefixo)
         private readonly List<List<N>> _rings = [];
         private G? _principal;
+        /// <summary>Átomos que o nome em montagem já cobre: no fim precisam ser todos, senão o nome seria de outra molécula.</summary>
+        private HashSet<N> _named = [];
+        private readonly HashSet<N> _ester = [];
+        private int _work;
 
         public string Run()
         {
@@ -128,6 +149,7 @@ public static class IupacNamer
                 if (n.Charge != 0 && !(n.E == "N" && IsNitroN(n)) && !(n.E == "O" && n.Charge == -1 && n.Nb.Count == 1 && n.Nb[0].To.E == "N" && IsNitroN(n.Nb[0].To)))
                     throw new NotSupportedException("charge");
             }
+            if (nodes.Count == 4 && nodes.Find(n => n.IsC) is { } u && u.Nb.Count == 3 && u.Nb.Count(x => x.To is { E: "N", H: 2 } && x.Order == 1) == 2 && u.Nb.Any(x => x.To.E == "O" && x.Order == 2)) return "urea";
             FindRings();
             Perceive();
             _principal = _groups.Values.SelectMany(g => g).Cast<G?>().DefaultIfEmpty(null).Min();
@@ -142,11 +164,15 @@ public static class IupacNamer
                 if (acyls.Count != 1) throw new NotSupportedException("polyester");
                 var o = EsterO(acyls[0])!;
                 var alkyl = o.Nb.First(x => x.To != acyls[0]).To;
+                _named = [];
                 esterWord = SubstituentName(alkyl, o, null).Name;
+                _ester.UnionWith(_named);
+                _ester.Add(o);
             }
 
             var parent = ChooseParent();
             var name = parent.Name;
+            StereoLeftOut = !parent.StereoSaid;
             if (esterWord is not null) name = esterWord + " " + name;
             return name;
         }
@@ -220,6 +246,9 @@ public static class IupacNamer
                 if (c.Nb.Count(x => x.To.E == "O" && x.Order == 2) > 1) throw new NotSupportedException("carbonyl");
                 if (dO is not null)
                 {
+                    // Ureia, carbamato, carbonato, haleto de acila, tioéster: o nome de ácido, éster ou amida seria de outra molécula.
+                    var hetero = c.Nb.Where(x => !x.To.IsC && x.To != dO).ToList();
+                    if (hetero.Count > 1 || hetero.Any(x => x.To.E is not "O" and not "N")) throw new NotSupportedException("carbonyl");
                     used.Add(dO);
                     if (Hydroxyl(c) is { } oh) { list.Add(G.Acid); used.Add(oh); }
                     else if (EsterO(c) is { } eo) { list.Add(G.Ester); used.Add(eo); }
@@ -266,6 +295,7 @@ public static class IupacNamer
             public bool Benzene;
             public int PCount;
             public required string Name;
+            public bool StereoSaid;
             public required IComparable[] Score;
         }
 
@@ -278,14 +308,23 @@ public static class IupacNamer
             void Add(Func<Parent> make)
             {
                 // Uma candidata que deixaria parte da estrutura sem nome possível (ex.: a cadeia sem o carbono do ácido) sai da disputa.
-                try { candidates.Add(make()); }
+                try
+                {
+                    var p = make();
+                    // Sem o grupo principal na mãe, o nome deixaria de dizê-lo.
+                    if (_principal is not null && p.PCount == 0) throw new NotSupportedException("parent");
+                    candidates.Add(p);
+                }
                 catch (NotSupportedException ex) { firstError ??= ex; }
             }
             foreach (var r in _rings) Add(() => BestRingNumbering(r));
             // Cadeias: caminhos entre carbonos acíclicos do esqueleto (o esqueleto acíclico é uma floresta).
             var acyclic = nodes.Where(n => IsSkeleton(n) && RingOf(n) is null).ToList();
-            foreach (var a in acyclic)
-                foreach (var b in acyclic.Where(b => b.Id >= a.Id))
+            // A cadeia principal vai sempre de ponta a ponta: só as pontas entram (com todos os pares, C20 levava 25 s).
+            var set = acyclic.ToHashSet();
+            var ends = acyclic.Where(n => n.Carbons.Count(set.Contains) <= 1).ToList();
+            foreach (var a in ends)
+                foreach (var b in ends.Where(b => b.Id > a.Id || b == a && a.Carbons.Count(set.Contains) == 0))
                     if (ChainPath(a, b) is { } path) Add(() => BestChainNumbering(path));
             if (candidates.Count == 0) throw firstError ?? new NotSupportedException("parent");
             return candidates.OrderBy(c => c.Score, ScoreComparer.Instance).First();
@@ -366,11 +405,21 @@ public static class IupacNamer
         /// <summary>Uma numeração da mãe: monta o nome e a pontuação (menor é melhor) para comparar candidatas.</summary>
         private Parent Describe(List<N> atoms, bool ring)
         {
+            Count();
+            _named = [.. atoms];
             int Loc(N a) => atoms.IndexOf(a) + 1;
             var principal = PrincipalOn(atoms, ring);
             var amineN = new HashSet<N>();
             principal = principal.Where(x => x.G != G.Amine || amineN.Add(x.At.Nb.First(y => y.To.E == "N" && y.Order == 1 && !IsNitroN(y.To) && IsAmineOf(y.To, x.At)).To)).ToList();
             var absorbed = principal.Where(x => x.Carbon is not null).Select(x => x.Carbon!).ToHashSet();
+            // Aminas e amidas com mais de um N: cada um tem o seu localizador (N, N', N'').
+            var nitrogens = principal.OrderBy(x => Loc(x.At)).Select(x => x.G switch
+            {
+                G.Amine => x.At.Nb.First(y => y.To.E == "N" && y.Order == 1 && !IsNitroN(y.To)).To,
+                G.Amide => (x.Carbon ?? x.At).Nb.First(y => y.To.E == "N" && y.Order == 1).To,
+                _ => null,
+            }).OfType<N>().Distinct().ToList();
+            string LocN(N n) => "N" + new string('\'', Math.Max(0, nitrogens.IndexOf(n)));
 
             // Ligações múltiplas da mãe.
             var multiple = new List<(int Loc, int Order)>();
@@ -386,8 +435,7 @@ public static class IupacNamer
                 }
                 benzene = atoms.Count == 6 && doubles == 3 && multiple.All(m => m.Order == 2);
                 if (benzene) multiple.Clear();
-                // Nos cicloalcenos, a dupla entre o último e o primeiro átomo tem localizador 1 (da numeração 1→n).
-                multiple = multiple.Select(m => m.Loc == atoms.Count ? (1, m.Order) : m).ToList();
+                // A dupla entre o último e o primeiro átomo fica com o localizador do último: outra numeração sempre dá um menor.
             }
             else
             {
@@ -417,12 +465,25 @@ public static class IupacNamer
                         continue;
                     }
                     foreach (var s in HeteroPrefixes(a, to, order, principal, atoms))
-                        prefixes.Add((s.Loc ?? loc, s.Sub));
+                        prefixes.Add((s.Loc is "N" ? LocN(to) : s.Loc ?? loc, s.Sub));
                 }
                 if (_groups.TryGetValue(a, out var gs))
                     foreach (var g in gs.Where(g => g != _principal))
                         if (g is G.Ketone) prefixes.Add((loc, new Sub("oxo")));
             }
+
+            // Carbono do sufixo do anel (carboxamida, carboxílico...): os heteroátomos dele e os substituintes do N.
+            foreach (var c in absorbed)
+            {
+                _named.Add(c);
+                foreach (var (h, _) in c.Nb.Where(x => !x.To.IsC))
+                {
+                    _named.Add(h);
+                    if (h.E == "N" && _principal == G.Amide)
+                        foreach (var (o, _) in h.Nb.Where(x => x.To != c)) prefixes.Add((LocN(h), SubstituentName(o, h, atoms)));
+                }
+            }
+            if (_named.Union(_ester).Count() < nodes.Count) throw new NotSupportedException("incomplete");
 
             var pLocs = principal.Select(x => Loc(x.At)).OrderBy(x => x).ToArray();
             var mLocs = multiple.Select(m => m.Loc).OrderBy(x => x).ToArray();
@@ -431,6 +492,12 @@ public static class IupacNamer
             var alpha = prefixes.OrderBy(p => AlphaKey(p.Sub.Name), StringComparer.Ordinal).ThenBy(p => LocNum(p.Loc)).Select(p => LocNum(p.Loc)).ToArray();
 
             var name = Assemble(atoms.Count, ring, benzene, principal.Select(x => (Loc(x.At), x.G, x.Carbon is not null)).ToList(), multiple, prefixes);
+            // Estereodescritores na frente do nome, quando todos são da mãe: (2S)-2-aminopropanoic acid, (2E)-but-2-enoic acid.
+            var centers = atoms.Where(a => a.Center != 0).Select(a => (At: Loc(a), Kind: a.Center)).ToList();
+            var inside = doubles.Where(d => atoms.Contains(d.A) && atoms.Contains(d.B)).Select(d => (At: ring && Math.Abs(Loc(d.A) - Loc(d.B)) > 1 ? Math.Max(Loc(d.A), Loc(d.B)) : Math.Min(Loc(d.A), Loc(d.B)), d.Kind)).ToList();
+            var said = centers.Count == nodes.Count(n => n.Center != 0) && inside.Count == doubles.Count;
+            if (said && centers.Count + inside.Count > 0)
+                name = "(" + string.Join(",", centers.Concat(inside).OrderBy(x => x.At).ThenBy(x => x.Kind is 'E' or 'Z' ? 0 : 1).Select(x => $"{x.At}{x.Kind}")) + ")-" + name;
             var score = new IComparable[]
             {
                 -principal.Count,
@@ -440,13 +507,18 @@ public static class IupacNamer
                 -multiple.Count(m => m.Order == 2),
                 new Seq(pLocs), new Seq(mLocs), new Seq(dLocs),
                 -prefixes.Count,
-                new Seq(preLocs), new Seq(alpha),
+                new Seq(preLocs), new Seq(alpha), prefixes.Sum(p => p.Loc.Count(ch => ch == '\'')),
+                // No empate, Z e depois R ficam com os menores números.
+                new Seq(inside.Where(x => x.Kind == 'Z').Select(x => x.At).Order().ToArray()), new Seq(centers.Where(x => x.Kind == 'R').Select(x => x.At).Order().ToArray()),
                 string.Join(",", atoms.Select(a => a.Id)),
             };
-            return new Parent { Atoms = atoms, IsRing = ring, Benzene = benzene, PCount = principal.Count, Name = name, Score = score };
+            return new Parent { Atoms = atoms, IsRing = ring, Benzene = benzene, PCount = principal.Count, Name = name, StereoSaid = said, Score = score };
         }
 
         private static bool IsAmineOf(N nitrogen, N carbon) => nitrogen.Nb.Any(y => y.To == carbon);
+
+        /// <summary>Estruturas muito ramificadas param aqui em vez de prender a janela.</summary>
+        private void Count() { if (++_work > 60_000) throw new NotSupportedException("size"); }
 
         private static int LocNum(string loc) => int.TryParse(loc, out var v) ? v : 0;
 
@@ -457,6 +529,8 @@ public static class IupacNamer
         private Sub ExcludedPrefix(N c)
         {
             var gs = _groups[c];
+            _named.Add(c);
+            foreach (var (h, _) in c.Nb.Where(x => !x.To.IsC)) _named.Add(h);
             if (gs.Contains(G.Acid)) return new Sub("carboxy");
             if (gs.Contains(G.Nitrile)) return new Sub("cyano");
             if (gs.Contains(G.Aldehyde)) return new Sub("formyl");
@@ -467,6 +541,8 @@ public static class IupacNamer
         /// <summary>Prefixos dos heteroátomos presos ao átomo <paramref name="a"/> da mãe (ou de um substituinte).</summary>
         private IEnumerable<(string? Loc, Sub Sub)> HeteroPrefixes(N a, N h, int order, List<(N At, G G, N? Carbon)>? principal, List<N>? parentAtoms)
         {
+            _named.Add(h);
+            if (IsNitroN(h)) foreach (var (o, _) in h.Nb) if (o != a) _named.Add(o);
             switch (h.E)
             {
                 case "F": yield return (null, new Sub("fluoro")); yield break;
@@ -492,9 +568,12 @@ public static class IupacNamer
                         {
                             // Éster pelo lado do ácido: acilóxi (formyloxy, acetyloxy, benzoyloxy).
                             var rest = other.Carbons.ToList();
+                            _named.Add(other);
+                            if (DoubleO(other) is { } co) _named.Add(co);
+                            foreach (var c in rest) { _named.Add(c); if (RingOf(c) is { } ar) _named.UnionWith(ar); }
                             var acyl = rest.Count == 0 ? "formyloxy"
                                 : rest.Count == 1 && rest[0].Nb.Count == 1 ? "acetyloxy"
-                                : rest.Count == 1 && RingOf(rest[0]) is { Count: 6 } r6 && r6.All(x => x.Nb.Count == 2 || x == rest[0]) ? "benzoyloxy"
+                                : rest.Count == 1 && RingOf(rest[0]) is { Count: 6 } r6 && r6.All(x => x.Nb.Count == 2 || x == rest[0]) && r6.Count(x => x.Nb.Any(y => y.Order == 2)) == 6 ? "benzoyloxy"
                                 : throw new NotSupportedException("acyloxy");
                             yield return (null, new Sub(acyl, true));
                             yield break;
@@ -565,9 +644,9 @@ public static class IupacNamer
             {
                 var last = path[^1];
                 var next = last.Carbons.Where(c => !blocked.Contains(c) && !path.Contains(c) && IsSkeleton(c) && RingOf(c) is null).ToList();
+                Count();
                 if (next.Count == 0) { paths.Add([.. path]); return; }
                 foreach (var nx in next) { path.Add(nx); Walk(path); path.RemoveAt(path.Count - 1); }
-                paths.Add([.. path]);
             }
             Walk([start]);
             Sub? best = null;
@@ -582,6 +661,8 @@ public static class IupacNamer
 
         private (Sub, IComparable[]) DescribeSubstituentChain(List<N> chain, N from, HashSet<N> blocked)
         {
+            Count();
+            _named.UnionWith(chain);
             int Loc(N a) => chain.IndexOf(a) + 1;
             var multiple = new List<(int Loc, int Order)>();
             for (var i = 0; i + 1 < chain.Count; i++)
@@ -646,6 +727,7 @@ public static class IupacNamer
 
         private Sub RingSubstituent(List<N> ring, N start, N from, List<N>? parentAtoms)
         {
+            _named.UnionWith(ring);
             var n = ring.Count;
             var i0 = ring.IndexOf(start);
             Sub? best = null;
@@ -660,7 +742,7 @@ public static class IupacNamer
                 {
                     var o = order[i].OrderTo(order[(i + 1) % n]);
                     if (o == 2) doubles++;
-                    if (o >= 2) multiple.Add((i + 1 == n ? 1 : i + 1, o));
+                    if (o >= 2) multiple.Add((i + 1, o));
                 }
                 var benzene = n == 6 && doubles == 3 && multiple.All(m => m.Order == 2);
                 if (benzene) multiple.Clear();
@@ -726,7 +808,7 @@ public static class IupacNamer
         private static string Prefixes(List<(string Loc, Sub Sub)> prefixes, bool omitLocants)
         {
             var parts = prefixes.GroupBy(p => p.Sub.Name)
-                .Select(g => (Name: g.Key, Complex: g.First().Sub.Complex, Locs: g.Select(x => x.Loc).OrderBy(l => l == "N" ? 0 : 1).ThenBy(LocNum).ToList()))
+                .Select(g => (Name: g.Key, Complex: g.First().Sub.Complex, Locs: g.Select(x => x.Loc).OrderBy(l => l[0] == 'N' ? l.Length : 99).ThenBy(LocNum).ToList()))
                 .OrderBy(p => AlphaKey(p.Name), StringComparer.Ordinal)
                 .ToList();
             var sb = new StringBuilder();
@@ -735,7 +817,7 @@ public static class IupacNamer
                 var wrapped = complex || name.Any(char.IsDigit) ? "(" + name + ")" : name;
                 if (name is "tert-butyl" or "sec-butyl" or "isopropyl" or "isobutyl") wrapped = name;
                 var mult = locs.Count == 1 ? "" : (complex || name.Any(char.IsDigit)) ? MultComplex(locs.Count) : Mult(locs.Count);
-                var show = !omitLocants || locs.Contains("N");
+                var show = !omitLocants || locs.Any(l => l[0] == 'N');
                 var piece = show ? string.Join(",", locs) + "-" + mult + wrapped : mult + wrapped;
                 if (sb.Length > 0 && (show || char.IsDigit(sb[^1]))) sb.Append('-');
                 sb.Append(piece);
@@ -746,7 +828,7 @@ public static class IupacNamer
 
         private string Assemble(int n, bool ring, bool benzene, List<(int Loc, G G, bool CarboSuffix)> principal, List<(int Loc, int Order)> multiple, List<(string Loc, Sub Sub)> prefixes)
         {
-            var chainPrefixes = prefixes.Count(p => p.Loc != "N");
+            var chainPrefixes = prefixes.Count(p => p.Loc[0] != 'N');
             var features = principal.Count + multiple.Count + chainPrefixes;
             var pg = principal.Count > 0 ? principal[0].G : (G?)null;
             var terminal = pg is { } t && IsTerminalCarbonGroup(t) && !ring;
@@ -778,6 +860,13 @@ public static class IupacNamer
             }
             if (!ring && pg is G.Acid && principal.Count == 1 && prefixes.Count == 0 && multiple.Count == 0 && n <= 2) return n == 1 ? "formic acid" : "acetic acid";
             if (!ring && pg is G.Ester && principal.Count == 1 && prefixes.Count == 0 && multiple.Count == 0 && n <= 2) return n == 1 ? "formate" : "acetate";
+
+            // Dois carbonos (ou um, na amida): os nomes mantidos, também com substituintes (2,2,2-trifluoroacetic acid).
+            if (!ring && principal.Count == 1 && multiple.Count == 0 && (n == 2 || n == 1 && pg is G.Amide))
+            {
+                var kept = pg switch { G.Acid => "acetic acid", G.Ester => "acetate", G.Nitrile => "acetonitrile", G.Amide => n == 1 ? "formamide" : "acetamide", _ => null };
+                if (kept is not null) return prefixText + kept;
+            }
 
             var stem = benzene ? "benzen" : (ring ? "cyclo" : "") + (n < Stems.Length ? Stems[n] : throw new NotSupportedException("long"));
             var sb = new StringBuilder(stem);

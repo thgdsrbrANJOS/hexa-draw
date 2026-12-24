@@ -45,6 +45,19 @@ public static partial class SelfTest
             File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
             return;
         }
+        // Só as funções novas da 1.9.8, para conferir depressa.
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "198n")
+        {
+            RunNewIn198(main, folder, report);
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "198")
+        {
+            Run198Tests(main, folder, report);
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "197")
         {
             Run197Tests(main, folder, report);

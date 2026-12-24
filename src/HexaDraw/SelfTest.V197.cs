@@ -98,7 +98,7 @@ public static partial class SelfTest
         mol.AddBond(a, b);
         c.OpenLabelEditor(b, b.Position);
         var label = c.Children.OfType<TextEditorBox>().Single();
-        check(label.Background is SolidColorBrush { Color.A: > 150 and < 240 }, "o fundo não está um pouco transparente");
+        check(label.Background is SolidColorBrush { Color.A: > 140 and < 200 }, "o fundo não está um pouco transparente");
         label.SetTextForTest("");
         label.CaretToEndForTest();
         label.TypeForTest("CO2Et");

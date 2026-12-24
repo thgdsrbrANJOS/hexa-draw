@@ -28,7 +28,7 @@ public partial class MainWindow
             new("general", "\uE713", L.T("Geral", "General"), L.T("Idioma da interface. Os nomes químicos ficam sempre em inglês.", "Interface language. Chemical names always stay in English."), SecGeneral),
             new("compat", "\uE71B", L.T("Compatibilidade e Word", "Compatibility and Word"), L.T("Como os desenhos vão para o Word e como os CDX de outros editores são abertos.", "How drawings go to Word and how CDX files from other editors are opened."), SecCompat),
             new("files", "\uE8B7", L.T("Arquivos e exportação", "Files and export"), L.T("Formato padrão ao salvar e aparência das imagens exportadas.", "Default save format and the look of exported images."), SecFiles),
-            new("updates", "\uE895", L.T("Atualizações", "Updates"), L.T("Versões novas do HexaDraw, baixadas só depois da abertura.", "New HexaDraw versions, downloaded only after startup."), SecUpdates),
+            new("updates", "\uE895", L.T("Atualizações", "Updates"), L.T("Versões novas do HexaDraw, procuradas depois da abertura e baixadas quando você clica em Baixar.", "New HexaDraw versions, checked after startup and downloaded when you click Download."), SecUpdates),
             new("privacy", "\uE72E", L.T("Privacidade e relatos", "Privacy and reports"), L.T("O que fica registrado, só neste computador, e como relatar um problema.", "What is recorded, on this computer only, and how to report a problem."), SecPrivacy),
             new("about", "\uE946", L.T("Sobre", "About"), L.T("Versão, página do projeto e licenças.", "Version, project page and licenses."), SecAbout),
         ]);
@@ -68,6 +68,7 @@ public partial class MainWindow
 
     private void SetupSettingsWindow()
     {
+        SetupTools();
         RecordTextSwitch.IsChecked = Settings.Current.RecordLabelText;
         RefreshCompat();
     }

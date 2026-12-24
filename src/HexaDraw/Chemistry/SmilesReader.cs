@@ -4,7 +4,7 @@ namespace HexaDraw.Chemistry;
 
 /// <summary>
 /// Lê SMILES (subconjunto orgânico, colchetes com carga e hidrogênios, ramos, fechamento de anel, aromáticos em
-/// minúsculas, pontos) e gera coordenadas 2D: anéis como polígonos regulares (fundidos lado a lado), cadeias em
+/// minúsculas, isótopos, centros @ e @@, duplas / e \, pontos) e gera coordenadas 2D: anéis como polígonos regulares (fundidos lado a lado), cadeias em
 /// zigue-zague, triplas retas; no fim, a otimização 2D desfaz o que ficou apertado.
 /// Serve para converter abreviações em estrutura e para os testes.
 /// </summary>
@@ -13,6 +13,12 @@ public static class SmilesReader
     private static readonly HashSet<string> Organic = ["B", "C", "N", "O", "P", "S", "F", "Cl", "Br", "I"];
 
     public static Molecule Read(string smiles)
+    {
+        try { return Parse(smiles); }
+        catch (Exception ex) when (ex is ArgumentException or OverflowException or IndexOutOfRangeException) { throw new FormatException("smiles", ex); }
+    }
+
+    private static Molecule Parse(string smiles)
     {
         var mol = new Molecule();
         var aromatic = new HashSet<Atom>();
@@ -25,6 +31,12 @@ public static class SmilesReader
         var rings = new Dictionary<int, (Atom Atom, int Order)>();
         var i = 0;
         var s = smiles.Trim();
+        // Estereoquímica: a mão de cada centro, os vizinhos na ordem do texto e a direção das ligações simples.
+        var hands = new Dictionary<Atom, int>();
+        var around = new Dictionary<Atom, List<(Atom? Atom, int Ring)>>();
+        var slanted = new Dictionary<Bond, (Atom From, bool Up)>();
+        bool? slant = null;
+        var ringSlant = new Dictionary<int, bool?>();
 
         void Connect(Atom a)
         {
@@ -33,8 +45,12 @@ public static class SmilesReader
                 var order = pendingOrder == 0 ? 1 : pendingOrder;
                 var b = mol.AddBond(prev, a, order);
                 if (pendingOrder == 0 && aromatic.Contains(prev) && aromatic.Contains(a) || pendingArom) aromaticBonds.Add(b);
+                if (slant is { } up) slanted[b] = (prev, up);
+                around[prev].Add((a, 0));
+                around[a].Insert(0, (prev, 0));
             }
             prev = a;
+            slant = null;
             pendingOrder = 0;
             pendingArom = false;
         }
@@ -45,13 +61,15 @@ public static class SmilesReader
             switch (c)
             {
                 case '(': stack.Push(prev); i++; continue;
-                case ')': prev = stack.Count > 0 ? stack.Pop() : prev; i++; continue;
+                case ')':
+                    if (stack.Count == 0 || pendingOrder != 0) throw new FormatException("branch");
+                    prev = stack.Pop(); i++; continue;
                 case '.': prev = null; i++; continue;
-                case '-': pendingOrder = 1; i++; continue;
-                case '=': pendingOrder = 2; i++; continue;
-                case '#': pendingOrder = 3; i++; continue;
+                case '-' or '=' or '#':
+                    if (pendingOrder != 0 || prev is null) throw new FormatException("bond");
+                    pendingOrder = c == '-' ? 1 : c == '=' ? 2 : 3; i++; continue;
                 case ':': pendingArom = true; i++; continue;
-                case '/' or '\\': i++; continue;
+                case '/' or '\\': slant = c == '/'; i++; continue;
             }
             if (char.IsDigit(c) || c == '%')
             {
@@ -61,11 +79,24 @@ public static class SmilesReader
                 if (prev is null) throw new FormatException("ring");
                 if (rings.Remove(num, out var open))
                 {
+                    var opened = ringSlant[num];
+                    if (open.Atom == prev || mol.Neighbors(prev).Contains(open.Atom)) throw new FormatException("ring");
                     var order = pendingOrder != 0 ? pendingOrder : open.Order != 0 ? open.Order : 1;
                     var b = mol.AddBond(open.Atom, prev, order);
                     if (pendingOrder == 0 && open.Order == 0 && aromatic.Contains(open.Atom) && aromatic.Contains(prev)) aromaticBonds.Add(b);
+                    if (opened is { } upA) slanted[b] = (open.Atom, upA);
+                    else if (slant is { } upB) slanted[b] = (prev, upB);
+                    var slot = around[open.Atom].FindIndex(x => x.Ring == num + 1);
+                    if (slot >= 0) around[open.Atom][slot] = (prev, 0);
+                    around[prev].Add((open.Atom, 0));
                 }
-                else rings[num] = (prev, pendingOrder);
+                else
+                {
+                    rings[num] = (prev, pendingOrder);
+                    ringSlant[num] = slant;
+                    around[prev].Add((null, num + 1));
+                }
+                slant = null;
                 pendingOrder = 0;
                 continue;
             }
@@ -76,13 +107,19 @@ public static class SmilesReader
                 var body = s[(i + 1)..end];
                 i = end + 1;
                 var k = 0;
-                while (k < body.Length && char.IsDigit(body[k])) k++;   // isótopo: ignorado
+                if (body.Length == 0) throw new FormatException("bracket");
+                while (k < body.Length && char.IsDigit(body[k])) k++;
+                if (k > 3) throw new FormatException("isotope");
+                var mass = k == 0 ? 0 : int.Parse(body[..k]);
                 var symLen = k + 1 < body.Length && char.IsLower(body[k + 1]) && Elements.Normalize(body.Substring(k, 2)) is not null ? 2 : 1;
                 var sym = body.Substring(k, symLen);
                 var arom = char.IsLower(sym[0]);
                 var element = Elements.Normalize(arom ? char.ToUpper(sym[0]) + sym[1..] : sym) ?? throw new FormatException(sym);
+                if (element == "H" && body[..k] is "2" or "3") element = body[0] == '2' ? "D" : "T";   // deutério e trítio têm rótulo próprio
                 k += symLen;
-                while (k < body.Length && body[k] == '@') k++;
+                var ats = 0;
+                while (k < body.Length && body[k] == '@') { k++; ats++; }
+                if (ats > 2) throw new FormatException("bracket");
                 var h = 0;
                 if (k < body.Length && body[k] == 'H')
                 {
@@ -101,9 +138,13 @@ public static class SmilesReader
                     while (k < body.Length && char.IsDigit(body[k])) k++;
                     charge += sign * (k > st ? int.Parse(body[st..k]) : 1);
                 }
+                if (k < body.Length && body[k] != ':' || Math.Abs(charge) > 9) throw new FormatException("bracket");
                 var a = mol.AddAtom(0, 0, element);
                 a.Charge = charge;
+                if (Isotopes.Exists(element, mass)) a.Isotope = mass;
                 explicitH[a] = h;
+                around[a] = h > 0 || ats > 0 && element is "S" or "P" or "Se" or "Te" or "As" ? [(null, 0)] : [];
+                if (ats > 0) hands[a] = ats == 1 ? -1 : 1;
                 if (arom) aromatic.Add(a);
                 Connect(a);
                 continue;
@@ -117,68 +158,100 @@ public static class SmilesReader
                 var element = arom ? sym.ToUpperInvariant() : sym;
                 if (!Organic.Contains(element)) throw new FormatException(sym);
                 var a = mol.AddAtom(0, 0, element);
+                around[a] = [];
                 if (arom) aromatic.Add(a);
                 Connect(a);
             }
         }
         if (rings.Count > 0) throw new FormatException("ring");
-        Kekulize(mol, aromatic, aromaticBonds, explicitH);
-        Layout(mol);
+        if (stack.Count > 0 || pendingOrder != 0) throw new FormatException("branch");
+        // A ligação entre dois anéis aromáticos (bifenila) não é aromática.
+        CdxFile.Kekulize(mol, aromaticBonds.Where(b => mol.SmallestRing(b, 24) is not null).ToList(), explicitH.Where(x => x.Value > 0).Select(x => x.Key).ToHashSet());
+        DeclaredHydrogens(mol, explicitH);
+        var shapes = Geometry(mol, slanted);
+        Layout(mol, shapes);
+        Wedges(mol, hands, around);
         return mol;
     }
 
-    /// <summary>Distribui duplas alternadas nas ligações aromáticas (emparelhamento por busca com retrocesso).</summary>
-    private static void Kekulize(Molecule mol, HashSet<Atom> aromatic, HashSet<Bond> bonds, Dictionary<Atom, int> explicitH)
+    /// <summary>Duplas com "/" e "\\" nos dois lados: um vizinho de cada ponta e se eles ficam do mesmo lado.</summary>
+    private static List<(Bond Double, Atom X, Atom Y, bool Cis)> Geometry(Molecule mol, Dictionary<Bond, (Atom From, bool Up)> slanted)
     {
-        if (bonds.Count == 0) return;
-        // Átomos que precisam de uma dupla: carbono aromático, N sem H com dois vizinhos, etc.
-        bool Needs(Atom a)
+        var list = new List<(Bond, Atom, Atom, bool)>();
+        if (slanted.Count == 0) return list;
+        foreach (var d in mol.Bonds.Where(b => b.Order == 2 && Stereo.CanBeEZ(mol, b)))
         {
-            if (!aromatic.Contains(a)) return false;
-            var deg = mol.Degree(a) + explicitH.GetValueOrDefault(a);
-            return a.Element switch
+            // "/" : o segundo átomo fica acima do primeiro.
+            (Atom Atom, bool Above)? End(Atom end)
             {
-                "C" => a.Charge == 0 ? deg <= 3 : false,
-                "N" => explicitH.GetValueOrDefault(a) == 0 && mol.Degree(a) == 2 && a.Charge == 0 || a.Charge == 1 && mol.Degree(a) == 3,
-                "B" => false,
-                "P" => mol.Degree(a) == 2,
-                _ => false,
-            };
-        }
-        var need = mol.Atoms.Where(Needs).ToHashSet();
-        var list = bonds.ToList();
-        var matched = new HashSet<Atom>();
-        var chosen = new HashSet<Bond>();
-        bool Solve()
-        {
-            var a = need.FirstOrDefault(x => !matched.Contains(x));
-            if (a is null) return true;
-            foreach (var b in list.Where(b => b.Has(a)))
-            {
-                var o = b.Other(a);
-                if (!need.Contains(o) || matched.Contains(o)) continue;
-                matched.Add(a); matched.Add(o); chosen.Add(b);
-                if (Solve()) return true;
-                matched.Remove(a); matched.Remove(o); chosen.Remove(b);
+                foreach (var b in mol.BondsOf(end).Where(b => b != d))
+                    if (slanted.TryGetValue(b, out var s)) return (b.Other(end), s.From == end ? s.Up : !s.Up);
+                return null;
             }
-            // Sem par: o átomo fica sem dupla (ex.: pirrol com H implícito).
-            need.Remove(a);
-            var ok = Solve();
-            need.Add(a);
-            return ok;
+            if (End(d.A) is { } x && End(d.B) is { } y) list.Add((d, x.Atom, y.Atom, x.Above == y.Above));
         }
-        Solve();
-        foreach (var b in chosen) b.Order = 2;
+        return list;
+    }
+
+    /// <summary>
+    /// Põe a cunha ou a tracejada de cada centro @/@@: na ligação que menos atrapalha (fora de anel, para uma ponta) e com
+    /// a mão conferida pelo desenho. Num centro de fusão de anéis, com o H implícito, o H aparece com a ligação.
+    /// </summary>
+    private static void Wedges(Molecule mol, Dictionary<Atom, int> hands, Dictionary<Atom, List<(Atom? Atom, int Ring)>> around)
+    {
+        foreach (var (a, hand) in hands)
+        {
+            var order = around[a].Select(x => x.Atom).ToList();
+            if (order.Count != 4 || Stereo.Ligands(mol, a).Count != 4) continue;
+            var options = mol.BondsOf(a).Where(b => b.Order == 1 && b.Stereo == BondStereo.None)
+                .OrderBy(b => mol.SmallestRing(b, 12) is null ? 0 : 1).ThenBy(b => hands.ContainsKey(b.Other(a)) ? 1 : 0).ThenBy(b => mol.Degree(b.Other(a))).ToList();
+            if (options.Count > 0 && order.Contains(null) && mol.ImplicitHydrogens(a) == 1 && options.All(b => mol.SmallestRing(b, 12) is not null))
+            {
+                var angles = FreeAngles(mol, a, mol.Neighbors(a).Select(n => Math.Atan2(n.Y - a.Y, n.X - a.X)).ToList(), 1, 1);
+                var h = mol.AddAtom(a.X + Math.Cos(angles[0]) * 0.8, a.Y + Math.Sin(angles[0]) * 0.8, "H");
+                order[order.IndexOf(null)] = h;
+                options.Insert(0, mol.AddBond(a, h));
+            }
+            foreach (var b in options)
+            {
+                if (b.A != a) (b.A, b.B) = (b.B, b.A);
+                b.Stereo = BondStereo.Wedge;
+                var got = Stereo.Handedness(mol, a, order);
+                if (got == -hand) b.Stereo = BondStereo.Hash;
+                if (got != 0) break;
+                b.Stereo = BondStereo.None;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Colchetes dizem quantos H o átomo tem. Se pela valência seriam mais, os que faltam são elétrons desemparelhados
+    /// ([CH3] é o radical metila); num metal, os H declarados viram átomos.
+    /// </summary>
+    private static void DeclaredHydrogens(Molecule mol, Dictionary<Atom, int> explicitH)
+    {
+        foreach (var (a, h) in explicitH) Declare(mol, a, h, radicals: true);
+    }
+
+    internal static void Declare(Molecule mol, Atom a, int h, bool radicals)
+    {
+        var implied = mol.ImplicitHydrogens(a);
+        // NH3, H2O e PH3 presos a um metal doam o par de elétrons: ligação dativa, que não gasta um H.
+        if (implied < h && !Elements.IsMetal(a.Element) && mol.BondsOf(a).FirstOrDefault(b => b.Order == 1 && Elements.IsMetal(b.Other(a).Element)) is { } donor) donor.Stereo = BondStereo.Dative;
+        else if (radicals && implied > h) a.Radicals = Math.Min(3, implied - h);
+        else if (radicals && Elements.IsMetal(a.Element))
+            for (var k = implied; k < Math.Min(h, 9); k++) mol.AddBond(a, mol.AddAtom(0, 0, "H"));
     }
 
     // ------------------------------------------------------------------ coordenadas
 
     /// <summary>Gera coordenadas 2D para uma molécula sem posições (comprimento de ligação 1).</summary>
-    public static void Layout(Molecule mol, bool clean = true)
+    public static void Layout(Molecule mol, IReadOnlyList<(Bond Double, Atom X, Atom Y, bool Cis)>? shapes = null)
     {
+        shapes ??= [];
         var rings = new List<List<Atom>>();
         foreach (var b in mol.Bonds)
-            if (mol.SmallestRing(b, 12) is { } r && !rings.Any(x => x.Count == r.Count && x.All(r.Contains))) rings.Add(r);
+            if (mol.SmallestRing(b, 40) is { } r && !rings.Any(x => x.Count == r.Count && x.All(r.Contains))) rings.Add(r);
         var placed = new HashSet<Atom>();
         var turn = new Dictionary<Atom, int>();
         var offsetX = 0.0;
@@ -211,13 +284,50 @@ public static class SmilesReader
                     queue.Enqueue(n);
                 }
             }
+            // Ramos que caíram uns sobre os outros e duplas com a geometria trocada: espelha ou gira o ramo inteiro.
+            Untangle.Run(mol, frag, shapes);
+            if (frag.Count > 2)
+            {
+                var before = frag.Select(a => a.Position).ToList();
+                var was = Untangle.Score(mol, frag, shapes);
+                Layout2D.Clean(mol, frag, 300);
+                Untangle.Run(mol, frag, shapes);
+                // A otimização pode apertar de novo o que já estava livre: vale o melhor dos dois.
+                if (Untangle.Score(mol, frag, shapes) > was + 0.01) for (var i = 0; i < frag.Count; i++) frag[i].Position = before[i];
+            }
+            foreach (var shape in shapes) TurnInRing(mol, shape);
             // Fragmentos lado a lado.
             var bounds = new Rect(frag[0].Position, frag[0].Position);
             foreach (var a in frag) bounds.Union(a.Position);
             foreach (var a in frag) { a.X += offsetX - bounds.Left; a.Y -= bounds.Top; }
             offsetX += bounds.Width + 1.5;
         }
-        if (clean && mol.Atoms.Count > 2) Layout2D.Clean(mol, mol.Atoms, 300);
+    }
+
+    /// <summary>
+    /// Dupla E dentro de um anel grande: o polígono a desenha sempre Z. Uma das pontas (com o que estiver pendurado nela)
+    /// vai para o lado de dentro, espelhada na linha entre os vizinhos dela no anel.
+    /// </summary>
+    private static void TurnInRing(Molecule mol, (Bond Double, Atom X, Atom Y, bool Cis) shape)
+    {
+        bool Right() => Stereo.Side(shape.Double, shape.X, shape.Y) == (shape.Cis ? 1 : -1);
+        if (Right() || mol.SmallestRing(shape.Double, 40) is not { } ring) return;
+        foreach (var end in new[] { shape.Double.B, shape.Double.A })
+        {
+            var i = ring.IndexOf(end);
+            var (p, q) = (ring[(i + ring.Count - 1) % ring.Count].Position, ring[(i + 1) % ring.Count].Position);
+            var u = q - p;
+            if (u.Length < 1e-6) continue;
+            u.Normalize();
+            // A ponta e os ramos dela que não fazem parte do anel.
+            var move = new List<Atom> { end };
+            for (var k = 0; k < move.Count; k++) foreach (var n in mol.Neighbors(move[k])) if (!ring.Contains(n) && !move.Contains(n)) move.Add(n);
+            if (move.Any(a => a != end && mol.Neighbors(a).Any(n => ring.Contains(n) && n != end))) continue;
+            void Mirror() { foreach (var a in move) { var v = a.Position - p; a.Position = p + 2 * (v * u) * u - v; } }
+            Mirror();
+            if (Right()) return;
+            Mirror();
+        }
     }
 
     private static Vector Outward(Molecule mol, Atom a, HashSet<Atom> placed)
@@ -304,6 +414,8 @@ public static class SmilesReader
             {
                 var a0 = known.Contains(anchor) ? anchor : known.FirstOrDefault() ?? anchor;
                 if (!placed.Contains(a0)) { a0.X = 0; a0.Y = 0; placed.Add(a0); }
+                // Anel espiro: sai para o lado livre do átomo comum, não na direção do primeiro anel.
+                if (known.Count > 0 && mol.Neighbors(a0).Any(placed.Contains)) outward = Outward(mol, a0, placed);
                 var o = outward.Length < 1e-6 ? new Vector(0, -1) : outward;
                 o.Normalize();
                 center = a0.Position + o * radius;

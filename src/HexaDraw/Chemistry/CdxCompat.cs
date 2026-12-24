@@ -21,7 +21,7 @@ public static class CdxCompat
     // Propriedades
     private const ushort PSupersededBy = 0x0013, PPos = 0x0200, PBox = 0x0204, PHead = 0x0207, PTail = 0x0208, PCenter = 0x020D,
         PMajor = 0x020E, PMinor = 0x020F, PColorTable = 0x0300, PFontTable = 0x0100, PColor = 0x0301,
-        PNodeType = 0x0400, PElement = 0x0402, PCharge = 0x0421, PNumH = 0x042B,
+        PNodeType = 0x0400, PElement = 0x0402, PIsotope = 0x0420, PCharge = 0x0421, PNumH = 0x042B,
         POrder = 0x0600, PDisplay = 0x0601, PDoublePos = 0x0603, PBegin = 0x0604, PEnd = 0x0605,
         PText = 0x0700, PJustify = 0x0701, PLineHeight = 0x0702, PLabelAlign = 0x0705, PUtf8 = 0x0709,
         PGraphicType = 0x0A00, PRectType = 0x0A03, PArrowType = 0x0A02, PBracketType = 0x0A06, PSymbolType = 0x0A07,
@@ -274,7 +274,7 @@ public static class CdxCompat
             {
                 var other = b.UInt32(PBegin) == n.Id ? b.UInt32(PEnd) : b.UInt32(PBegin);
                 if (other is { } o && atoms.TryGetValue(o, out var metal) && !ring.Contains(metal))
-                    mol.Haptos.Add(new HaptoBond(ring, metal) { CdxId = n.Id, Variable = n.Int16(PNodeType, 1) == NodeVariableAttachment });
+                    mol.Haptos.Add(new HaptoBond(ring, metal) { CdxId = n.Id, Variable = n.Int16(PNodeType, 1) == NodeVariableAttachment, Delocalized = n.Int16(PNodeType, 1) != NodeVariableAttachment && mol.IsBareHaptoRing(ring, metal) });
             }
         }
         // Fundo colorido de anéis: a área guarda os átomos (ou as ligações) do anel e a cor de fundo.
@@ -356,6 +356,13 @@ public static class CdxCompat
             atom.Charge = atom.Element[^1] == '+' ? 1 : -1;
             atom.Element = atom.Element[..^1];
         }
+        // Isótopo marcado; o hidrogênio 2 e o 3 têm símbolo próprio (D, T), também quando só o rótulo diz isso.
+        if (type is 0 or 1 && Elements.IsElement(atom.Element))
+        {
+            var mass = n.Int16(PIsotope, 0);
+            if (atom.Element == "H" && (mass is 2 or 3 || text?.Plain is "D" or "T")) atom.Element = mass == 3 || text?.Plain == "T" ? "T" : "D";
+            else if (mass > 0 && Isotopes.Exists(atom.Element, mass)) atom.Isotope = mass;
+        }
         // Radical: 2 = um elétron (dupleto); 1 e 3 = dois elétrons.
         atom.Radicals = n.Byte(PRadical, 0) switch { 2 => 1, 1 or 3 => 2, _ => 0 };
         atom.Color = ctx.Color(n) ?? text?.Color;
@@ -402,7 +409,7 @@ public static class CdxCompat
         var grid = style.TextGrid / style.BondLength * HexaPointsPerBond;
         var h = Elements.Get(a.Element) is null || a.Interpret == false ? 0 : mol.ImplicitHydrogens(a);
         var right = LabelSide(mol, a);
-        var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{a.Element}|{a.Charge}|{h}|{right}|{mol.Degree(a)}|{a.ShowLabel}|{a.Interpret == false}|{font}|{sizePt:R}|{grid:R}");
+        var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{a.Isotope}|{a.Element}|{a.Charge}|{h}|{right}|{mol.Degree(a)}|{a.ShowLabel}|{a.Interpret == false}|{font}|{sizePt:R}|{grid:R}");
         lock (LabelLayouts)
         {
             if (LabelLayouts.TryGetValue(key, out var cached)) return cached;
@@ -490,11 +497,16 @@ public static class CdxCompat
         var width = lines.Max(l => Drawing.RichText.Measure(st, RichText.Write([l])).Width);
         var pieces = lines[0];
         double CharWidth(TextPiece p, char ch) => Drawing.RichText.Measure(st, RichText.Write([[p with { Text = ch.ToString() }]])).Width;
-        var firstPiece = pieces[0];
+        // O número de massa (¹³C) fica antes da letra que se centra no átomo.
+        var mark = a.Isotope > 0 ? pieces.TakeWhile(p => p.Shift > 0).ToList() : [];
+        var firstPiece = pieces[Math.Min(mark.Count, pieces.Count - 1)];
         var lastPiece = pieces[^1];
+        double WidthOf(List<TextPiece> p) => p.Count == 0 ? 0 : Drawing.RichText.Measure(st, RichText.Write([p])).Width;
         // Empilhado: as linhas alinhadas pela esquerda, com a primeira letra do elemento centrada no átomo; a linha do
         // elemento na altura de sempre, a do H um passo acima ou abaixo.
-        var element = stacked ? lines[align == 4 ? 1 : 0][0] : firstPiece;
+        var elementLine = lines[stacked && align == 4 ? 1 : 0];
+        if (stacked) mark = a.Isotope > 0 ? elementLine.TakeWhile(p => p.Shift > 0).ToList() : [];
+        var element = stacked ? elementLine[Math.Min(mark.Count, elementLine.Count - 1)] : firstPiece;
         // Alinhado à direita: centrada no átomo fica a última letra que não é sinal de carga (o g de Mg, o C de H₂⁻C, o N
         // de N⁺); o sinal fica depois dela.
         double AnchorLeft()
@@ -506,7 +518,7 @@ public static class CdxCompat
             var prefix = before.Count == 0 ? 0 : Drawing.RichText.Measure(st, RichText.Write([before])).Width;
             return -(prefix + CharWidth(anchor, anchor.Text[^1]) / 2);
         }
-        var left = stacked ? -CharWidth(element, element.Text[0]) / 2 : align == 2 ? -width / 2 : align == 3 ? AnchorLeft() : -CharWidth(firstPiece, firstPiece.Text[0]) / 2;
+        var left = stacked ? -WidthOf(mark) - CharWidth(element, element.Text[0]) / 2 : align == 2 && mark.Count == 0 ? -width / 2 : align == 3 ? AnchorLeft() : -WidthOf(mark) - CharWidth(firstPiece, firstPiece.Text[0]) / 2;
         var baseline = sizePt * 0.39;
         var top = baseline - (align == 4 && stacked ? step * sizePt : 0) - sizePt * 0.92;
         var bottom = baseline + (align == 5 && stacked ? step * sizePt : 0) + sizePt * (lines[^1].Any(p => p.Shift < 0) ? 0.4 : 0.25);
@@ -641,14 +653,21 @@ public static class CdxCompat
     {
         var result = new List<Run>();
         var first = true;
+        var all = runs.SelectMany(r => r.Text.Select(ch => (Ch: ch, Up: (r.Face & 0x60) == 0x40))).ToList();
+        var at = 0;
+        var afterMark = false;
         foreach (var r in runs)
         {
             var sb = new StringBuilder();
             foreach (var ch in r.Text)
             {
-                if (char.IsUpper(ch) && !first && (r.Face & 0x60) is not 0x20 and not 0x40) sb.Append('\r');
+                // Número de massa (¹³C): vai na linha do elemento.
+                var mark = !afterMark && char.IsDigit(ch) && all[at].Up && all.Skip(at).SkipWhile(c => c.Up && char.IsDigit(c.Ch)).FirstOrDefault() is { Up: false } next && char.IsUpper(next.Ch);
+                if ((mark || char.IsUpper(ch) && !afterMark && (r.Face & 0x60) is not 0x20 and not 0x40) && !first) sb.Append('\r');
                 sb.Append(ch);
                 first = false;
+                afterMark = mark || afterMark && all[at].Up && char.IsDigit(ch);
+                at++;
             }
             result.Add(r with { Text = sb.ToString() });
         }
@@ -661,7 +680,9 @@ public static class CdxCompat
         var chars = runs.SelectMany(r => r.Text.Select(ch => (Ch: ch, Run: r))).ToList();
         var groups = new List<List<(char Ch, Run Run)>>();
         var plain = new string(chars.Select(c => c.Ch).ToArray());
-        var hold = 0;
+        // Número de massa no começo (¹³CH₃): fica preso ao elemento (H₃¹³C).
+        var mark = chars.TakeWhile(c => char.IsDigit(c.Ch) && (c.Run.Face & 0x60) == 0x40).Count();
+        var hold = mark > 0 && mark < chars.Count ? mark + 1 : 0;
         for (var i = 0; i < chars.Count; i++)
         {
             var c = chars[i];
@@ -1803,14 +1824,17 @@ public static class CdxCompat
     {
         foreach (var c in node.Children.Where(c => c.Tag is ObjText or ObjFragment).ToList()) node.RemoveChild(c);
         node.Remove(PNumH);
-        var z = Elements.Get(a.Element)?.Number;
+        var heavy = a.Element is "D" or "T" && a.Interpret != false;
+        var z = heavy ? 1 : Elements.Get(a.Element)?.Number;
+        var mass = heavy ? (a.Element == "D" ? 2 : 3) : z is null ? 0 : a.Isotope;
+        if (mass > 0) node.Set(PIsotope, BitConverter.GetBytes((short)mass)); else node.Remove(PIsotope);
         string label;
         if (z is { } number)
         {
             node.Remove(PNodeType);
             if (number == 6) node.Remove(PElement); else node.Set(PElement, BitConverter.GetBytes((short)number));
-            var h = a.Interpret == false ? 0 : mol.ImplicitHydrogens(a);
-            label = a.Element == "C" && a.Charge == 0 && mol.Degree(a) > 0 && !a.ShowLabel ? "" : a.Element + (h == 0 ? "" : h == 1 ? "H" : "H" + h);
+            var h = a.Interpret == false || heavy ? 0 : mol.ImplicitHydrogens(a);
+            label = a.Element == "C" && a.Charge == 0 && mol.Degree(a) > 0 && !a.ShowLabel && a.Isotope == 0 ? "" : a.Element + (h == 0 ? "" : h == 1 ? "H" : "H" + h);
         }
         else
         {
@@ -1821,9 +1845,11 @@ public static class CdxCompat
         if (a.Charge != 0) node.Set(PCharge, [unchecked((byte)(sbyte)a.Charge)]); else node.Remove(PCharge);
         if (label.Length == 0) return;
         if (a.Charge != 0) label += (Math.Abs(a.Charge) > 1 ? Math.Abs(a.Charge).ToString() : "") + (a.Charge > 0 ? "+" : "-");
+        var marked = heavy || a.Interpret == false ? "" : a.Isotope > 0 ? a.Isotope.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+        label = marked + label;
         var size = style.Size / 20.0;
         var text = new CdxObject { Tag = ObjText, Id = nextId++ };
-        text.Set(PPos, P2Bytes(new Point(a.X * ppb - size * 0.33, a.Y * ppb + size * 0.35)));
+        text.Set(PPos, P2Bytes(new Point(a.X * ppb - size * (0.33 + marked.Length * 0.417), a.Y * ppb + size * 0.35)));
         // Vizinhos à direita: o H vai para a esquerda (HO–, H2N–), como no HexaDraw. Alinhado à direita, o outro editor inverte os grupos.
         var neighbors = mol.Neighbors(a).ToList();
         if (a.Interpret == false && label.Length > 1 && neighbors.Count > 0 && neighbors.Average(n => n.X - a.X) > 0.1)
@@ -1846,7 +1872,11 @@ public static class CdxCompat
                 if (runs.Count == 0 || runs[^1].Face != face) runs.Add((i, face));
             }
         }
-        else runs.Add((0, 0x60));
+        else
+        {
+            if (marked.Length > 0) runs.Add((0, 0x40));   // número de massa sobrescrito, antes do elemento
+            runs.Add((marked.Length, 0x60));
+        }
         var table = new List<byte>(BitConverter.GetBytes((ushort)runs.Count));
         foreach (var (start, face) in runs)
             table.AddRange([.. BitConverter.GetBytes((ushort)start), .. BitConverter.GetBytes(style.Font), .. BitConverter.GetBytes(face), .. BitConverter.GetBytes(style.Size), .. BitConverter.GetBytes((ushort)0)]);

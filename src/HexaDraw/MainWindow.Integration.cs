@@ -16,10 +16,10 @@ public partial class MainWindow
         CdxSwitch.IsChecked = OleRegistration.CdxCompatibility;
         SettingsPopup.Opened += (_, _) => CdxSwitch.IsChecked = OleRegistration.CdxCompatibility;
         MenuToggle.Bind(SettingsButton, SettingsPopup);
-        OfficeBannerText.Text = L.T("O HexaDraw não é o programa padrão para abrir as estruturas químicas no Word e no PowerPoint.",
+        LocBinding.Bind(OfficeBannerText, System.Windows.Controls.TextBlock.TextProperty, "O HexaDraw não é o programa padrão para abrir as estruturas químicas no Word e no PowerPoint.",
             "HexaDraw is not the default program for opening chemical structures in Word and PowerPoint.");
-        OfficeBannerMakeText.Text = L.T("Tornar padrão", "Make default");
-        OfficeBannerClose.ToolTip = L.T("Fechar o aviso (ele volta na próxima abertura)", "Close the notice (it comes back next time)");
+        LocBinding.Bind(OfficeBannerMakeText, System.Windows.Controls.TextBlock.TextProperty, "Tornar padrão", "Make default");
+        LocBinding.Bind(OfficeBannerClose, ToolTipProperty, "Fechar o aviso (ele volta na próxima abertura)", "Close the notice (it comes back next time)");
         CheckOfficeDefault();
     }
 

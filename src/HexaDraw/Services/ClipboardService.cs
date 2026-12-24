@@ -47,10 +47,13 @@ public static class ClipboardService
     }
 
     public static BitmapSource RenderBitmap(Molecule mol, DrawingStyle style, double dpi = ExportDpi, bool whiteBackground = false,
-        DrawingPalette? palette = null)
+        DrawingPalette? palette = null, double maxPixels = 200_000_000)
     {
         palette ??= DrawingPalette.Light;
         var bounds = DrawnBounds(mol, style);
+        // Desenho espalhado demais: a imagem perde resolução em vez de esgotar a memória.
+        var pixels = bounds.Width * bounds.Height * dpi * dpi / (96.0 * 96.0);
+        if (pixels > maxPixels) dpi *= Math.Sqrt(maxPixels / pixels);
         var scale = dpi / 96.0;
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())

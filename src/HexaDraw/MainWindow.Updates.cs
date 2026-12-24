@@ -82,7 +82,7 @@ public partial class MainWindow
         if (_updateAsked && !manual) return;
         _updateAsked = true;
         UpdateWin.SetAvailable(v, () => _ = DownloadUpdate());
-        UpdateWin.Present(this);
+        UpdateWin.Present(this, quiet: !manual);
     }
 
     private bool _downloading;
@@ -113,7 +113,7 @@ public partial class MainWindow
         });
         _downloading = false;
         RefreshUpdateStatus();
-        if (result == Updater.Result.Ready) OfferRestart(true);
+        if (result == Updater.Result.Ready) { _updateAsked = false; OfferRestart(false); }   // quem baixou pode estar desenhando
         else { UpdateWin.SetFailed(Updater.LastError ?? ""); UpdateWin.Present(this); }
     }
 
@@ -123,7 +123,7 @@ public partial class MainWindow
         if (_updateAsked && !manual && !UpdateWin.IsVisible) return;
         _updateAsked = true;
         UpdateWin.SetReady(Updater.ReadyVersion ?? "", RestartForUpdate);
-        UpdateWin.Present(this);
+        UpdateWin.Present(this, quiet: !manual);
     }
 
     /// <summary>Botão largo entre a busca e o GitHub enquanto houver versão nova (baixada ou não).</summary>

@@ -1,9 +1,9 @@
 # Política de privacidade do HexaDraw
-Em vigor desde a versão 1.9.6.
+Em vigor desde a versão 1.9.6, atualizada na 1.9.8.
 
 ## O principal
 - O HexaDraw não coleta os seus dados: não tem conta, anúncios nem telemetria, e nada é enviado sozinho.
-- As suas moléculas, os seus desenhos e os nomes dos seus arquivos não são registrados. Um desenho só entra num relato de erro se você marcar essa opção, naquele relato.
+- As suas moléculas, os seus desenhos e os nomes dos seus arquivos não entram nos registros de erro e não são enviados. Um desenho só entra num relato de erro se você marcar essa opção, naquele relato.
 - Os registros de erro ficam no seu computador e só saem dele se você mesmo enviar.
 
 ## Por que existem registros
@@ -13,7 +13,7 @@ Quando algo dá errado, ou quando você corrige à mão a forma como o programa 
 - Erros: data, versão do programa, versão do Windows e a descrição técnica da falha. Nome de usuário, nome do computador, endereços de e-mail e caminhos de pastas são retirados.
 - Últimas ações: só o nome da ferramenta ou do botão usado antes da falha, nunca o conteúdo do desenho.
 - Preferências de texto: que o programa formatou um texto de um jeito e você preferiu outro. Fica só o formato, com letras e números trocados (CH3 vira AA0). O texto de verdade só é guardado se você ligar essa opção em Configurações, Privacidade e relatos.
-- Configurações, lista de arquivos recentes e estilos, para o programa abrir do jeito que você deixou.
+- Configurações, estilos e os 10 desenhos recentes (cópia do desenho, miniatura, nome e caminho do arquivo), para o programa abrir do jeito que você deixou. "Limpar recentes", na tela inicial, apaga essas cópias.
 Tudo fica em %APPDATA%\HexaDraw e %LOCALAPPDATA%\HexaDraw. Os registros de erro e de preferências podem ser apagados com um botão em Configurações, Privacidade e relatos.
 
 ## Como funciona o relato de erro

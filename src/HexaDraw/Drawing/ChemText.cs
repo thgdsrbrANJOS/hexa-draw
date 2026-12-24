@@ -27,6 +27,14 @@ public static partial class ChemText
         return shifts;
     }
 
+    // Mecanismos, linhagens de células, proteínas e vírus que parecem fórmulas.
+    [GeneratedRegex(@"^(?:SN[12]|S?N[12]'|HEK\d*|HL\d+|MCF\d+|PC\d+|HSP\d+|COX\d+|CO[XV]\d*|H\dN\d|B16F?\d*|CYP\w*|[A-Z]{2}\d{6,}\w*|S[HI][123](?![\d+\-−])|CB[12]|NK[123]|IN[1-6]|CK[12]|PK[12]|PI3K?|FOXP\d|PPAR\w*|BCL2\w*|PCSK9|NOS[123]|Nrf2|SF9|Sf9)$")]
+    private static partial Regex NotFormula();
+
+    // Marcações usadas em RMN, síntese e medicina nuclear; os outros números na frente são coeficientes (2H2O, 12CO2).
+    [GeneratedRegex(@"\G(?:(1[134])(?=C(?![a-z]))|(1[35])(?=N(?![a-z]))|(1[578])(?=O(?![a-z]))|(1[89])(?=F(?![a-z]))|(3[123])(?=P(?![a-z]))|(3[35])(?=S(?![a-z]))|(29)(?=Si)|(77)(?=Se)|(64)(?=Cu)|(68)(?=Ga)|(89)(?=Zr)|(99)(?=Tc)|(12[345]|131)(?=I(?![a-z]))|(177)(?=Lu)|(195)(?=Pt)|(119)(?=Sn))")]
+    private static partial Regex Marked();
+
     private static bool IsSign(char c) => c is '+' or '-' or '−';
 
     private static void Word(string text, int start, int length, int[] shifts)
@@ -38,6 +46,7 @@ public static partial class ChemText
         // Parêntese que envolve a palavra toda ou que sobra de um lado só.
         while (length > 1 && text[start] == '(' && (Close(text, start, length) == start + length - 1 || Close(text, start, length) < 0)) { var whole = Close(text, start, length) >= 0; start++; length -= whole ? 2 : 1; }
         if (length > 1 && text[start + length - 1] == ')' && text.AsSpan(start, length).Count('(') < text.AsSpan(start, length).Count(')')) length--;
+        if (NotFormula().IsMatch(text.AsSpan(start, length))) return;
         // Hífen entre grupos (n-BuLi, CH3-CH3): cada pedaço por si.
         for (var i = start + 1; i < start + length - 1; i++)
             if (text[i] is '-' or '−' or '+' && char.IsLetter(text[i + 1]))
@@ -74,10 +83,14 @@ public static partial class ChemText
             if (core > start && text[core - 1] == '•') core--;
         }
         if (core == start) return;
+        // "N- and O-linked": letra com hífen seguida de outra palavra é prefixo, não carga.
+        if (sign >= 0 && core - start == 1 && text[start] is 'N' or 'O' or 'S' or 'C' && text[sign] is '-' && sign + 2 < text.Length && text[sign + 1] == ' ' && char.IsLetter(text[sign + 2])) return;
         if (core - start == 1 && text[start] == 'e' && sign >= 0) { shifts[sign] = 1; return; }   // elétron: e⁻
 
         // Coeficiente no começo (2H2O).
         var p = start;
+        // Isótopo de uso comum na frente (¹³C, ¹⁸F, ¹³CH₃): número de massa, não coeficiente.
+        if (Marked().Match(text, start, core - start) is { Success: true } iso) for (var i = start; i < start + iso.Length; i++) shifts[i] = 1;
         while (p < core && (char.IsDigit(text[p]) || text[p] == '.')) p++;
         var first = p;
         if (p == core) return;
@@ -111,7 +124,7 @@ public static partial class ChemText
             var single = units == 1 && last.Before is not ')' and not ']';
             if (last.Before == ']') chargeDigits = last.Count;                                         // [Cu(NH3)4]2+
             else if (single && last.Count == 1) chargeDigits = HomonuclearIons.Contains(formula) ? 0 : 1;   // Cu2+, O2-
-            else if (last.Count >= 2 && value is >= 2 and <= 4 && lastSymbol is not "H" and not "C") chargeDigits = 1;   // SO42-, Fe(CN)64-
+            else if (last.Count >= 2 && value is >= 2 and <= 4 && (lastSymbol is not "H" and not "C" || formula.StartsWith('B') && last.Count >= 3)) chargeDigits = 1;   // SO42-, Fe(CN)64-
         }
         else if (sign < 0 && units == 1 && digits.Count > 0 && !Homonuclear.Contains(formula)) return;   // C4, S1
         if (sign < 0 && elements == 0) return;   // R1, X2
@@ -173,10 +186,19 @@ public static partial class ChemText
     /// Rótulo escrito num átomo: elemento (ou abreviação), carga e se o carbono deve aparecer escrito. CH3 é um carbono
     /// com o rótulo à vista (os hidrogênios seguem as ligações); OH- é um oxigênio com carga −1; NH3+, um nitrogênio com +1.
     /// </summary>
-    public static (string Element, int Charge, bool ShowCarbon) Label(string text)
+    public static (string Element, int Charge, bool ShowCarbon, int Isotope) Label(string text)
     {
         text = text.Trim();
-        if (Abbreviations.IsKnown(text.Replace('−', '-'))) return (text.Replace('−', '-'), 0, false);
+        if (Abbreviations.IsKnown(text.Replace('−', '-'))) return (text.Replace('−', '-'), 0, false, 0);
+        // Número de massa na frente: 13C, 13CH3, 18F, 15NH2 (2H e 3H viram D e T).
+        var lead = text.TakeWhile(char.IsAsciiDigit).Count();
+        if (lead is >= 1 and <= 3 && lead < text.Length)
+        {
+            var mass = int.Parse(text.AsSpan(0, lead));
+            if (text[lead..] == "H" && mass is 2 or 3) return (mass == 2 ? "D" : "T", 0, false, 0);
+            var (el, ch, show, _) = Label(text[lead..]);
+            if (Isotopes.Exists(el, mass)) return (el, ch, show, mass);
+        }
         var charge = 0;
         var core = text;
         if (text.Length > 1 && IsSign(text[^1]))
@@ -187,10 +209,10 @@ public static partial class ChemText
             if (core.Length > 1 && core[^1] is >= '1' and <= '4' && Elements.IsElement(core[..^1]) && core[..^1] != "H") { size = core[^1] - '0'; core = core[..^1]; }
             charge = text[^1] == '+' ? size : -size;
         }
-        if (Hydride(core) is { } element) return (element, charge, element == "C");
+        if (Hydride(core) is { } element) return (element, charge, element == "C", 0);
         // Grupo desconhecido com sinal: fica escrito como o usuário digitou.
         var label = Abbreviations.LabelFor(core);
-        return charge != 0 && !Elements.IsElement(label) ? (text, 0, false) : (label, charge, false);
+        return charge != 0 && !Elements.IsElement(label) ? (text, 0, false, 0) : (label, charge, false, 0);
     }
 
     /// <summary>Elemento de um grupo com hidrogênios, na ordem que for (OH, HO, NH2, H2N, CH3, H3C); null se não for isso.</summary>

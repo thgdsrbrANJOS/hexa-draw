@@ -10,7 +10,7 @@ namespace HexaDraw.Services;
 
 /// <summary>
 /// Salvar a página (ou a seleção) em outros formatos: imagens (PNG, PNG transparente, JPEG, TIFF, BMP), vetor (EMF e SVG),
-/// estrutura (formato CDX, SDF com uma molécula por registro, MOL V2000, SMILES). A ordem aqui é a da janela de salvar.
+/// estrutura (formato CDX, SDF com uma molécula por registro, MOL V2000 e V3000, SMILES). A ordem aqui é a da janela de salvar.
 /// </summary>
 public static class PageExport
 {
@@ -28,6 +28,7 @@ public static class PageExport
         new("Formato CDX", "CDX format", ".cdx", false),
         new("SDF (uma molécula por registro)", "SDF (one molecule per record)", ".sdf", false),
         new("MOL V2000", "MOL V2000", ".mol", false),
+        new("MOL V3000 (desenhos grandes)", "MOL V3000 (large drawings)", ".mol", false),
         new("SMILES", "SMILES", ".smi", false),
     ];
 
@@ -74,7 +75,7 @@ public static class PageExport
                 File.WriteAllText(path, Sdf(mol, title));
                 break;
             case ".mol":
-                File.WriteAllText(path, MolFile.Write(mol, title));
+                File.WriteAllText(path, f.En.StartsWith("MOL V3000", StringComparison.Ordinal) ? MolFile.WriteV3000(mol, title) : MolFile.Write(mol, title));
                 break;
             default:
                 File.WriteAllText(path, Smiles.Write(mol) + Environment.NewLine);

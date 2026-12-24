@@ -81,10 +81,39 @@ public sealed class Settings
     {
         try
         {
-            if (File.Exists(FilePath))
-                Current = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Options) ?? new();
+            if (!File.Exists(FilePath)) return;
+            Current = Parse(File.ReadAllText(FilePath), out var damaged);
+            if (damaged) File.Copy(FilePath, FilePath + ".bak", overwrite: true);
         }
         catch { Current = new(); }
+    }
+
+    /// <summary>
+    /// Lê as configurações. Se um campo estiver errado, perde-se só ele: os outros (e os estilos da pessoa) continuam, em vez de
+    /// voltar tudo ao padrão.
+    /// </summary>
+    internal static Settings Parse(string json, out bool damaged)
+    {
+        damaged = false;
+        Settings result;
+        try { result = JsonSerializer.Deserialize<Settings>(json, Options) ?? new(); }
+        catch (JsonException)
+        {
+            damaged = true;
+            result = new();
+            try
+            {
+                if (System.Text.Json.Nodes.JsonNode.Parse(json) is System.Text.Json.Nodes.JsonObject fields)
+                    foreach (var (name, value) in fields)
+                    {
+                        if (typeof(Settings).GetProperty(name) is not { CanWrite: true } property || value is null) continue;
+                        try { property.SetValue(result, value.Deserialize(property.PropertyType, Options)); } catch (JsonException) { }
+                    }
+            }
+            catch (JsonException) { }
+        }
+        result.CustomStyles ??= [];
+        return result;
     }
 
     public static void Save()
@@ -92,7 +121,7 @@ public sealed class Settings
         try
         {
             Directory.CreateDirectory(Folder);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, Options));
+            SafeFile.WriteText(FilePath, JsonSerializer.Serialize(Current, Options));
         }
         catch { }
     }

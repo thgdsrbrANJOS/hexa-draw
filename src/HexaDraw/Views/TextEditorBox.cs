@@ -12,7 +12,8 @@ using Shapes = System.Windows.Shapes;
 namespace HexaDraw.Views;
 
 /// <summary>
-/// Caixa de texto do documento, com a cara do programa: cantos arredondados, borda verde e sombra suave. Em cima dela
+/// Caixa de texto do documento, com a cara do programa: cantos pouco arredondados e borda verde fina. Começa com a
+/// largura de dois caracteres e cresce com o que se escreve. Em cima dela
 /// fica a barra de formatação (fonte, tamanho, alinhamento, negrito, itálico, sublinhado, fórmula química, subscrito,
 /// sobrescrito e cor). Enter quebra a linha; Ctrl+Enter ou clicar fora confirma; Esc cancela.
 /// </summary>
@@ -24,6 +25,10 @@ public sealed class TextEditorBox : Border
     private readonly TextBlock _size = new();
     private readonly double _zoom;
     private readonly bool _singleLine;
+    private readonly DrawingPalette _palette;
+
+    /// <summary>Da borda da caixa até o texto: quem abre a caixa desconta isto, para o texto ficar onde será desenhado.</summary>
+    public const double InsetX = 5, InsetY = 3;
     private bool _closed;
 
     /// <summary>O usuário pôs ou tirou índices à mão: esses trechos ficam como ele deixou, sem a interpretação por cima.</summary>
@@ -50,9 +55,15 @@ public sealed class TextEditorBox : Border
     /// <summary>Digita pelo mesmo caminho do teclado ('\b' apaga, '\n' quebra a linha).</summary>
     internal void TypeForTest(string text)
     {
+        _menuOpen = true;   // outra janela que pegue o foco no meio do teste não fecha a caixa
+        // Espera a abertura terminar (ela seleciona tudo), como acontece com o teclado de verdade.
+        Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => { });
+        CaretToEndForTest();
         foreach (var c in text)
         {
-            if (c == '\n') EditingCommands.EnterParagraphBreak.Execute(null, _box);
+            // Sem o foco (outra janela o pegou) o Windows ignora o comando do Enter: a quebra entra direto.
+            if (c == '\n' && !_box.IsKeyboardFocused) _box.CaretPosition = _box.CaretPosition.InsertParagraphBreak();
+            else if (c == '\n') EditingCommands.EnterParagraphBreak.Execute(null, _box);
             else if (c == '\b') EditingCommands.Backspace.Execute(null, _box);
             else _box.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, new TextComposition(InputManager.Current, _box, c.ToString())) { RoutedEvent = TextCompositionManager.TextInputEvent });
             Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => { });
@@ -74,8 +85,9 @@ public sealed class TextEditorBox : Border
 
     public static readonly string[] Fonts = ["Arial", "Calibri", "Segoe UI", "Times New Roman", "Cambria", "Georgia", "Verdana", "Consolas", "Cambria Math"];
 
-    public TextEditorBox(string? markup, string font, double points, int align, string? color, double zoom, bool interpret = true, bool interpretDocument = true, bool singleLine = false)
+    public TextEditorBox(string? markup, string font, double points, int align, string? color, double zoom, bool interpret = true, bool interpretDocument = true, bool singleLine = false, DrawingPalette? palette = null)
     {
+        _palette = palette ?? DrawingPalette.Light;
         _singleLine = singleLine;
         Toggles = new InterpretToggles(interpret, interpretDocument);
         Toggles.Changed += Reinterpret;
@@ -84,16 +96,17 @@ public sealed class TextEditorBox : Border
         FontPoints = points;
         Align = align;
         Color = color;
-        CornerRadius = new CornerRadius(8);
-        BorderThickness = new Thickness(1.5);
-        Padding = new Thickness(6, 3, 6, 3);
-        SetResourceReference(BorderBrushProperty, "B.Accent");
-        // Um pouco transparente: dá para ver as ligações por trás enquanto se escreve. Sem sombra, que apareceria pelo fundo.
-        Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF));
+        CornerRadius = new CornerRadius(3);
+        BorderThickness = new Thickness(1);
+        Padding = new Thickness(InsetX - 1, InsetY - 1, InsetX - 1, InsetY - 1);
+        BorderBrush = new SolidColorBrush(_palette.Accent);
+        // Um pouco transparente: a grade e as ligações aparecem de leve por trás enquanto se escreve, na cor da página (branca ou
+        // grafite). Sem sombra, que apareceria pelo fundo.
+        Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xA4, _palette.Page.R, _palette.Page.G, _palette.Page.B));
         _box = new RichTextBox
         {
-            BorderThickness = new Thickness(0), Background = Brushes.Transparent, MinWidth = 60, AcceptsReturn = true,
-            Padding = new Thickness(0), Foreground = Brushes.Black,
+            BorderThickness = new Thickness(0), Background = Brushes.Transparent, MinWidth = 0, AcceptsReturn = true,
+            Padding = new Thickness(0), Foreground = _palette.InkBrush, CaretBrush = _palette.InkBrush,
         };
         _box.Document.PagePadding = new Thickness(0);
         _box.Document.LineHeight = double.NaN;
@@ -102,13 +115,23 @@ public sealed class TextEditorBox : Border
         ApplyWholeStyle();
         _box.PreviewKeyDown += OnKey;
         _box.TextChanged += OnTextChanged;
+        // Colar traz só o texto: a fonte e o tamanho são os da caixa.
+        DataObject.AddPastingHandler(_box, (_, e) =>
+        {
+            if (e.SourceDataObject.GetData(DataFormats.UnicodeText, true) is not string text) { e.CancelCommand(); return; }
+            text = text.Replace("\r\n", "\n").TrimEnd('\n');
+            if (_singleLine) text = text.Replace('\n', ' ').Trim();
+            e.DataObject = new DataObject(DataFormats.UnicodeText, text);
+            e.FormatToApply = DataFormats.UnicodeText;
+        });
         _barPopup.PlacementTarget = this;
         _barPopup.Child = BuildBar();
         Loaded += (_, _) =>
         {
             _barPopup.IsOpen = true;
             _box.Focus();
-            _box.SelectAll();
+            // Vazia, começa só com o cursor: selecionar tudo mostrava um bloco azul.
+            if (!string.IsNullOrEmpty(RichText.Plain(Save()))) _box.SelectAll();
             Resize();
         };
         Unloaded += (_, _) => _barPopup.IsOpen = false;
@@ -263,9 +286,49 @@ public sealed class TextEditorBox : Border
 
     private void Resize()
     {
-        var text = new TextRange(_box.Document.ContentStart, _box.Document.ContentEnd).Text;
-        var longest = text.Split('\n').Max(l => l.TrimEnd('\r').Length);
-        _box.Width = Math.Max(60, (longest + 2) * FontPoints * 96 / 72 * _zoom * 0.62);
+        // O RichTextBox repõe o recuo padrão (5 px de cada lado) ao entrar na tela; com ele a linha quebraria antes da hora.
+        if (_box.Document.PagePadding != new Thickness(0)) _box.Document.PagePadding = new Thickness(0);
+        // Justa: a largura medida da linha mais longa e o espaço do cursor; vazia, cabem dois caracteres.
+        double longest = MeasureText("CH", _box.FontSize, FontWeights.Normal, FontStyles.Normal), line = 0;
+        foreach (var group in Chunks())
+        {
+            if (group.Run is not { } run) { line = 0; continue; }
+            line += MeasureText(group.Text, group.Shift != 0 ? _box.FontSize * 0.72 : _box.FontSize, run.FontWeight, run.FontStyle);
+            longest = Math.Max(longest, line);
+        }
+        _box.Width = Math.Ceiling(longest) + 3;
+    }
+
+    /// <summary>As letras seguidas do mesmo trecho e do mesmo nível; a quebra de linha vem sozinha, sem trecho.</summary>
+    private IEnumerable<(Run? Run, int Shift, string Text)> Chunks()
+    {
+        var cells = Cells();
+        for (var i = 0; i < cells.Count;)
+        {
+            var first = i;
+            while (++i < cells.Count && cells[i].Run is not null && cells[i].Run == cells[first].Run) { }
+            yield return (cells[first].Run, cells[first].Shift, string.Concat(cells.Skip(first).Take(i - first).Select(c => c.Ch)));
+        }
+    }
+
+    private double MeasureText(string text, double size, FontWeight weight, FontStyle style) =>
+        new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(_box.FontFamily, style, weight, FontStretches.Normal), size, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
+
+    /// <summary>Largura da caixa e número de linhas na tela (para o autoteste).</summary>
+    internal (double Width, int Lines) SizeForTest
+    {
+        get
+        {
+            UpdateLayout();
+            var tops = new List<double>();
+            for (var p = _box.Document.ContentStart.GetInsertionPosition(LogicalDirection.Forward); p is not null; p = p.GetNextInsertionPosition(LogicalDirection.Forward))
+            {
+                var start = p.GetLineStartPosition(0);
+                if (start is not null) tops.Add(_box.Document.ContentStart.GetOffsetToPosition(start));
+            }
+            return (ActualWidth, tops.Distinct().Count());
+        }
     }
 
     private void ApplyWholeStyle()
@@ -273,7 +336,7 @@ public sealed class TextEditorBox : Border
         _box.FontFamily = new FontFamily(FontName);
         _box.FontSize = Math.Max(8, FontPoints * 96 / 72 * _zoom);
         foreach (var block in _box.Document.Blocks) block.TextAlignment = Align switch { 1 => TextAlignment.Center, 2 => TextAlignment.Right, _ => TextAlignment.Left };
-        _box.Foreground = MoleculeRenderer.BrushOf(Color) is { } b ? b : Brushes.Black;
+        _box.Foreground = MoleculeRenderer.BrushOf(Color) is { } b ? b : _palette.InkBrush;
         var was = _busy;
         _busy = true;
         try { SizeShifts(); }
@@ -443,7 +506,9 @@ public sealed class TextEditorBox : Border
     /// <summary>Menu do tema (o mesmo dos outros menus) abaixo do controle; a caixa de texto não fecha enquanto ele está aberto.</summary>
     private void OpenMenu(FrameworkElement target, IEnumerable<(object Header, Action Run)> items)
     {
+        if (MenuToggle.JustClosed(target)) return;
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
+        MenuToggle.Watch(target, menu);
         foreach (var (header, run) in items)
         {
             var item = new MenuItem { Header = header };
@@ -496,15 +561,17 @@ public sealed class TextEditorBox : Border
     }
     private Button ColorButton()
     {
-        var swatch = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = Brushes.Gray, Background = MoleculeRenderer.BrushOf(Color) ?? Brushes.Black };
+        var swatch = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = Brushes.Gray, Background = MoleculeRenderer.BrushOf(Color) ?? _palette.InkBrush };
         Button? button = null;
         button = Base(swatch, "Cor do texto", "Text color", () =>
         {
+            if (MenuToggle.JustClosed(button!)) return;
             var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
-            void Pick(string hex) { Color = hex == "#000000" ? null : hex; swatch.Background = MoleculeRenderer.BrushOf(hex); ApplyWholeStyle(); }
-            foreach (var (hex, pt, en) in new[] { ("#000000", "Preto", "Black"), ("#1F6FD1", "Azul", "Blue"), ("#C62828", "Vermelho", "Red"), ("#1E8E4F", "Verde", "Green"), ("#7B3FB5", "Roxo", "Purple"), ("#E07B12", "Laranja", "Orange"), ("#6B7280", "Cinza", "Gray") })
+            MenuToggle.Watch(button!, menu);
+            void Pick(string hex) { Color = hex == "#000000" ? null : hex; swatch.Background = MoleculeRenderer.BrushOf(Color) ?? _palette.InkBrush; ApplyWholeStyle(); }
+            foreach (var (hex, pt, en) in new[] { ("#000000", "Automática (a da página)", "Automatic (page color)"), ("#1F6FD1", "Azul", "Blue"), ("#C62828", "Vermelho", "Red"), ("#1E8E4F", "Verde", "Green"), ("#7B3FB5", "Roxo", "Purple"), ("#E07B12", "Laranja", "Orange"), ("#6B7280", "Cinza", "Gray") })
             {
-                var item = new MenuItem { Header = L.T(pt, en), Icon = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(2), Background = MoleculeRenderer.BrushOf(hex) } };
+                var item = new MenuItem { Header = L.T(pt, en), Icon = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(2), Background = hex == "#000000" ? _palette.InkBrush : MoleculeRenderer.BrushOf(hex) } };
                 item.Click += (_, _) => { Pick(hex); _box.Focus(); };
                 menu.Items.Add(item);
             }

@@ -66,9 +66,12 @@ public static class Inorganic
         var cm = Regex.Match(s, @"(?<=[\]\)A-Za-z0-9*])(\d*)([+\-])$");
         if (cm.Success && (s.Contains(']') || cm.Index > 0))
         {
-            var n = cm.Groups[1].Value.Length > 0 ? int.Parse(cm.Groups[1].Value) : 1;
+            // Sem colchetes, o número antes do sinal é índice (MnO4- é MnO4 com uma carga); depois de "]" é a carga ([Cu(NH3)4]2+).
+            var bracket = cm.Index > 0 && s[cm.Index - 1] == ']';
+            var n = 1;
+            if (cm.Groups[1].Value.Length > 0 && bracket && (!int.TryParse(cm.Groups[1].Value, out n) || n > 9)) return null;
             charge = cm.Groups[2].Value == "+" ? n : -n;
-            s = s[..cm.Index];
+            s = bracket ? s[..cm.Index] : s[..^1];
         }
         var units = 1;
         var dm = Regex.Match(s, @"^\[(.+)\](\d*)$");
@@ -82,6 +85,8 @@ public static class Inorganic
         string? metal = null;
         var list = new List<(Ligand, int)>();
         if (!ParseGroup(s, 1, ref metal, list) || metal is null || list.Count == 0) return null;
+        // Mais de seis posições em volta do metal não cabem no desenho: melhor não montar do que perder ligantes calado.
+        if (list.Sum(x => x.Item1.Kind switch { Kind.Eta => 0, Kind.Bidentate => 2, _ => 1 } * x.Item2) > 6 * units) return null;
         // Junta repetições (Cl e Cl2 viram Cl3).
         var merged = list.GroupBy(x => x.Item1.Token).Select(g => (g.First().Item1, g.Sum(x => x.Item2))).ToList();
         return new Parsed(metal, merged, units, charge);
@@ -354,7 +359,7 @@ public static class Inorganic
         m.Haptos.Add(new HaptoBond(ring, metal) { Circle = true });
     }
 
-    private static void AddSigma(Molecule m, Atom metal, string token, Vector d, BondStereo mark)
+    internal static void AddSigma(Molecule m, Atom metal, string token, Vector d, BondStereo mark)
     {
         var p = metal.Position + d;
         d.Normalize();

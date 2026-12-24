@@ -9,12 +9,15 @@ namespace HexaDraw.Drawing;
 /// <summary>
 /// Ligação que cruza o meio de uma ligação do anel (substituinte sem posição definida). Com uma ferramenta de ligação, o
 /// mouse logo do lado de fora do meio de cada ligação do anel mostra a ligação pronta: um clique a coloca centralizada e a
-/// 90°. Arrastando dali com Alt, o ângulo e o comprimento são livres.
+/// 90°; também nas duplas e triplas fora de anel. Arrastando dali com Alt, o ângulo e o comprimento são livres.
 /// </summary>
 public sealed partial class MoleculeCanvas
 {
     /// <summary>Ligação do anel que receberia a que cruza, sob o mouse e no clique.</summary>
     private Bond? _crossHover, _crossDown;
+
+    /// <summary>Lado escolhido pelo mouse (numa dupla ou tripla fora de anel os dois lados servem).</summary>
+    private Point _crossFrom;
 
     private bool IsBondTool => _tool is Tool.Single or Tool.Double or Tool.Triple or Tool.Wedge or Tool.Hash or Tool.Wavy or Tool.Dashed or Tool.Bold or Tool.Dative;
 
@@ -33,8 +36,8 @@ public sealed partial class MoleculeCanvas
             v.Normalize();
             var along = Math.Abs((p - mid) * v);
             var off = Math.Abs(Vector.CrossProduct(v, p - mid));
-            if (along > 0.2 || off is < 0.17 or > 0.62 || off >= nearest) continue;
-            if (Editing.CrossDirection(Molecule, b) is not { } dir || (p - mid) * dir <= 0) continue;
+            if (along > 0.2 || off < 0.17 || off > (Molecule.SmallestRing(b) is null ? 0.45 : 0.62) || off >= nearest) continue;
+            if (Editing.CrossDirection(Molecule, b, p) is not { } dir || (p - mid) * dir <= 0) continue;
             // Uma por ligação, e nada no caminho.
             var end = mid + dir * Editing.CrossOut;
             if (Molecule.Atoms.Any(a => a.Element != "*" && !b.Has(a) && (Editing.DistanceToSegment(a.Position, mid, end) < 0.3))) continue;
@@ -50,7 +53,7 @@ public sealed partial class MoleculeCanvas
     private Point CrossEnd(Bond bond, bool free)
     {
         var mid = bond.A.Position + (bond.B.Position - bond.A.Position) / 2;
-        var dir = Editing.CrossDirection(Molecule, bond) ?? new Vector(0, -1);
+        var dir = Editing.CrossDirection(Molecule, bond, _crossFrom) ?? new Vector(0, -1);
         return free && (_current - mid).Length > 0.35 ? _current : mid + dir * Editing.CrossOut;
     }
 
@@ -64,8 +67,8 @@ public sealed partial class MoleculeCanvas
         var end = Editing.AddCross(Molecule, bond, CrossEnd(bond, free));
         _hoverAtom = end;
         _document.RaiseChanged();
-        Hint?.Invoke(L.T("Com o mouse na ponta, digite o elemento, ou use o Texto para escrever R1. Arraste com Alt para escolher o ângulo.",
-                         "With the mouse on the tip, type the element, or use Text to write R1. Drag with Alt to choose the angle."));
+        Hint?.Invoke(L.T("Com o mouse na ponta, digite o elemento, ou use o Texto para escrever R1. Com um metal (Pt, Pd…) numa dupla ou tripla, vira a coordenação η². Arraste com Alt para escolher o ângulo.",
+                         "With the mouse on the tip, type the element, or use Text to write R1. With a metal (Pt, Pd…) on a double or triple bond it becomes η² coordination. Drag with Alt to choose the angle."));
         return true;
     }
 

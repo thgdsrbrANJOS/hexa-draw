@@ -13,6 +13,8 @@ public sealed class DrawingPalette
     public required Color Ink { get; init; }
     public required Color Grid { get; init; }
     public required Color GridMajor { get; init; }
+    /// <summary>Os dois eixos que passam pelo centro da página.</summary>
+    public required Color GridCenter { get; init; }
     public required Color Accent { get; init; }
     public bool ColorAtoms { get; init; }
     private Dictionary<string, Brush> Elements { get; init; } = [];
@@ -27,7 +29,7 @@ public sealed class DrawingPalette
 
     public DrawingPalette WithAtomColors(bool on) => new()
     {
-        Page = Page, Ink = Ink, Grid = Grid, GridMajor = GridMajor, Accent = Accent, Elements = Elements, ColorAtoms = on,
+        Page = Page, Ink = Ink, Grid = Grid, GridMajor = GridMajor, GridCenter = GridCenter, Accent = Accent, Elements = Elements, ColorAtoms = on,
     };
 
     public static DrawingPalette Light { get; } = new()
@@ -36,6 +38,7 @@ public sealed class DrawingPalette
         Ink = Colors.Black,
         Grid = Color.FromRgb(0xEE, 0xF0, 0xEF),
         GridMajor = Color.FromRgb(0xDD, 0xE1, 0xDF),
+        GridCenter = Color.FromRgb(0xA9, 0xCF, 0xB9),
         Accent = Color.FromRgb(0x1A, 0x8F, 0x4E),
         Elements = Map(("O", 0xD0, 0x1F, 0x1A), ("N", 0x24, 0x47, 0xD6), ("S", 0x9C, 0x7A, 0x00), ("P", 0xC2, 0x5E, 0x00),
                        ("F", 0x1E, 0x8A, 0x36), ("Cl", 0x1E, 0x8A, 0x36), ("Br", 0x9B, 0x30, 0x14), ("I", 0x76, 0x2E, 0xA8),
@@ -49,6 +52,7 @@ public sealed class DrawingPalette
         Ink = Color.FromRgb(0xF2, 0xF4, 0xF3),
         Grid = Color.FromRgb(0x44, 0x4A, 0x47),
         GridMajor = Color.FromRgb(0x50, 0x57, 0x54),
+        GridCenter = Color.FromRgb(0x5C, 0x7F, 0x6C),
         Accent = Color.FromRgb(0x4F, 0xD6, 0x8C),
         Elements = Map(("O", 0xFF, 0x86, 0x7A), ("N", 0x9D, 0xB6, 0xFF), ("S", 0xF0, 0xD0, 0x5A), ("P", 0xFF, 0xB0, 0x5C),
                        ("F", 0x7E, 0xDC, 0x8A), ("Cl", 0x7E, 0xDC, 0x8A), ("Br", 0xF0, 0x9C, 0x80), ("I", 0xD2, 0xA6, 0xF2),

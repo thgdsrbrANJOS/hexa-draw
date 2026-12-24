@@ -47,13 +47,20 @@ public static class CdxFile
     // Propriedades
     private const ushort PropCreationProgram = 0x0001, PropSupersededBy = 0x0013, Prop2DPosition = 0x0200, PropBoundingBox = 0x0204,
         Prop3DHead = 0x0207, Prop3DTail = 0x0208, PropColorTable = 0x0300, PropForegroundColor = 0x0301,
-        PropNodeType = 0x0400, PropNodeElement = 0x0402, PropAtomCharge = 0x0421, PropNumHydrogens = 0x042B,
+        PropNodeType = 0x0400, PropNodeElement = 0x0402, PropIsotope = 0x0420, PropAtomCharge = 0x0421, PropRadical = 0x0422, PropNumHydrogens = 0x042B,
         PropBondOrder = 0x0600, PropBondDisplay = 0x0601, PropBondBegin = 0x0604, PropBondEnd = 0x0605, PropText = 0x0700,
         PropGraphicType = 0x0A00, PropArrowType = 0x0A02;
 
     private const int OrderSingle = 0x0001, OrderDouble = 0x0002, OrderTriple = 0x0004, OrderAromatic = 0x0080, OrderDative = 0x1000;
 
     private static readonly byte[] Header = [.. "VjCD0100"u8, 0x04, 0x03, 0x02, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    /// <summary>
+    /// O cabeçalho tem 22 bytes na maioria dos programas e 28 nos que seguem a especificação ao pé da letra (seis zeros a mais).
+    /// Sem distinguir, o segundo tipo parecia um arquivo vazio.
+    /// </summary>
+    internal static int HeaderSize(byte[] data) =>
+        data.Length >= 30 && data.AsSpan(22, 6).IndexOfAnyExcept((byte)0) < 0 && (data[28] | data[29]) != 0 ? 28 : 22;
 
     public static bool LooksLikeCdx(byte[] data) => data.Length >= Header.Length && Encoding.ASCII.GetString(data, 0, 8) == "VjCD0100";
 
@@ -122,6 +129,17 @@ public static class CdxFile
                 ids[a] = nextId;
                 Begin(ObjNode);
                 Prop(Prop2DPosition, Point(a.X, a.Y));
+                if (a.Element is "D" or "T")
+                {
+                    Prop(PropNodeElement, BitConverter.GetBytes((short)1));
+                    Prop(PropIsotope, BitConverter.GetBytes((short)(a.Element == "D" ? 2 : 3)));
+                    Begin(ObjText);
+                    Prop(Prop2DPosition, Point(a.X - 0.12, a.Y + 0.12));
+                    Prop(PropText, [0, 0, .. Encoding.ASCII.GetBytes(a.Element)]);
+                    End();
+                    End();
+                    continue;
+                }
                 if (Elements.Get(a.Element) is null)
                 {
                     // Rótulo que não é elemento (R1, Ar, Bn, OMe…): nó genérico com o texto.
@@ -136,6 +154,8 @@ public static class CdxFile
                 var z = Elements.Get(a.Element)?.Number ?? 6;
                 if (z != 6) Prop(PropNodeElement, BitConverter.GetBytes((short)z));
                 if (a.Charge != 0) Prop(PropAtomCharge, [unchecked((byte)(sbyte)a.Charge)]);
+                if (a.Isotope > 0) Prop(PropIsotope, BitConverter.GetBytes((short)a.Isotope));
+                if (a.Radicals > 0) Prop(PropRadical, [(byte)(a.Radicals == 1 ? 2 : 3)]);
                 // Anéis com círculo (Cp, areno de complexos) têm só ligações simples: o número de H vai explícito.
                 if (circle.Contains(a)) Prop(PropNumHydrogens, BitConverter.GetBytes((short)mol.ImplicitHydrogens(a)));
                 // Rótulo escreve (OH, NH2, N⁺…): o elemento e os H implícitos.
@@ -224,12 +244,16 @@ public static class CdxFile
         public IEnumerable<Obj> Descendants() => Children.SelectMany(c => c.Descendants().Prepend(c));
     }
 
+    /// <summary>Objetos um dentro do outro: um arquivo de verdade tem menos de dez níveis; além disto está danificado.</summary>
+    internal const int MaxDepth = 400;
+
     private static Obj Parse(byte[] data, out uint maxId)
     {
         var root = new Obj { Tag = 0 };
         var current = root;
-        var pos = Header.Length;
+        var pos = HeaderSize(data);
         maxId = 0;
+        var depth = 0;
         while (pos + 2 <= data.Length)
         {
             var start = pos;
@@ -241,6 +265,7 @@ public static class CdxFile
                 if (current.PropsEnd < 0) current.PropsEnd = start;
                 current.End = pos;
                 current = current.Parent!;
+                depth--;
                 continue;
             }
             if ((tag & 0x8000) != 0)
@@ -252,6 +277,7 @@ public static class CdxFile
                 o.PropsStart = pos;
                 maxId = Math.Max(maxId, o.Id);
                 current.Children.Add(o);
+                if (++depth > MaxDepth) throw new FormatException("CDX");
                 current = o;
                 continue;
             }
@@ -379,6 +405,8 @@ public static class CdxFile
                 var z = n.Int16(PropNodeElement, 6);
                 var atom = mol.AddAtom(x / ppb, y / ppb, Elements.Symbol(z) ?? "C");
                 if (n.Get(PropAtomCharge) is { Length: >= 1 } c) atom.Charge = c.Length >= 4 ? BitConverter.ToInt32(c, 0) : (sbyte)c[0];
+                var hasInside = n.Children.Any(k => k.Tag == ObjFragment && k.Children.Any(i => i.Tag == ObjNode && i.Int16(PropNodeType, 1) != 12));
+                Marks(n, atom, type, hasInside);
                 if (n.Int16(PropNumHydrogens, -1) >= 1) _explicitH.Add(atom);
                 atom.Color = Color(n);
                 atoms[n.Id] = atom;
@@ -403,11 +431,36 @@ public static class CdxFile
                 foreach (var b in fragment.Children.Where(c => c.Tag == ObjBond && (c.UInt32(PropBondBegin) == n.Id || c.UInt32(PropBondEnd) == n.Id)))
                 {
                     var other = b.UInt32(PropBondBegin) == n.Id ? b.UInt32(PropBondEnd) : b.UInt32(PropBondBegin);
-                    if (other is { } o && atoms.TryGetValue(o, out var metal) && !ring.Contains(metal)) mol.Haptos.Add(new HaptoBond(ring, metal));
+                    if (other is { } o && atoms.TryGetValue(o, out var metal) && !ring.Contains(metal)) mol.Haptos.Add(new HaptoBond(ring, metal) { Delocalized = mol.IsBareHaptoRing(ring, metal) && !_aromatic.Any(x => ring.Contains(x.A)) });
                 }
             }
             foreach (var (inner, placeholder) in nicknames) Expand(inner, placeholder);
             return atoms.Count > 0;
+        }
+
+        // Rótulo que é mesmo um elemento, com H e carga (NH2, OH−): vale o número atômico do nó.
+        private static readonly System.Text.RegularExpressions.Regex ElementLabel = new(@"^(?:[A-Z][a-z]?(?:H\d*)?|(?:H\d*)?[A-Z][a-z]?)(?:\d*[+\-−])?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Isótopo, radical e, num nó genérico ou apelido sem a estrutura dentro (tBu, R1, Ar), o rótulo escrito: sem isso
+        /// ele viraria um carbono.
+        /// </summary>
+        private static void Marks(Obj n, Atom atom, int type, bool hasInside)
+        {
+            atom.Radicals = n.Get(PropRadical) is { Length: >= 1 } r ? r[0] switch { 2 => 1, 1 or 3 => 2, _ => 0 } : 0;
+            var text = n.Children.FirstOrDefault(k => k.Tag == ObjText)?.Get(PropText) is { Length: >= 2 } raw && 2 + BitConverter.ToUInt16(raw, 0) * 10 is var head && head < raw.Length
+                ? new string(Encoding.UTF8.GetString(raw, head, raw.Length - head).Where(c => !char.IsControl(c)).ToArray()).Trim() : "";
+            var label = !hasInside && text.Length is > 0 and <= 40 && (type is not (0 or 1) || type == 0 && !ElementLabel.IsMatch(text));
+            if (label)
+            {
+                var (element, charge, _, _) = Drawing.ChemText.Label(text);
+                atom.Element = element;
+                if (atom.Charge == 0) atom.Charge = charge;
+                return;
+            }
+            var mass = n.Int16(PropIsotope, 0);
+            if (atom.Element == "H" && (mass is 2 or 3 || text is "D" or "T")) atom.Element = mass == 3 || text == "T" ? "T" : "D";
+            else if (mass > 0 && Isotopes.Exists(atom.Element, mass)) atom.Isotope = mass;
         }
 
         private Bond? AddBond(Obj b, Atom a, Atom c)
@@ -480,6 +533,7 @@ public static class CdxFile
                 }
                 atom.Element = Elements.Symbol(node.Int16(PropNodeElement, 6)) ?? "C";
                 if (node.Get(PropAtomCharge) is { Length: >= 1 } c) atom.Charge = c.Length >= 4 ? BitConverter.ToInt32(c, 0) : (sbyte)c[0];
+                Marks(node, atom, 1, true);
                 created[id] = atom;
             }
             foreach (var (b, a, c) in innerBonds)
@@ -541,12 +595,14 @@ public static class CdxFile
         bool Partner(Atom a) => !HasDouble(a) && a.Element switch
         {
             "C" => a.Charge == 0,
-            "N" or "P" => !explicitH.Contains(a) && (mol.Degree(a) <= 2 || a.Charge == 1),
+            "N" or "P" => a.Charge == 1 || (a.Charge == 0 && !explicitH.Contains(a) && mol.Degree(a) <= 2),
+            "O" or "S" or "Se" => a.Charge == 1,
             "B" => mol.Degree(a) <= 2,
             _ => false,
         };
         bool Must(Atom a) => a.Element == "C" && a.Charge == 0 && !HasDouble(a);
-        var must = atoms.Where(Must).OrderBy(a => mol.BondsOf(a).Count(set.Contains)).ToList();
+        // Primeiro com todos que podem ter dupla (as duas de N=N numa piridazina); se não fechar, só os carbonos (pirrol sem H).
+        var must = atoms.Where(Partner).OrderBy(a => mol.BondsOf(a).Count(set.Contains)).ToList();
         var matched = new Dictionary<Atom, Bond>();
         var steps = 0;
         var tolerant = false;
@@ -572,11 +628,16 @@ public static class CdxFile
 
         if (!Solve(0))
         {
+            must = atoms.Where(Must).OrderBy(a => mol.BondsOf(a).Count(set.Contains)).ToList();
+            matched.Clear();
+            steps = 0;
+            if (Solve(0)) goto done;
             matched.Clear();
             steps = 0;
             tolerant = true;
             Solve(0);
         }
+        done:
         foreach (var b in matched.Values.Distinct()) b.Order = 2;
     }
 }

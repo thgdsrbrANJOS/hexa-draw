@@ -9,6 +9,9 @@
 <meta name="author" content="Thiago Anjos">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="canonical" href="https://thgdsrbranjos.github.io/hexa-draw/">
+<link rel="alternate" hreflang="pt-BR" href="https://thgdsrbranjos.github.io/hexa-draw/">
+<link rel="alternate" hreflang="en" href="https://thgdsrbranjos.github.io/hexa-draw/en/">
+<link rel="alternate" hreflang="x-default" href="https://thgdsrbranjos.github.io/hexa-draw/en/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="HexaDraw">
 <meta property="og:title" content="HexaDraw: editor de estruturas químicas grátis, alternativa ao ChemDraw">
@@ -78,6 +81,11 @@
   .top nav a { color: #fff; text-decoration: none; opacity: .9; font-size: 15px; }
   .top nav a:hover { opacity: 1; text-decoration: underline; }
 
+  .lang { display: flex; border: 1px solid rgba(255,255,255,.45); border-radius: 999px; overflow: hidden; font-size: 13px; font-weight: 600; }
+  .lang a, .lang span { color: #fff; text-decoration: none; padding: 4px 11px; }
+  .lang span { background: #fff; color: var(--green-dark); }
+  .lang a:hover { background: rgba(255,255,255,.18); }
+
   .hero { padding: 64px 0 40px; text-align: center; }
   .hero h1 { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: clamp(34px, 5vw, 54px); line-height: 1.1; margin: 0 0 16px; font-weight: 650; letter-spacing: -.5px; }
   .hero p.lead { font-size: 19px; color: var(--muted); max-width: 720px; margin: 0 auto 30px; }
@@ -141,6 +149,7 @@
     .feature, .feature:nth-child(even) { grid-template-columns: 1fr; gap: 18px; }
     .feature:nth-child(even) .text { order: 0; }
     .top nav { display: none; }
+    .top .lang { margin-left: auto; }
   }
 </style>
 </head>
@@ -159,6 +168,7 @@
       <a href="#licencas">Licenças</a>
       <a href="https://github.com/thgdsrbrANJOS/hexa-draw">Código</a>
     </nav>
+    <div class="lang" aria-label="Idioma"><span aria-current="true">PT</span><a href="en/" hreflang="en" lang="en" title="English version">EN</a></div>
   </div>
 </header>
 
@@ -171,8 +181,8 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
       Baixar o HexaDraw
     </a>
-    <div class="meta">Windows 11 (64 bits) · atualiza sozinho · <a href="https://github.com/thgdsrbrANJOS/hexa-draw/releases">todas as versões</a></div>
-    <div class="badges"><span class="badge">Grátis</span><span class="badge">Código aberto (MIT)</span><span class="badge">Português e inglês</span><span class="badge">Tema claro e escuro</span><span class="badge">Funciona sem internet</span><span class="badge">Atualiza sozinho</span></div>
+    <div class="meta">Windows 11 (64 bits) · avisa quando há versão nova · <a href="https://github.com/thgdsrbrANJOS/hexa-draw/releases">todas as versões</a></div>
+    <div class="badges"><span class="badge">Grátis</span><span class="badge">Código aberto (MIT)</span><span class="badge">Português e inglês</span><span class="badge">Tema claro e escuro</span><span class="badge">Funciona sem internet</span><span class="badge">Atualização fácil</span></div>
     <div class="shot"><img src="img/janela-claro-pt.png" alt="Janela do HexaDraw com a redução da acetofenona a 1-feniletanol e uma montagem com balão de três bocas, funil de adição e condensador"></div>
   </div>
 </div>
@@ -182,7 +192,9 @@
     <h2>Tudo o que você precisa para desenhar química</h2>
     <p class="sub">Feito para relatórios, artigos, aulas e provas. Os nomes químicos ficam sempre em inglês (IUPAC/CAS), como nas publicações, mesmo com a interface em português.</p>
     <div class="grid">
-      <div class="card"><h3><i>⬡</i>Desenho de estruturas</h3><p>Ligações simples, duplas, triplas, cunhas, tracejadas, dativas e de Haworth; anéis, cadeias, cargas e rótulos, com encaixe de ângulo e guias inteligentes.</p></div>
+      <div class="card"><h3><i>⬡</i>Desenho de estruturas</h3><p>Ligações simples, duplas, triplas, cunhas, tracejadas, dativas e de Haworth; anéis, cadeias, cargas e rótulos, com encaixe de ângulo e guias inteligentes. Isótopos (¹³C, ¹⁸F, D) entram na fórmula e na massa.</p></div>
+      <div class="card"><h3><i>R/S</i>Estereoquímica</h3><p>Descritores R/S e E/Z pelas regras CIP, no painel, no nome IUPAC e, se você quiser, escritos no desenho. Vão e voltam em SMILES e MOL.</p></div>
+      <div class="card"><h3><i>η</i>Coordenação η², η³ e η⁴</h3><p>Duplas, triplas, alilas e dienos ligados ao metal com um arraste. Com um metal na ponta da ligação perpendicular, a coordenação aparece sozinha.</p></div>
       <div class="card"><h3><i>🔎</i>Busca por nome, CAS ou SMILES</h3><p>Digite "caffeine", um número CAS ou um SMILES e a estrutura aparece desenhada. O PubChem só é consultado quando você pede.</p></div>
       <div class="card"><h3><i>⚗</i>Vidraria de laboratório</h3><p>Mais de 90 peças desenhadas do zero (balões, condensadores, funis, mantas, placas) que se encaixam sozinhas, com mangueiras e líquidos coloridos.</p></div>
       <div class="card"><h3><i>◎</i>Visualização em 3D</h3><p>Bolas e varetas, varetas, volumes e arame, com sombras e oclusão ambiente. Campo de força embutido e cálculo opcional com GFN2-xTB e PM7.</p></div>
@@ -195,9 +207,10 @@
       <div class="card"><h3><i>[ ]</i>Colchetes e parênteses</h3><p>Colchetes ajustáveis para polímeros (n embaixo) e intermediários (‡ em cima), com o texto que você quiser.</p></div>
       <div class="card"><h3><i>∞</i>Orbitais e resumo gráfico</h3><p>Orbitais s, p, d, híbridos e moleculares; vírus, bactérias, DNA, anticorpos, camundongos e remédios para o resumo gráfico.</p></div>
       <div class="card"><h3><i>Σ</i>Propriedades na hora</h3><p>Fórmula, massa molar, massa exata e análise elementar, além de Verificar (valências) e Identificar (nome da estrutura).</p></div>
-      <div class="card"><h3><i>⤓</i>Exportação</h3><p>PNG em alta resolução, MOL, SDF, SMILES, MOL2, XYZ e PDBQT para AutoDock e Vina. No Word, vai em vetor (EMF).</p></div>
+      <div class="card"><h3><i>⤓</i>Exportação</h3><p>PNG em alta resolução, SVG, MOL (V2000 e V3000), SDF, SMILES, MOL2, XYZ e PDBQT para AutoDock e Vina. No Word, vai em vetor (EMF).</p></div>
+      <div class="card"><h3><i>⎙</i>Imprimir e procurar</h3><p>Impressão em vetor com prévia, no tamanho real ou ajustada ao papel. Ctrl+F acha átomos, grupos e textos no desenho, e F1 abre a ajuda com todos os atalhos.</p></div>
       <div class="card"><h3><i>▦</i>Biblioteca de modelos</h3><p>Aromáticos, bicíclicos em perspectiva, açúcares, aminoácidos, nucleotídeos, grupos funcionais, metalocenos e geometrias de coordenação, sem nada sobreposto.</p></div>
-      <div class="card"><h3><i>⟳</i>Atualiza sozinho</h3><p>Instalador de verdade, com atalho no menu Iniciar. As versões novas baixam em segundo plano, só o que mudou, e entram quando você reinicia.</p></div>
+      <div class="card"><h3><i>⟳</i>Atualização fácil</h3><p>O HexaDraw avisa quando há versão nova; você clica em Baixar, só o que mudou é baixado, e ela entra quando você reinicia.</p></div>
     </div>
   </div>
 </section>
@@ -230,12 +243,23 @@
         <h3>Substituintes de posição variável</h3>
         <ul>
           <li>Clique com o botão direito numa ligação do anel e escolha "Substituinte de posição variável (R)".</li>
-          <li>A ligação cruza o meio da ligação do anel, que fica cortada por trás; o R fica afastado da linha.</li>
+          <li>A ligação cruza o meio da ligação do anel. As duplas e triplas ficam inteiras, também fora de anel.</li>
           <li>Troque o rótulo com a ferramenta T: R¹, Ar, X ou o grupo que quiser.</li>
-          <li>O 3D fica desligado para essas estruturas, porque a posição do grupo não é definida.</li>
+          <li>Com um metal no lugar do R, vira a coordenação η² da dupla ou da tripla.</li>
         </ul>
       </div>
       <img src="img/r-variaveis.png" alt="1-fenil-7-azaindol com R1, R2 e R3 de posição variável cruzando as ligações dos anéis">
+    </div>
+    <div class="feature">
+      <div class="text">
+        <h3>Alcenos, alilas e dienos no metal</h3>
+        <ul>
+          <li>Ferramenta háptica: arraste do meio da dupla, da tripla ou da alila até o metal.</li>
+          <li>Modelos prontos: ânion de Zeise, complexos de alcino, alilpaládio, Ni(alil)₂ e Fe(butadieno)(CO)₃.</li>
+          <li>A fórmula conta os hidrogênios certos, e a coordenação é guardada no CDX.</li>
+        </ul>
+      </div>
+      <img src="img/coordenacao.png" alt="Complexos com ligantes alceno, alcino, alila e dieno coordenados a platina, paládio e ferro">
     </div>
     <div class="feature">
       <div class="text">
@@ -341,7 +365,7 @@
       <div class="step"><b>Baixe o instalador</b><span><a href="https://github.com/thgdsrbrANJOS/hexa-draw/releases/latest/download/HexaDraw-win-Setup.exe">HexaDraw-win-Setup.exe</a> (69 MB).</span></div>
       <div class="step"><b>Abra o instalador</b><span>Ele instala em poucos segundos, cria o atalho no menu Iniciar e já abre o HexaDraw.</span></div>
       <div class="step"><b>Se o Windows avisar</b><span>Se aparecer "O Windows protegeu o computador", clique em Mais informações › Executar assim mesmo. O aviso aparece porque o programa ainda não tem assinatura digital paga.</span></div>
-      <div class="step"><b>Pronto, e sempre atualizado</b><span>O clique duplo nos desenhos do Word já funciona. As atualizações baixam sozinhas (só o que mudou) e entram quando você reinicia ou fecha o programa. Dá para desligar em Configurações.</span></div>
+      <div class="step"><b>Pronto, e sempre atualizado</b><span>O clique duplo nos desenhos do Word já funciona. Quando há versão nova, o programa avisa: clique em Baixar (só o que mudou) e ela entra quando você reinicia. Dá para desligar em Configurações.</span></div>
     </div>
     <p class="sub" style="margin-top:24px">Requer Windows 11 de 64 bits. Funciona no Windows 10 atualizado, mas o visual foi feito para o 11.</p>
   </div>
@@ -364,7 +388,7 @@
       <tr><td>MOPAC (PM7), opcional</td><td>Apache-2.0</td><td>Não; baixado só se você pedir</td></tr>
       <tr><td>PubChem (NCBI)</td><td>Domínio público (em geral), políticas do NCBI</td><td>Consultado só quando você busca</td></tr>
     </table>
-    <p class="sub" style="margin-top:18px;margin-bottom:0">Métodos publicados usados no programa (campo de força UFF, cargas de Gasteiger–Marsili, raios covalentes e de van der Waals, L-BFGS, formatos CDX, MOL2 e PDBQT, entre outros) estão citados com as referências na página completa.</p>
+    <p class="sub" style="margin-top:18px;margin-bottom:0">Métodos publicados usados no programa (campo de força UFF, cargas de Gasteiger–Marsili, raios covalentes e de van der Waals, massas de isótopos do NIST, regras CIP, L-BFGS, formatos CDX, MOL2 e PDBQT, entre outros) estão citados com as referências na página completa.</p>
     <div class="lic-links">
       <a href="legal/privacidade.html">Política de privacidade</a>
       <a href="legal/privacy.html">Privacy policy (English)</a>

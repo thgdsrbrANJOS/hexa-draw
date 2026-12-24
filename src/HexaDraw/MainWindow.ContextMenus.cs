@@ -14,7 +14,7 @@ namespace HexaDraw;
 /// </summary>
 public partial class MainWindow
 {
-    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem;
+    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem, _stereoItem, _isotopeMenu, _coordinateItem;
 
     private void BuildSelectionMenus(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
     {
@@ -112,11 +112,78 @@ public partial class MainWindow
             _highlightMenu.Items.Add(m);
         }
 
-        _expandItem = item("Expandir abreviação", "Expand abbreviation", "", (_, _) => { var n = Canvas.ExpandSelectedAbbreviations(); StatusText.Text = L.T($"{n} abreviação(ões) expandida(s). Ctrl+Z desfaz.", $"{n} abbreviation(s) expanded. Ctrl+Z undoes."); }, "\uE8A3");
+        _expandItem = item("Expandir abreviação", "Expand abbreviation", "", (_, _) => { var n = Canvas.ExpandSelectedAbbreviations(); StatusText.Text = L.N(n, "abreviação expandida", "abreviações expandidas", "abbreviation expanded", "abbreviations expanded") + L.T(". Ctrl+Z desfaz.", ". Ctrl+Z undoes."); }, "\uE8A3");
         _convertItem = item("Converter texto em estrutura", "Convert text to structure", "", (_, _) => ConvertTexts(), "\uE8AB");
         _variableItem = item("Substituinte de posição variável (R)", "Variable-position substituent (R)", "", (_, _) => AddVariable(), "\uE8C8");
+        _coordinateItem = item("Coordenar a um metal (ηⁿ)", "Coordinate to a metal (ηⁿ)", "", (_, _) => CoordinateMetal(), "\uE71B");
         _cleanItem = item("Otimizar a geometria 2D", "Clean up 2D geometry", "Ctrl+Shift+K", (_, _) => Clean2D(), "\uE9D5");
+        _stereoItem = item("Mostrar R/S e E/Z", "Show R/S and E/Z", "", (_, _) => ToggleStereo(), "\uE8AC");
+        _isotopeMenu = item("Isótopo", "Isotope", "", (_, _) => { }, "\uE9D9");
+        _isotopeMenu.Items.Add(item("Nenhum", "None", "", (_, _) => { }, ""));   // trocado ao abrir
         _nameItem = item("Nomear a estrutura (IUPAC)", "Name the structure (IUPAC)", "", (_, _) => NameSelection(), "\uE8EC");
+    }
+
+    private void FillIsotopes(Func<string, string, string, RoutedEventHandler, string, MenuItem> item, string element)
+    {
+        var menu = _isotopeMenu!;
+        menu.Items.Clear();
+        var now = Canvas.SelectedAtoms.Select(a => a.Element == "D" ? 2 : a.Element == "T" ? 3 : a.Isotope).Distinct().ToList();
+        void Add(string pt, string en, int mass)
+        {
+            var m = item(pt, en, "", (_, _) => SetIsotope(element, mass), "");
+            m.IsChecked = now.Count == 1 && now[0] == mass;
+            menu.Items.Add(m);
+        }
+        Add("Natural (sem marca)", "Natural (unlabelled)", 0);
+        menu.Items.Add(new Separator());
+        foreach (var mass in Isotopes.Common.GetValueOrDefault(element) ?? []) Add($"{mass}{element}", $"{mass}{element}", mass);
+        menu.Items.Add(item("Outro…", "Other…", "", (_, _) =>
+        {
+            var known = Isotopes.Of(element);
+            var text = Dialog.Prompt(this, L.T("Isótopo", "Isotope"), L.T($"Número de massa do isótopo de {element} (de {known[0]} a {known[^1]}):", $"Mass number of the {element} isotope ({known[0]} to {known[^1]}):"),
+                now.Count == 1 && now[0] > 0 ? now[0].ToString() : "");
+            if (text is null) return;
+            if (int.TryParse(text.Trim(), out var mass) && (mass == 0 || Isotopes.Exists(element, mass))) SetIsotope(element, mass);
+            else Dialog.Warn(this, L.T("Isótopo não encontrado", "Isotope not found"), L.T($"Não há um isótopo conhecido de {element} com o número de massa \"{text.Trim()}\".", $"There is no known {element} isotope with mass number \"{text.Trim()}\"."));
+        }, ""));
+    }
+
+    private void SetIsotope(string element, int mass) => AtomEdit(a =>
+    {
+        // Hidrogênio 2 e 3 têm símbolo próprio.
+        if (element == "H") { a.Element = mass == 2 ? "D" : mass == 3 ? "T" : "H"; if (mass is not (2 or 3)) a.Isotope = mass; }
+        else a.Isotope = mass;
+    }, mass == 0 ? "Marca de isótopo tirada." : $"Isótopo {mass}{element} marcado.", mass == 0 ? "Isotope label removed." : $"{mass}{element} labelled.");
+
+    private void ToggleStereo()
+    {
+        if (Workspace.Active is not { } w) return;
+        var on = w.Document.Molecule.ShowStereo = !w.Document.Molecule.ShowStereo;
+        w.Document.IsDirty = true;
+        w.Document.RaiseChanged();
+        StereoSwitch.IsChecked = on;
+        var found = Stereo.Of(w.Document.Molecule);
+        StatusText.Text = !on ? L.T("R/S e E/Z escondidos.", "R/S and E/Z hidden.")
+            : found.IsEmpty ? L.T("R/S e E/Z ligados. Ainda não há centro com cunha ou tracejada nem dupla com geometria definida.", "R/S and E/Z on. There is no center with a wedge or hash, nor a double bond with defined geometry, yet.")
+            : L.T("R/S e E/Z à vista: ", "R/S and E/Z shown: ") + StereoText(w.Document.Molecule, w.Document.Molecule.Atoms) + ".";
+    }
+
+    private void OnStereoSwitch(object sender, RoutedEventArgs e)
+    {
+        if (Workspace.Active is null) { StereoSwitch.IsChecked = false; return; }
+        ToggleStereo();
+    }
+
+    /// <summary>Descritores dos átomos dados, para o painel e as janelas ("R, S; E"); vazio se não houver.</summary>
+    internal static string StereoText(Molecule mol, IEnumerable<Atom> atoms)
+    {
+        var found = Stereo.Of(mol);
+        if (found.IsEmpty) return "";
+        var set = atoms as IReadOnlyCollection<Atom> == mol.Atoms ? null : atoms.ToHashSet();
+        var centers = mol.Atoms.Where(a => found.Centers.ContainsKey(a) && set?.Contains(a) != false).Select(a => found.Centers[a]).ToList();
+        var bonds = mol.Bonds.Where(b => found.Bonds.ContainsKey(b) && (set is null || set.Contains(b.A) && set.Contains(b.B))).Select(b => found.Bonds[b]).ToList();
+        static string List(List<char> l) => l.Count > 6 ? string.Join(", ", l.GroupBy(c => c).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key}")) : string.Join(", ", l);
+        return string.Join("; ", new[] { List(centers), List(bonds) }.Where(t => t.Length > 0));
     }
 
     /// <summary>Monta as opções da ligação conforme a ordem da ligação selecionada.</summary>
@@ -176,16 +243,36 @@ public partial class MainWindow
             Dialog.Warn(this, L.T("Texto não reconhecido", "Text not recognized"),
                 L.T($"Não deu para entender: {string.Join(", ", failed)}.\n\nEntendo fórmulas de complexos ([Cp*RhCl2]2, Cp2Fe, RhCl(PPh3)3), abreviações (Bn, Ph, OMe, Boc, Ts…) e SMILES (por exemplo CCO). Grupos genéricos como R e Ar não têm estrutura.",
                     $"Could not understand: {string.Join(", ", failed)}.\n\nI understand complex formulas ([Cp*RhCl2]2, Cp2Fe, RhCl(PPh3)3), abbreviations (Bn, Ph, OMe, Boc, Ts…) and SMILES (for example CCO). Generic groups such as R and Ar have no structure."));
-        if (done > 0) StatusText.Text = L.T($"{done} texto(s) convertido(s) em estrutura. Ctrl+Z desfaz.", $"{done} text(s) converted to structure. Ctrl+Z undoes.");
+        if (done > 0) StatusText.Text = L.N(done, "texto convertido em estrutura", "textos convertidos em estrutura", "text converted to structure", "texts converted to structure") + L.T(". Ctrl+Z desfaz.", ". Ctrl+Z undoes.");
     }
+
+    private void CoordinateMetal()
+    {
+        if (Coordination.FromSelection(Canvas.Molecule, Canvas.SelectedAtoms) is not { } found) return;
+        string? metal = null;
+        if (found.Metal is null)
+        {
+            metal = Dialog.Prompt(this, L.T("Coordenar a um metal", "Coordinate to a metal"), L.T("Símbolo do metal (Pd, Pt, Fe…) ou M para um metal qualquer:", "Metal symbol (Pd, Pt, Fe…) or M for any metal:"), "Pd")?.Trim();
+            if (string.IsNullOrEmpty(metal)) return;
+            if (!Coordination.IsMetalLabel(metal))
+            {
+                Dialog.Warn(this, L.T("Metal não reconhecido", "Metal not recognized"), L.T($"\"{metal}\" não é o símbolo de um metal.", $"\"{metal}\" is not a metal symbol."));
+                return;
+            }
+        }
+        var n = Canvas.CoordinateSelection(metal);
+        if (n > 0) StatusText.Text = L.T($"Coordenação η{Superscript(n)} ao metal adicionada. Ctrl+Z desfaz.", $"η{Superscript(n)} coordination to the metal added. Ctrl+Z undoes.");
+    }
+
+    private static char Superscript(int n) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[n];
 
     private void AddVariable()
     {
         var label = Canvas.AddVariableSubstituent();
         StatusText.Text = label is null
-            ? L.T("Selecione uma ligação de anel (clique nela) para pôr o substituinte de posição variável.", "Select a ring bond (click it) to add the variable-position substituent.")
-            : L.T($"{label} de posição variável adicionado. Use T no R para trocar o rótulo (R1, R², Ar, X…); a ligação do anel fica cortada por trás. Estruturas assim não têm 3D.",
-                  $"Variable-position {label} added. Use T on the R to change the label (R1, Ar, X…); the ring bond is cut behind it. Such structures have no 3D.");
+            ? L.T("Selecione uma ligação de anel, dupla ou tripla (clique nela) para pôr o substituinte de posição variável.", "Select a ring, double or triple bond (click it) to add the variable-position substituent.")
+            : L.T($"{label} de posição variável adicionado. Use T no R para trocar o rótulo (R1, R², Ar, X…); com um metal numa dupla ou tripla, vira a coordenação η². Com R não há 3D.",
+                  $"Variable-position {label} added. Use T on the R to change the label (R1, Ar, X…); with a metal on a double or triple bond it becomes η² coordination. With an R there is no 3D.");
     }
 
     private void MakeCycle(int count)
@@ -220,9 +307,14 @@ public partial class MainWindow
         // Personalizar peça: só com vidraria ou mangueira selecionada.
         glass.Visibility = V(glassware);
         _cleanItem!.Visibility = V(c.SelectedAtoms.Count > 1);
-        _variableItem!.Visibility = V(bonds.Count == 1 && c.SelectedAtoms.Count == 2 && c.Molecule.SmallestRing(bonds[0]) is not null);
+        _variableItem!.Visibility = V(bonds.Count == 1 && c.SelectedAtoms.Count == 2 && Editing.CrossDirection(c.Molecule, bonds[0]) is not null);
+        _coordinateItem!.Visibility = V(Coordination.FromSelection(c.Molecule, c.SelectedAtoms) is not null);
         _expandItem!.Visibility = V(c.SelectedAbbreviations.Any());
         _convertItem!.Visibility = V(c.HasConvertibleText);
+        _stereoItem!.IsChecked = c.Molecule.ShowStereo;
+        var element = c.SelectedAtoms.Select(a => a.Element is "D" or "T" ? "H" : a.Element).Distinct().Take(2).ToList();
+        _isotopeMenu!.Visibility = V(element.Count == 1 && Elements.IsElement(element[0]) && Isotopes.Of(element[0]).Count > 0);
+        if (_isotopeMenu.Visibility == Visibility.Visible) FillIsotopes(item, element[0]);
         _nameItem!.IsEnabled = c.SelectedAtoms.Count > 0 || c.Molecule.Atoms.Count > 0;
     }
 }

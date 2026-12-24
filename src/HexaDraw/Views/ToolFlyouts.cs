@@ -49,6 +49,7 @@ public abstract class ToolFlyout
     public void Open(UIElement target)
     {
         Popup.PlacementTarget = target;
+        if (target is FrameworkElement f) Popup.VerticalOffset = WindowFit.OffsetBeside(f, Popup.Child);
         Popup.IsOpen = true;
     }
 
@@ -329,6 +330,7 @@ public sealed class GlasswareLibrary : ToolFlyout
             label.Children.Add(name);
             button.Content = label;
             button.Checked += (_, _) => { _category = index; if (_search.Text.Length > 0) _search.Text = ""; else Refresh(); };
+            button.Click += (_, _) => { if (_search.Text.Length > 0) _search.Text = ""; };   // já marcada: o clique tira a busca
             _categories.Children.Add(button);
         }
         if (_categories.Children[0] is RadioButton first) first.IsChecked = true;

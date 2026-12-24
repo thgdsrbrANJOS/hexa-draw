@@ -98,7 +98,7 @@ public sealed partial class MoleculeCanvas : Canvas
         {
             _tool = value;
             Services.Diagnostics.Action("tool " + value);
-            CloseLabelEditor(apply: true);
+            CommitEditors();
             Cursor = ToolCursor;
             InvalidateVisual();
         }
@@ -109,7 +109,9 @@ public sealed partial class MoleculeCanvas : Canvas
         get => _zoom;
         set
         {
-            _zoom = Math.Clamp(value, 0.25, 6);
+            var zoom = Math.Clamp(value, 0.25, 6);
+            if (zoom != _zoom) CommitEditors();   // a caixa de texto foi montada no zoom de antes
+            _zoom = zoom;
             UpdateSize();
             InvalidateVisual();
         }
@@ -127,7 +129,7 @@ public sealed partial class MoleculeCanvas : Canvas
         }
     }
 
-    /// <summary>Grade de fundo: linhas a cada 1 cm (ou 1/4 pol.) e uma cruz no centro da página.</summary>
+    /// <summary>Grade de fundo: linhas a cada 1 cm (ou 1/4 pol.) a partir do centro, com os dois eixos centrais de fora a fora.</summary>
     public bool ShowGrid
     {
         get => _showGrid;
@@ -171,6 +173,12 @@ public sealed partial class MoleculeCanvas : Canvas
     private void OnDocumentChanged()
     {
         if (_lastMolecule is not null && !ReferenceEquals(_lastMolecule, _document.Molecule)) ClearSelection();
+        if (!ReferenceEquals(_lastMolecule, _document.Molecule))
+        {
+            // Desfazer e refazer trocam os objetos: o que estava sob o mouse já não existe.
+            _hoverAtom = null; _hoverBond = null; _hoverNote = null; _crossHover = null; _eraseTarget = null;
+            if (!_pressed && IsMouseOver) Dispatcher.BeginInvoke(() => { if (!_pressed && IsMouseOver) UpdateHover(ToModel(Mouse.GetPosition(this))); });
+        }
         _lastMolecule = _document.Molecule;
         if (_selectedAtoms.Count > 0) { var atoms = Molecule.Atoms.ToHashSet(); _selectedAtoms.RemoveWhere(a => !atoms.Contains(a)); }
         if (_selectedArrows.Count > 0) { var arrows = Molecule.Arrows.ToHashSet(); _selectedArrows.RemoveWhere(r => !arrows.Contains(r)); }
@@ -199,8 +207,19 @@ public sealed partial class MoleculeCanvas : Canvas
         InvalidateVisual();
     }
 
+    /// <summary>Seleciona só um átomo ou uma forma (resultado da busca no desenho).</summary>
+    public void SelectOnly(Atom? atom, Shape? shape)
+    {
+        ClearSelection();
+        if (atom is not null) _selectedAtoms.Add(atom);
+        if (shape is not null) _selectedShapes.Add(shape);
+        InvalidateVisual();
+        SelectionChanged?.Invoke();
+    }
+
     public void SelectAll()
     {
+        _selectedHaptos.UnionWith(Molecule.Haptos);
         _selectedAtoms.UnionWith(Molecule.Atoms);
         _selectedArrows.UnionWith(Molecule.Arrows);
         _selectedShapes.UnionWith(Molecule.Shapes);
@@ -210,6 +229,7 @@ public sealed partial class MoleculeCanvas : Canvas
 
     public void Select(IEnumerable<Atom> atoms)
     {
+        _selectedHaptos.Clear();
         _selectedAtoms.Clear();
         _selectedArrows.Clear();
         _selectedShapes.Clear();
@@ -251,22 +271,9 @@ public sealed partial class MoleculeCanvas : Canvas
     public void Insert(Molecule incoming, Point? at = null)
     {
         _document.Checkpoint();
-        // Sem ponto dado, entra no meio do que está à vista (a janela não rola). Se ali já houver desenho, desliza para o
-        // lado até achar um espaço livre.
-        var target = at ?? VisibleCenter?.Invoke() ?? PageCenter;
-        if (at is null && !Molecule.IsEmpty)
-        {
-            var ib = incoming.Bounds();
-            bool Busy(Point c)
-            {
-                var r = new Rect(c.X - ib.Width / 2 - 0.6, c.Y - ib.Height / 2 - 0.6, ib.Width + 1.2, ib.Height + 1.2);
-                return Molecule.Atoms.Any(a => r.Contains(a.Position)) || Molecule.Shapes.Any(s => r.IntersectsWith(new Rect(new Point(s.X1, s.Y1), new Point(s.X2, s.Y2))));
-            }
-            var start = target;
-            for (var i = 1; i <= 8 && Busy(target); i++)
-                target = start + new Vector((i % 2 == 1 ? 1 : -1) * ((i + 1) / 2) * (ib.Width + 1.5), 0);
-            if (Busy(target)) target = start + new Vector(0.8, 0.8);
-        }
+        // Sem ponto dado, entra no meio do que está à vista (a janela não rola). Se ali já houver desenho, vai para o espaço
+        // livre mais próximo, de preferência à vista.
+        var target = at ?? FreeSpot(incoming.Bounds().Size, VisibleCenter?.Invoke() ?? PageCenter);
         Hoses.Renumber(incoming);
         Editing.CenterAt(incoming, target);
         Molecule.Merge(incoming);
@@ -285,6 +292,34 @@ public sealed partial class MoleculeCanvas : Canvas
     /// <summary>Um desenho entrou na página (limites em comprimentos de ligação): a janela rola até ele.</summary>
     public event Action<Rect>? ContentInserted;
 
+    /// <summary>Lugar livre mais perto de <paramref name="start"/> para um desenho deste tamanho, dentro da página.</summary>
+    internal Point FreeSpot(Size size, Point start)
+    {
+        // Um desenho grande não fica com a ponta fora da página, se couber nela.
+        start = new Point(PageWidth > size.Width + 1 ? Math.Clamp(start.X, size.Width / 2 + 0.5, PageWidth - size.Width / 2 - 0.5) : PageWidth / 2,
+                          PageHeight > size.Height + 1 ? Math.Clamp(start.Y, size.Height / 2 + 0.5, PageHeight - size.Height / 2 - 0.5) : PageHeight / 2);
+        if (Molecule.IsEmpty) return start;
+        var taken = new List<Rect>(Molecule.Atoms.Count + Molecule.Arrows.Count + Molecule.Shapes.Count);
+        taken.AddRange(Molecule.Atoms.Select(a => new Rect(a.Position, new Size(0, 0))));
+        taken.AddRange(Molecule.Arrows.Select(r => new Rect(new Point(r.X1, r.Y1), new Point(r.X2, r.Y2))));
+        taken.AddRange(Molecule.Shapes.Select(s => new Rect(new Point(s.X1, s.Y1), new Point(s.X2, s.Y2))));
+        Rect Area(Point c, double margin) => new(c.X - size.Width / 2 - margin, c.Y - size.Height / 2 - margin, size.Width + 2 * margin, size.Height + 2 * margin);
+        bool Free(Point c) { var r = Area(c, 0.6); return !taken.Any(r.IntersectsWith); }
+        if (Free(start)) return start;
+        var page = new Rect(0, 0, PageWidth, PageHeight);
+        var view = VisibleArea?.Invoke();
+        double stepX = Math.Max(1, (size.Width + 1.5) / 2), stepY = Math.Max(1, (size.Height + 1.5) / 2);
+        var spots = Enumerable.Range(-10, 21).SelectMany(i => Enumerable.Range(-10, 21).Select(j => new Vector(i * stepX, j * stepY)))
+            .OrderBy(v => Math.Round(v.Length, 6)).ThenByDescending(v => v.X).ThenByDescending(v => v.Y)
+            .Select(v => start + v).Where(p => page.Contains(Area(p, 0.2))).ToList();
+        foreach (var p in spots) if (view is { } seen && seen.Contains(Area(p, 0)) && Free(p)) return p;
+        foreach (var p in spots) if (Free(p)) return p;
+        return start + new Vector(0.8, 0.8);
+    }
+
+    /// <summary>Parte da página à vista, em coordenadas do modelo.</summary>
+    public Func<Rect?>? VisibleArea { get; set; }
+
     /// <summary>Centro da parte visível da página (quem hospeda o canvas informa); é onde entram colagens e buscas.</summary>
     public Func<Point?>? VisibleCenter { get; set; }
 
@@ -293,9 +328,12 @@ public sealed partial class MoleculeCanvas : Canvas
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (e.OriginalSource is TextBox) return;
-        CloseLabelEditor(apply: true);
+        if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase) return;
+        var writing = IsEditingText;
+        CommitEditors();
         Focus();
+        // Com a ferramenta Texto, o clique fora da caixa só confirma o que foi escrito: não abre outra caixa vazia.
+        if (writing && _tool == Tool.Note && TextTarget(ToModel(e.GetPosition(this))) is (null, null)) { e.Handled = true; return; }
         CaptureMouse();
         _clickCount = e.ClickCount;
         PressAt(ToModel(e.GetPosition(this)));
@@ -307,6 +345,42 @@ public sealed partial class MoleculeCanvas : Canvas
     {
         base.OnLostMouseCapture(e);
         UnlockCursor();
+        // Outra janela ou um menu pegou o mouse no meio do arraste: o gesto acaba aqui, sem ficar seguindo o mouse.
+        if (!_ending) CancelGesture();
+    }
+
+    private bool _ending;
+
+    /// <summary>Há um clique ou arraste em andamento.</summary>
+    internal bool IsPressed => _pressed;
+
+    /// <summary>Desiste do gesto em andamento (Esc, menu, troca de janela): o que foi arrastado volta para onde estava.</summary>
+    internal bool CancelGesture()
+    {
+        if (!_pressed) return false;
+        _pressed = false;
+        UnlockCursor();
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        var moved = _movedOnce;
+        _movedOnce = _moving = _dragging = false;
+        _hoseEnd = null;
+        _hoseStart = null;
+        _handleArrow = null;
+        _adjusting = null;
+        _snapAt = null;
+        _guides.Clear();
+        _lasso.Clear();
+        _startRotation.Clear();
+        _carry = [];
+        if (moved) _document.Rollback();
+        InvalidateVisual();
+        return true;
+    }
+
+    protected override void OnContextMenuOpening(ContextMenuEventArgs e)
+    {
+        base.OnContextMenuOpening(e);
+        if (_pressed) e.Handled = true;   // botão direito no meio de um arraste não abre o menu
     }
 
     /// <summary>O clique em si, em coordenadas do modelo (o autoteste usa direto, sem mouse).</summary>
@@ -317,6 +391,15 @@ public sealed partial class MoleculeCanvas : Canvas
     private IEnumerable<Atom> PointSelection(Atom? atom, Bond? bond, bool whole) =>
         whole ? Molecule.FragmentOf(atom ?? bond!.A) : atom is not null ? [atom] : [bond!.A, bond.B];
 
+    /// <summary>Clique (ou arraste, se os pontos diferem) com a ferramenta atual, sem o mouse de verdade.</summary>
+    internal void GestureForTest(Point from, Point? to = null)
+    {
+        PressAt(from);
+        if (to is { } end) { _current = end; _dragging = _movedOnce = true; }
+        try { Apply(); }
+        finally { _pressed = _dragging = false; }
+    }
+
     internal void PressAt(Point p)
     {
         _pressed = true;
@@ -326,11 +409,12 @@ public sealed partial class MoleculeCanvas : Canvas
         (_downAtom, _downNote) = EasyTarget ? TextTarget(_down) : (Editing.AtomNear(Molecule, _down, 0.3), null);
         _downBond = _downAtom is null ? Editing.BondNear(Molecule, _down) : null;
         _crossDown = _downAtom is null && _downBond is null ? CrossTarget(_down) : null;
+        _crossFrom = _down;
         _downArrow = _downAtom is null && _downBond is null ? Editing.ArrowNear(Molecule, _down) : null;
         _downShape = _downAtom is null && _downBond is null && _downArrow is null ? Editing.ShapeNear(Molecule, _down) : null;
         _downHapto = _downAtom is null && _downBond is null && _downArrow is null && _tool is Tool.Select or Tool.Lasso ? Editing.HaptoNear(Molecule, _down, 0.25) : null;
         if (_downHapto is not null) _downShape = null;
-        _downRing = _tool == Tool.Hapto ? Editing.RingNear(Molecule, _down) : null;
+        _downRing = _tool == Tool.Hapto ? Editing.RingNear(Molecule, _down, 0.45) ?? Coordination.PiNear(Molecule, _down) ?? Editing.RingNear(Molecule, _down) : null;
         _lasso.Clear();
         if (_tool == Tool.Lasso) _lasso.Add(_down);
 
@@ -420,7 +504,8 @@ public sealed partial class MoleculeCanvas : Canvas
     protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseRightButtonDown(e);
-        if (_pressed || e.OriginalSource is TextBox) return;
+        if (_pressed || e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase) return;
+        CommitEditors();
         SelectUnder(ToModel(e.GetPosition(this)));
     }
 
@@ -436,7 +521,7 @@ public sealed partial class MoleculeCanvas : Canvas
                    || (arrow is not null && _selectedArrows.Contains(arrow))
                    || (shape is not null && _selectedShapes.Contains(shape));
         if (already) return;
-        _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear();
+        _selectedAtoms.Clear(); _selectedArrows.Clear(); _selectedShapes.Clear(); _selectedHaptos.Clear();
         if (arrow is not null) _selectedArrows.Add(arrow);
         else if (shape is not null) _selectedShapes.Add(shape);
         else _selectedAtoms.UnionWith(PointSelection(atom, bond, false));
@@ -491,7 +576,8 @@ public sealed partial class MoleculeCanvas : Canvas
     {
         base.OnMouseLeftButtonUp(e);
         if (!_pressed) return;
-        ReleaseMouseCapture();
+        _ending = true;
+        try { ReleaseMouseCapture(); } finally { _ending = false; }
         Release();
     }
 
@@ -606,7 +692,9 @@ public sealed partial class MoleculeCanvas : Canvas
         // As ferramentas de texto e carga não agem em ligações: só acende o que o clique vai pegar.
         var bond = atom is null && !EasyTarget ? Editing.BondNear(Molecule, p) : null;
         var cross = atom is null && bond is null ? CrossTarget(p) : null;
-        if (atom == _hoverAtom && bond == _hoverBond && note == _hoverNote && cross == _crossHover) return;
+        var sameSide = cross is null || Editing.CrossDirection(Molecule, cross, p) == Editing.CrossDirection(Molecule, cross, _crossFrom);
+        _crossFrom = p;
+        if (atom == _hoverAtom && bond == _hoverBond && note == _hoverNote && cross == _crossHover && sameSide) return;
         _crossHover = cross;
         _hoverNote = note;
         _hoverAtom = atom;
@@ -669,7 +757,7 @@ public sealed partial class MoleculeCanvas : Canvas
             case Tool.Hapto:
                 {
                     // Arraste do meio de um anel (Cp, areno) até o metal: ligação háptica ηⁿ.
-                    if (_downRing is null) { Hint?.Invoke(L.T("Comece o arraste no meio de um anel (Cp, benzeno…) e solte sobre o metal.", "Start the drag in the middle of a ring (Cp, benzene…) and release over the metal.")); return; }
+                    if (_downRing is null) { Hint?.Invoke(L.T("Comece o arraste no meio de um anel, de uma dupla ou tripla (η²), de um dieno (η⁴) ou no carbono do meio de uma alila (η³) e solte sobre o metal.", "Start the drag in the middle of a ring, of a double or triple bond (η²), of a diene (η⁴) or on the middle carbon of an allyl (η³), and release over the metal.")); return; }
                     // O rótulo do metal (Fe, Rh…) é largo: soltar em cima das letras vale, mesmo longe do centro do átomo.
                     // Só liga a um metal que já está no desenho: átomo (tabela periódica) ou caixa de texto com o símbolo.
                     if (HaptoTarget(_downRing, _current) is not { } found)
@@ -933,7 +1021,8 @@ public sealed partial class MoleculeCanvas : Canvas
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Handled || _labelEditor is not null || Keyboard.Modifiers is ModifierKeys.Control or ModifierKeys.Alt) return;
+        if (e.Handled || _pressed || IsEditingText || e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase
+            || (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0) return;
         if (_hoverBond is { } hb && e.Key is Key.D1 or Key.D2 or Key.D3 or Key.NumPad1 or Key.NumPad2 or Key.NumPad3)
         {
             _document.Checkpoint();
@@ -992,21 +1081,37 @@ public sealed partial class MoleculeCanvas : Canvas
 
     private Views.TextEditorBox? _noteEditor;
 
+    /// <summary>Há uma caixa de texto ou um rótulo de átomo sendo escrito.</summary>
+    internal bool IsEditingText => _noteEditor is not null || _labelEditor is not null;
+
+    /// <summary>Confirma o texto que está sendo escrito: antes de salvar, copiar, exportar, desfazer, fechar ou trocar de ferramenta.</summary>
+    public void CommitEditors()
+    {
+        _noteEditor?.Close(true);
+        CloseLabelEditor(apply: true);
+    }
+
+    /// <summary>A caixa de texto que chega à borda direita da página anda para a esquerda: o cursor nunca some.</summary>
+    private void KeepEditorInPage(Views.TextEditorBox editor, double left) =>
+        editor.SizeChanged += (_, e) => SetLeft(editor, Math.Max(0, Math.Min(left, Width - e.NewSize.Width)));
+
     /// <summary>Abre a caixa de texto (nova, no ponto, ou para editar uma existente).</summary>
     internal void OpenNoteEditor(Shape? existing, Point at)
     {
-        _noteEditor?.Close(true);
+        CommitEditors();
+        if (existing is not null && !Molecule.Shapes.Contains(existing)) existing = null;
         var style = _document.Style;
         var font = existing?.Font ?? style.FontFamily;
         // Texto novo no mesmo tamanho e fonte dos rótulos dos átomos (no ACS, Arial 10 pt).
         var points = MoleculeRenderer.TextStyleOf(existing ?? new Shape { Kind = ShapeKind.Text }, style).Size * 72 / 96;
         var origin = existing is null ? at : new Point(Math.Min(existing.X1, existing.X2), Math.Min(existing.Y1, existing.Y2));
         var editor = new Views.TextEditorBox(existing?.Text, font, points, existing?.Align ?? 0, existing?.Color, _zoom,
-            existing is null || (existing.Interpret ?? ChemText.IsInterpreted(existing.Text)), !Molecule.KeepTextRaw);
+            existing is null || (existing.Interpret ?? ChemText.IsInterpreted(existing.Text)), !Molecule.KeepTextRaw, palette: _palette);
         editor.Toggles.Changed += () => SetInterpretDocument(editor.Toggles.Document);
         var s = ToScreen(origin);
-        SetLeft(editor, s.X - 8);
-        SetTop(editor, s.Y - 5);
+        SetLeft(editor, s.X - Views.TextEditorBox.InsetX);
+        KeepEditorInPage(editor, s.X - Views.TextEditorBox.InsetX);
+        SetTop(editor, s.Y - Views.TextEditorBox.InsetY);
         _noteEditor = editor;
         _editingNote = existing;
         InvalidateVisual();
@@ -1032,13 +1137,22 @@ public sealed partial class MoleculeCanvas : Canvas
 
     private Shape? _editingNote;
 
+    internal double ScaleForTest => Unit;
+
     /// <summary>A caixa de texto em edição (não é desenhada por baixo do editor).</summary>
     internal Shape? EditingNote => _editingNote;
 
     private void ApplyNote(Shape? existing, Point origin, string markup, string font, double points, int align, string? color, bool interpret)
     {
         var empty = string.IsNullOrWhiteSpace(RichText.Plain(markup));
+        if (existing is not null && !Molecule.Shapes.Contains(existing)) existing = null;   // a caixa foi desfeita enquanto se escrevia
         if (existing is null && empty) { InvalidateVisual(); return; }
+        var ownFont = font == _document.Style.FontFamily ? null : font;
+        // Tamanho igual ao dos rótulos fica sem valor próprio: acompanha o estilo do documento.
+        double? ownSize = Math.Abs(points - _document.Style.FontSize * 72 / 96) < 0.01 ? null : points;
+        // Abriu e confirmou sem mudar nada: não vira um passo do desfazer nem marca o documento como alterado.
+        if (existing is not null && existing.Text == markup && existing.Font == ownFont && existing.FontSize == ownSize && existing.Align == align
+            && existing.Color == color && (existing.Interpret ?? ChemText.IsInterpreted(existing.Text)) == interpret) { InvalidateVisual(); return; }
         _document.Checkpoint();
         if (empty)
         {
@@ -1050,12 +1164,13 @@ public sealed partial class MoleculeCanvas : Canvas
             var shape = existing ?? new Shape { Kind = ShapeKind.Text };
             shape.Text = markup;
             shape.Interpret = interpret;
-            shape.Font = font == _document.Style.FontFamily ? null : font;
-            // Tamanho igual ao dos rótulos fica sem valor próprio: acompanha o estilo do documento.
-            shape.FontSize = Math.Abs(points - _document.Style.FontSize * 72 / 96) < 0.01 ? null : points;
+            shape.Font = ownFont;
+            shape.FontSize = ownSize;
             shape.Align = align;
             shape.Color = color;
             FitNote(shape, origin);
+            // O texto que passaria da borda direita entra inteiro na página.
+            if (existing is null && shape.X2 > PageWidth) FitNote(shape, new Point(Math.Max(0, PageWidth - (shape.X2 - shape.X1)), origin.Y));
             if (existing is null) Molecule.Shapes.Add(shape);
         }
         _document.RaiseChanged();
@@ -1192,25 +1307,33 @@ public sealed partial class MoleculeCanvas : Canvas
 
     private void DrawGrid(DrawingContext dc)
     {
-        var step = Ruler.GridStep * _zoom;
-        if (step < 6) return;
-        var minor = new Pen(new SolidColorBrush(_palette.Grid), 1);
-        var major = new Pen(new SolidColorBrush(_palette.GridMajor), 1);
-        minor.Freeze();
-        major.Freeze();
-        // Em polegadas a grade é de 1/4 pol., e cada polegada inteira ganha uma linha mais marcada.
+        Pen Line(Color color, double width) { var pen = new Pen(new SolidColorBrush(color), width); pen.Freeze(); return pen; }
+        var (across, down) = GridLines(ActualWidth, ActualHeight, Ruler.GridStep * _zoom);
+        var minor = Line(_palette.Grid, 1);
+        var major = Line(_palette.GridMajor, 1);
+        // Em polegadas a grade é de 1/4 pol., e cada polegada inteira, contada do centro, ganha uma linha mais marcada.
         var every = Ruler.Inches ? 4 : 1;
-        var i = 0;
-        for (var x = 0.0; x <= ActualWidth; x += step, i++)
-            dc.DrawLine(every > 1 && i % every == 0 ? major : minor, new Point(Math.Round(x) + 0.5, 0), new Point(Math.Round(x) + 0.5, ActualHeight));
-        i = 0;
-        for (var y = 0.0; y <= ActualHeight; y += step, i++)
-            dc.DrawLine(every > 1 && i % every == 0 ? major : minor, new Point(0, Math.Round(y) + 0.5), new Point(ActualWidth, Math.Round(y) + 0.5));
-        // Cruz no centro da página.
-        var c = new Point(Math.Round(ActualWidth / 2) + 0.5, Math.Round(ActualHeight / 2) + 0.5);
-        var arm = step * 0.6;
-        dc.DrawLine(major, new Point(c.X - arm, c.Y), new Point(c.X + arm, c.Y));
-        dc.DrawLine(major, new Point(c.X, c.Y - arm), new Point(c.X, c.Y + arm));
+        foreach (var (at, n) in across) if (n != 0) dc.DrawLine(every > 1 && n % every == 0 ? major : minor, new Point(at, 0), new Point(at, ActualHeight));
+        foreach (var (at, n) in down) if (n != 0) dc.DrawLine(every > 1 && n % every == 0 ? major : minor, new Point(0, at), new Point(ActualWidth, at));
+        // Os dois centros da página, de fora a fora, por cima da grade.
+        var center = Line(_palette.GridCenter, 1);
+        foreach (var (at, n) in across) if (n == 0) dc.DrawLine(center, new Point(at, 0), new Point(at, ActualHeight));
+        foreach (var (at, n) in down) if (n == 0) dc.DrawLine(center, new Point(0, at), new Point(ActualWidth, at));
+    }
+
+    /// <summary>
+    /// Posições das linhas da grade, contadas a partir do centro da página (N = 0): os quadrados ficam simétricos dos dois
+    /// lados. Com o zoom muito baixo sobram só os dois eixos centrais.
+    /// </summary>
+    internal static (List<(double At, int N)> Across, List<(double At, int N)> Down) GridLines(double width, double height, double step)
+    {
+        List<(double, int)> Lines(double length)
+        {
+            var center = length / 2;
+            var most = step < 6 ? 0 : (int)Math.Floor(center / step);
+            return [.. Enumerable.Range(-most, 2 * most + 1).Select(n => (Math.Round(center + n * step) + 0.5, n))];
+        }
+        return (Lines(width), Lines(height));
     }
 
     private void DrawPreview(DrawingContext dc, Color accent, double ppd)
@@ -1491,8 +1614,9 @@ public sealed partial class MoleculeCanvas : Canvas
             }
             else
             {
+                // O texto continua na horizontal: só anda com o conjunto, sem trocar largura e altura.
                 // Retângulos, elipses e triângulos ficam alinhados aos eixos: num giro de 90° trocam largura e altura.
-                var quarter = Math.Abs(Math.Round(degrees / 90) * 90 - degrees) < 1e-9 && ((int)Math.Round(degrees / 90) % 2 != 0);
+                var quarter = s.Kind != ShapeKind.Text && Math.Abs(Math.Round(degrees / 90) * 90 - degrees) < 1e-9 && ((int)Math.Round(degrees / 90) % 2 != 0);
                 var hw = (quarter ? Math.Abs(s.Y2 - s.Y1) : Math.Abs(s.X2 - s.X1)) / 2;
                 var hh = (quarter ? Math.Abs(s.X2 - s.X1) : Math.Abs(s.Y2 - s.Y1)) / 2;
                 (s.X1, s.Y1, s.X2, s.Y2) = (center.X - hw, center.Y - hh, center.X + hw, center.Y + hh);

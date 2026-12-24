@@ -43,11 +43,12 @@ public sealed partial class MoleculeCanvas
     {
         charge = false;
         if (a.Interpret == false || !Elements.IsElement(a.Element)) return a.Element;
-        if (a.Element == "C" && a.Charge == 0 && !a.ShowLabel) return "C";
+        if (a.Element == "C" && a.Charge == 0 && !a.ShowLabel && a.Isotope == 0) return "C";
+        var mark = a.Isotope > 0 ? a.Isotope.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
         var h = Molecule.ImplicitHydrogens(a);
-        var text = a.Element + (h == 0 ? "" : h == 1 ? "H" : $"H{h}");
+        var text = mark + a.Element + (h == 0 ? "" : h == 1 ? "H" : $"H{h}");
         if (a.Charge == 0) return text;
-        if (Math.Abs(a.Charge) > 1 && h > 0) return a.Element;
+        if (Math.Abs(a.Charge) > 1 && h > 0) return mark + a.Element;
         charge = true;
         return text + (Math.Abs(a.Charge) > 1 ? Math.Abs(a.Charge).ToString() : "") + (a.Charge > 0 ? "+" : "-");
     }
@@ -73,13 +74,14 @@ public sealed partial class MoleculeCanvas
             return target;
         }
         if (target.Interpret == false) { target.Interpret = null; target.Charge = 0; }
-        var (element, charge, showCarbon) = ChemText.Label(text);
+        var (element, charge, showCarbon, isotope) = ChemText.Label(text);
         var signed = text[^1] is '+' or '-' or '−';
         // Carga que não cabia no texto mostrado continua no átomo; a que estava escrita segue o que foi digitado.
         var keep = !signed && !chargeWritten && target.Element == element;
         target.Element = element;
         if (!keep) target.Charge = charge;
         target.ShowLabel = showCarbon;
+        target.Isotope = isotope;
         _document.RaiseChanged();
         if (!Elements.IsElement(element) && !Abbreviations.IsKnown(element))
             Hint?.Invoke(L.T($"\"{element}\" ficou como rótulo livre. Para o 3D e o nome, use um elemento ou uma abreviação conhecida.",
@@ -92,6 +94,7 @@ public sealed partial class MoleculeCanvas
     {
         if (Molecule.KeepTextRaw == !on) return;
         Molecule.KeepTextRaw = !on;
+        _document.IsDirty = true;   // fica guardado no arquivo
         _document.RaiseChanged();
         Hint?.Invoke(on ? L.T("O que for escrito neste documento volta a ser interpretado (CH3 → CH₃, OH- → OH⁻).", "What is typed in this document is interpreted again (CH3 → CH₃, OH- → OH⁻).")
                         : L.T("O que for escrito neste documento fica como digitado. O que já estava escrito não muda.", "What is typed in this document stays as typed. What was already written does not change."));
@@ -106,17 +109,19 @@ public sealed partial class MoleculeCanvas
     /// </summary>
     internal void OpenLabelEditor(Atom? atom, Point at)
     {
-        CloseLabelEditor(apply: true);
+        CommitEditors();
+        if (atom is not null && !Molecule.Atoms.Contains(atom)) atom = null;
         var point = atom?.Position ?? at;
         var style = _document.Style;
         var start = atom is null ? "" : atom.HasUserLabel ? atom.Label! : RichText.Write([[new TextPiece(WrittenLabel(atom, out _))]]);
         if (atom is { HasUserLabel: false } && atom.Interpret != false && !Molecule.KeepTextRaw) start = ChemText.Interpret(start);
         var editor = new Views.TextEditorBox(start, atom?.Font ?? style.FontFamily, atom?.FontSize ?? style.FontSize * 72 / 96, 0, atom?.Color, _zoom,
-            atom?.Interpret != false, !Molecule.KeepTextRaw, singleLine: true) { HandShifts = atom?.HasUserLabel == true };
+            atom?.Interpret != false, !Molecule.KeepTextRaw, singleLine: true, palette: _palette) { HandShifts = atom?.HasUserLabel == true };
         editor.Toggles.Changed += () => SetInterpretDocument(editor.Toggles.Document);
         var s = ToScreen(point);
-        SetLeft(editor, s.X - 14);
-        SetTop(editor, s.Y - style.FontSize * _zoom * 0.75 - 5);
+        SetLeft(editor, s.X - 6.5 - Views.TextEditorBox.InsetX);
+        KeepEditorInPage(editor, s.X - 6.5 - Views.TextEditorBox.InsetX);
+        SetTop(editor, s.Y - style.FontSize * _zoom * 0.75 - Views.TextEditorBox.InsetY);
         _labelEditor = editor;
         _editingAtom = atom;
         InvalidateVisual();

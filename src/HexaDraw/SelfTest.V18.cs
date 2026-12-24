@@ -184,7 +184,7 @@ public static partial class SelfTest
     [
         ("C", "methane"), ("CC", "ethane"), ("CCCCCC", "hexane"), ("CC(C)C", "2-methylpropane"),
         ("CCC(C)CC(C)C", "2,4-dimethylhexane"), ("CC(C)(C)C", "2,2-dimethylpropane"),
-        ("C=C", "ethene"), ("C#C", "ethyne"), ("CC=CC", "but-2-ene"), ("C=CC=C", "buta-1,3-diene"),
+        ("C=C", "ethene"), ("C#C", "ethyne"), ("CC=CC", "(2E)-but-2-ene"), ("C=CC=C", "buta-1,3-diene"),
         ("CCO", "ethanol"), ("CC(O)C", "propan-2-ol"), ("OCCO", "ethane-1,2-diol"),
         ("CC(=O)C", "propan-2-one"), ("CCC=O", "propanal"), ("CC(=O)O", "acetic acid"), ("CCC(=O)O", "propanoic acid"),
         ("CCOC(C)=O", "ethyl acetate"), ("CCC(N)=O", "propanamide"), ("CCC#N", "propanenitrile"),

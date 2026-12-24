@@ -30,12 +30,14 @@ public partial class MainWindow : IEmbeddingHost
         _olePending.Clear();
     }
 
-    private void PushEmbedded(DrawingDocument d)
+    /// <summary>Manda o desenho ao Word. Falso: o Word não guardou, e o documento continua marcado como alterado.</summary>
+    private bool PushEmbedded(DrawingDocument d)
     {
-        if (d.Embedded is not { } o) return;
-        o.PushChanges();
-        d.IsDirty = false;
+        if (d.Embedded is not { } o) return true;
+        var stored = o.PushChanges();
+        if (stored) d.IsDirty = false;
         if (ReferenceEquals(d, _document)) OnDocumentChanged();
+        return stored;
     }
 
     public void ShowEmbedded(EmbeddedObject obj)
@@ -64,8 +66,10 @@ public partial class MainWindow : IEmbeddingHost
                 _olePush.Start();
             };
             if (drawing.Cdx is { HiddenCount: > 0 } cdx)
-                StatusText.Text = L.T($"{cdx.HiddenCount} item(ns) do CDX (legendas, colchetes) não aparecem aqui, mas são mantidos ao salvar.",
-                    $"{cdx.HiddenCount} CDX item(s) (captions, brackets) are not shown here, but they are kept when saving.");
+                StatusText.Text = cdx.HiddenCount == 1
+                    ? L.T("1 item do CDX (legenda, colchete) não aparece aqui, mas é mantido ao salvar.", "1 CDX item (caption, bracket) is not shown here, but it is kept when saving.")
+                    : L.T($"{cdx.HiddenCount} itens do CDX (legendas, colchetes) não aparecem aqui, mas são mantidos ao salvar.",
+                    $"{cdx.HiddenCount} CDX items (captions, brackets) are not shown here, but they are kept when saving.");
         }
         EnsureRevealed();
         Workspace.Activate(w);
@@ -92,6 +96,7 @@ public partial class MainWindow : IEmbeddingHost
     /// <summary>Fecha a janela de um objeto aberto pelo usuário (botão fechar da janela de documento).</summary>
     private void CloseEmbeddedWindow(DocumentWindow w)
     {
+        w.Canvas.CommitEditors();
         var o = w.Document.Embedded!;
         _olePending.Remove(w.Document);
         o.Closed();   // devolve o desenho final ao Word

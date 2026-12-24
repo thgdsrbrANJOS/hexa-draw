@@ -26,7 +26,7 @@ public sealed partial class MoleculeCanvas
 public sealed partial class MoleculeCanvas
 {
     /// <summary>Abreviações conhecidas entre os átomos selecionados.</summary>
-    public IEnumerable<Atom> SelectedAbbreviations => _selectedAtoms.Where(a => Abbreviations.IsKnown(a.Element));
+    public IEnumerable<Atom> SelectedAbbreviations => _selectedAtoms.Where(a => Abbreviations.IsGroup(_document!.Molecule, a));
 
     /// <summary>Textos que podem virar estrutura: caixas de texto e rótulos soltos selecionados.</summary>
     public bool HasConvertibleText =>
@@ -97,7 +97,7 @@ public sealed partial class MoleculeCanvas
     public string? AddVariableSubstituent()
     {
         var bond = SelectedBonds.FirstOrDefault(b => b.Stereo is not (BondStereo.Hidden or BondStereo.Variable));
-        if (bond is null || Molecule.SmallestRing(bond) is null) return null;
+        if (bond is null || Editing.CrossDirection(Molecule, bond) is null) return null;
         _document.Checkpoint();
         var (_, r) = Editing.AddVariable(Molecule, bond);
         var label = r.Element;
@@ -106,5 +106,23 @@ public sealed partial class MoleculeCanvas
         _document.RaiseChanged();
         SelectionChanged?.Invoke();
         return label;
+    }
+
+    /// <summary>Liga os átomos selecionados a um metal (o selecionado ou um novo). Devolve a hapticidade, ou 0.</summary>
+    public int CoordinateSelection(string? newMetal)
+    {
+        if (Coordination.FromSelection(Molecule, _selectedAtoms) is not { } found || (found.Metal is null && newMetal is null)) return 0;
+        _document.Checkpoint();
+        var metal = found.Metal;
+        if (metal is null)
+        {
+            var at = Coordination.FreeSpot(Molecule, found.Atoms);
+            metal = Molecule.AddAtom(at.X, at.Y, newMetal!);
+        }
+        Molecule.Haptos.Add(new HaptoBond(found.Atoms, metal));
+        _selectedAtoms.Add(metal);
+        _document.RaiseChanged();
+        SelectionChanged?.Invoke();
+        return found.Atoms.Count;
     }
 }

@@ -34,6 +34,7 @@ public static partial class SelfTest
         Run195Tests(main, folder, report);
         Run196Tests(main, folder, report);
         Run197Tests(main, folder, report);
+        Run198Tests(main, folder, report);
     }
 
 

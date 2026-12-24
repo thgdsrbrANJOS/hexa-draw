@@ -48,7 +48,7 @@ public static partial class Templates
             new("methylcyclohexane (chair, equatorial)", ChairWith((0, false, "C")), true),
             new("methylcyclohexane (chair, axial)", ChairWith((0, true, "C")), true),
             new("tert-butylcyclohexane (chair, equatorial)", ChairWith((0, false, "tBu")), true),
-            new("cyclohexanol (chair, equatorial OH)", ChairWith((0, false, "OH")), true),
+            new("cyclohexanol (chair, equatorial OH)", ChairWith((0, false, "O")), true),
             new("trans-1,4-dimethylcyclohexane (diequatorial)", ChairWith((0, false, "C"), (3, false, "C")), true),
             new("cis-1,4-dimethylcyclohexane (axial/equatorial)", ChairWith((0, true, "C"), (3, false, "C")), true),
         ]),
@@ -120,6 +120,7 @@ public static partial class Templates
             new("[RuCl2(p-cymene)]2", Inorganic.Build("[RuCl2(p-cymene)]2")!),
             new("Wilkinson's catalyst", Inorganic.Build("RhCl(PPh3)3")!),
             new("Wilkinson's catalyst (flat PPh3)", Flat(() => Inorganic.Build("RhCl(PPh3)3")!)),
+            .. PiComplexes(),
         ]),
         new("Geometrias de coordenação", "Coordination geometries", "",
         [
@@ -131,7 +132,7 @@ public static partial class Templates
             .. Complexes(("tetrahedral: Ni(CO)4", "Ni(CO)4"), ("square planar: [Ni(CN)4]2−", "[Ni(CN)4]2-"), ("square planar: [PdCl4]2−", "[PdCl4]2-"),
                 ("octahedral: [Fe(CN)6]4−", "[Fe(CN)6]4-"), ("octahedral: [Co(H2O)6]2+", "[Co(H2O)6]2+"), ("tetrahedral: [CoCl4]2−", "[CoCl4]2-")),
         ]),
-        new("Geometria molecular (VSEPR)", "Molecular geometry (VSEPR)", "",
+        new("Geometria molecular (VSEPR)", "Molecular geometry (VSEPR)", "\uEA86",
         [
             new("linear (AX2): CO2", Vsepr("C", "O", [(180, BondStereo.None), (0, BondStereo.None)], 0, order: 2)),
             new("trigonal planar (AX3): BF3", Vsepr("B", "F", [(270, BondStereo.None), (30, BondStereo.None), (150, BondStereo.None)], 0)),
@@ -455,6 +456,67 @@ public static partial class Templates
         return m;
     }
 
+    /// <summary>Coordenação de alceno, alcino, alila e dieno (η², η³ e η⁴).</summary>
+    private static IEnumerable<TemplateItem> PiComplexes()
+    {
+        static HaptoBond Pi(Molecule m, Atom metal, int[] orders, params (double X, double Y)[] at)
+        {
+            var c = at.Select(p => m.AddAtom(p.X, p.Y)).ToList();
+            for (var i = 0; i < orders.Length; i++) m.AddBond(c[i], c[i + 1], orders[i]);
+            var h = new HaptoBond(c, metal);
+            m.Haptos.Add(h);
+            return h;
+        }
+        static void Allyl(Molecule m, Atom metal, int side, int up) =>
+            Pi(m, metal, [2, 1], (metal.X + side * 1.5, -0.87 * up), (metal.X + side * 2.0, 0), (metal.X + side * 1.5, 0.87 * up));
+
+        var zeise = new Molecule();
+        var pt = zeise.AddAtom(0, 0, "Pt");
+        pt.Charge = -1;
+        foreach (var (x, y) in new[] { (0.0, -1.1), (0.0, 1.1), (1.2, 0.0) }) zeise.AddBond(pt, zeise.AddAtom(x, y, "Cl"));
+        Pi(zeise, pt, [2], (-1.5, -0.5), (-1.5, 0.5));
+        yield return new("η2-alkene: Zeise's anion [PtCl3(C2H4)]−", zeise);
+
+        var alkyne = new Molecule();
+        pt = alkyne.AddAtom(0, 0, "Pt");
+        foreach (var side in new[] { -1, 1 })
+        {
+            // PPh3 aberto, com os três Ph em volta do P.
+            var phosphorus = alkyne.AddAtom(1.0, side * 1.0, "P");
+            alkyne.AddBond(phosphorus, pt).Stereo = BondStereo.Dative;
+            foreach (var (dx, dy) in new[] { (-0.35, 1.0), (0.95, 0.75), (1.0, -0.35) }) alkyne.AddBond(phosphorus, alkyne.AddAtom(1.0 + dx, side * (1.0 + dy), "Ph"));
+        }
+        var triple = Pi(alkyne, pt, [3], (-1.5, -0.5), (-1.5, 0.5));
+        for (var i = 0; i < 2; i++) alkyne.AddBond(triple.Atoms[i], alkyne.AddAtom(-2.05, i == 0 ? -1.33 : 1.33, "Ph"));
+        yield return new("η2-alkyne: Pt(PhC≡CPh)(PPh3)2", alkyne);
+
+        var dimer = new Molecule();
+        var pd = new[] { dimer.AddAtom(-1.2, 0, "Pd"), dimer.AddAtom(1.2, 0, "Pd") };
+        foreach (var y in new[] { -0.8, 0.8 })
+        {
+            var cl = dimer.AddAtom(0, y, "Cl");
+            dimer.AddBond(pd[0], cl);
+            dimer.AddBond(pd[1], cl);
+        }
+        Allyl(dimer, pd[0], -1, 1);
+        Allyl(dimer, pd[1], 1, -1);
+        yield return new("η3-allyl: [Pd(allyl)Cl]2", dimer);
+
+        var nickel = new Molecule();
+        var ni = nickel.AddAtom(0, 0, "Ni");
+        Allyl(nickel, ni, -1, 1);
+        Allyl(nickel, ni, 1, -1);
+        yield return new("η3-allyl: Ni(allyl)2", nickel);
+
+        var iron = new Molecule();
+        var fe = iron.AddAtom(0, 0, "Fe");
+        Pi(iron, fe, [2, 1, 2], (-1.0, -1.25), (-0.5, -2.12), (0.5, -2.12), (1.0, -1.25));
+        foreach (var angle in new[] { 35.0, 90, 145 }) Inorganic.AddSigma(iron, fe, "CO", 1.45 * Editing.FromAngle(angle), BondStereo.None);
+        // Nos de lado, a carga ocupa o lugar da tripla: o O vai um pouco mais longe.
+        foreach (var o in iron.Atoms.Where(a => a.Element == "O" && Math.Abs(a.X) > 1)) { var step = o.Position - iron.Neighbors(o).First().Position; o.X += step.X * 0.45; o.Y += step.Y * 0.45; }
+        yield return new("η4-diene: Fe(butadiene)(CO)3", iron);
+    }
+
     /// <summary>Complexos que o montador entende (os que ele recusar ficam de fora, sem quebrar a biblioteca).</summary>
     private static IEnumerable<TemplateItem> Complexes(params (string Name, string Formula)[] list)
     {
@@ -685,13 +747,13 @@ public static partial class Templates
         ("L-alanine", (m, ca) => G(m, ca, 270)),
         ("L-valine", (m, ca) => { var b = G(m, ca, 270); G(m, b, 210); G(m, b, 330); }),
         ("L-leucine", (m, ca) => { var b = G(m, ca, 270); var g = G(m, b, 330); G(m, g, 270); G(m, g, 30); }),
-        ("L-isoleucine", (m, ca) => { var b = G(m, ca, 270); G(m, b, 210); var g = G(m, b, 330); G(m, g, 270); }),
+        ("L-isoleucine", (m, ca) => { var b = G(m, ca, 270); G(m, b, 210, stereo: BondStereo.Wedge); var g = G(m, b, 330); G(m, g, 270); }),
         ("L-proline", (m, ca) => { }),
         ("L-phenylalanine", (m, ca) => { var b = G(m, ca, 270); Phenyl(m, b, 330); }),
         ("L-tyrosine", (m, ca) => { var b = G(m, ca, 270); var ring = Phenyl(m, b, 330); Radial(m, ring[3], ring, "O"); }),
         ("L-tryptophan", (m, ca) => { var b = G(m, ca, 270); IndolylAt(m, b); }),
         ("L-serine", (m, ca) => { var b = G(m, ca, 270); G(m, b, 330, "O"); }),
-        ("L-threonine", (m, ca) => { var b = G(m, ca, 270); G(m, b, 210, "O"); G(m, b, 330); }),
+        ("L-threonine", (m, ca) => { var b = G(m, ca, 270); G(m, b, 210, "O", stereo: BondStereo.Hash); G(m, b, 330); }),
         ("L-cysteine", (m, ca) => { var b = G(m, ca, 270); G(m, b, 330, "S"); }),
         ("L-methionine", (m, ca) => { var b = G(m, ca, 270); var g = G(m, b, 330); var s = G(m, g, 270, "S"); G(m, s, 330); }),
         ("L-aspartic acid", (m, ca) => { var b = G(m, ca, 270); var g = G(m, b, 330); G(m, g, 270, "O", 2); G(m, g, 30, "O"); }),

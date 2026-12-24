@@ -83,7 +83,7 @@ public sealed class ReportWindow : Window
         var layout = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
         layout.Children.Add(footer);
-        layout.Children.Add(body);
+        layout.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
         var frame = new Border { Child = layout, BorderThickness = new Thickness(1) };
         frame.SetResourceReference(Border.BorderBrushProperty, "B.BorderStrong");
         frame.SetResourceReference(Border.BackgroundProperty, "B.Window");

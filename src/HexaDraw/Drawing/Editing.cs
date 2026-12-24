@@ -45,9 +45,21 @@ public static class Editing
     /// Direção exatamente perpendicular à ligação do anel, para fora dele. Null fora de anel ou quando a ligação é dividida
     /// por dois anéis (não há lado de fora).
     /// </summary>
-    public static Vector? CrossDirection(Molecule mol, Bond bond)
+    /// <param name="toward">Numa dupla ou tripla fora de anel os dois lados servem: vale o deste ponto.</param>
+    public static Vector? CrossDirection(Molecule mol, Bond bond, Point? toward = null)
     {
-        if (mol.SmallestRing(bond) is not { } ring) return null;
+        if (mol.SmallestRing(bond) is not { } ring)
+        {
+            var along = bond.B.Position - bond.A.Position;
+            if (bond.Order < 2 || along.Length < 1e-6) return null;
+            along.Normalize();
+            var side = new Vector(-along.Y, along.X);
+            var mid = bond.A.Position + (bond.B.Position - bond.A.Position) / 2;
+            if (toward is { } p) return (p - mid) * side >= 0 ? side : -side;
+            // Sem ponto, o lado mais vazio.
+            double Room(Vector n) => mol.Atoms.Where(a => !bond.Has(a) && a.Element != MoleculeRenderer.Anchor).Select(a => DistanceToSegment(a.Position, mid, mid + n * CrossOut)).DefaultIfEmpty(9).Min();
+            return Room(side) >= Room(-side) - 1e-6 ? side : -side;
+        }
         var used = ring.Where(a => !bond.Has(a) && mol.Neighbors(bond.A).Contains(a)).ToHashSet();
         if (mol.Degree(bond.A) > 2 && mol.Degree(bond.B) > 2 && mol.SmallestRing(bond, 8, used) is not null) return null;
         var v = bond.B.Position - bond.A.Position;
@@ -61,15 +73,23 @@ public static class Editing
     /// <summary>Ligação que passa exatamente pelo meio de uma ligação do anel e termina em <paramref name="end"/>. Devolve o átomo da ponta.</summary>
     public static Atom AddCross(Molecule mol, Bond bond, Point end, string element = "C")
     {
-        var mid = new Point((bond.A.X + bond.B.X) / 2, (bond.A.Y + bond.B.Y) / 2);
-        var dir = end - mid;
-        dir.Normalize();
-        var anchor = mol.AddAtom(mid.X - dir.X * CrossIn, mid.Y - dir.Y * CrossIn, "*");
         var tip = mol.AddAtom(end.X, end.Y, element);
-        mol.AddBond(anchor, tip).Stereo = BondStereo.Variable;
-        mol.AddBond(anchor, bond.A.Element == "C" ? bond.A : bond.B).Stereo = BondStereo.Hidden;
-        anchor.Group = tip.Group = bond.A.Group;
+        AddCross(mol, bond, tip);
         return tip;
+    }
+
+    /// <summary>A mesma ligação, terminando num átomo que já existe.</summary>
+    public static void AddCross(Molecule mol, Bond bond, Atom tip)
+    {
+        var mid = new Point((bond.A.X + bond.B.X) / 2, (bond.A.Y + bond.B.Y) / 2);
+        var dir = tip.Position - mid;
+        dir.Normalize();
+        // O apoio fica no átomo que tem um H para dar (carbono primeiro).
+        var held = new[] { bond.A, bond.B }.OrderBy(a => mol.ImplicitHydrogens(a) > 0 ? 0 : 1).ThenBy(a => a.Element == "C" ? 0 : 1).First();
+        var anchor = mol.AddAtom(mid.X - dir.X * CrossIn, mid.Y - dir.Y * CrossIn, "*");
+        mol.AddBond(anchor, tip).Stereo = BondStereo.Variable;
+        mol.AddBond(anchor, held).Stereo = BondStereo.Hidden;
+        anchor.Group = tip.Group = bond.A.Group;
     }
 
     public static Bond? BondNear(Molecule mol, Point p, double radius = 0.16) =>

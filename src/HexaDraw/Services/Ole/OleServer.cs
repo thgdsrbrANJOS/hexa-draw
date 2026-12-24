@@ -162,14 +162,17 @@ public sealed class EmbeddedObject : IOleObject, ComIDataObject, IPersistStorage
     }
 
     /// <summary>A janela mudou o desenho: avisa o Word (nova aparência) e salva o objeto no documento.</summary>
-    public void PushChanges()
+    public bool PushChanges()
     {
         Trace($"PushChanges sinks dados={_dataSinks.Count} ole={_oleSinks.Count}");
-        if (_closed) return;
+        if (_closed) return false;
         _dirty = true;
         SendDataChange();
-        try { _site?.SaveObject(); } catch (COMException) { }
+        var stored = true;
+        try { _site?.SaveObject(); } catch (NotImplementedException) { }   // quem não oferece esta função guarda pelo aviso de mudança
+        catch (COMException ex) { stored = false; Trace($"SaveObject 0x{ex.HResult:X8}"); }
         ForEachOleSink(s => s.OnSave());
+        return stored;
     }
 
     /// <summary>A janela do objeto foi fechada no HexaDraw.</summary>

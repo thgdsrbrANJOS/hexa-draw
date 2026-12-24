@@ -71,6 +71,9 @@ public sealed class DocumentWindow : Border
         Canvas.SizeChanged += (_, _) => UpdateRulers();
         // Colar e inserir não rolam a janela: o desenho entra no meio do que já está à vista.
         Canvas.VisibleCenter = VisibleModelCenter;
+        Canvas.VisibleArea = VisibleModelArea;
+        // Só rola quando o desenho colado ou inserido ficaria todo fora da vista (não havia espaço livre à mostra).
+        Canvas.ContentInserted += r => { if (VisibleModelArea() is { } seen && !seen.IntersectsWith(r)) ShowModelRect(r); };
         Loaded += (_, _) => Dispatcher.BeginInvoke(ShowContent, System.Windows.Threading.DispatcherPriority.Loaded);
 
         CornerRadius = new CornerRadius(8);
@@ -260,6 +263,30 @@ public sealed class DocumentWindow : Border
             return new Point(Math.Clamp(p.X / k, 1, Canvas.PageWidth - 1), Math.Clamp(p.Y / k, 1, Canvas.PageHeight - 1));
         }
         catch (InvalidOperationException) { return null; }
+    }
+
+    private Rect? VisibleModelArea()
+    {
+        if (!IsLoaded || Scroller.ViewportWidth <= 0) return null;
+        var k = Document.Style.BondLength * Canvas.Zoom;
+        if (k <= 0) return null;
+        try
+        {
+            var a = Scroller.TranslatePoint(new Point(0, 0), Canvas);
+            var b = Scroller.TranslatePoint(new Point(Scroller.ViewportWidth, Scroller.ViewportHeight), Canvas);
+            var r = new Rect(new Point(a.X / k, a.Y / k), new Point(b.X / k, b.Y / k));
+            r.Intersect(new Rect(0, 0, Canvas.PageWidth, Canvas.PageHeight));
+            return r.IsEmpty ? null : r;
+        }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    /// <summary>Leva a página até uma área do desenho, se ela não estiver toda à vista.</summary>
+    public void Reveal(Rect model)
+    {
+        // O alto fica atrás da barra de procurar: lá não conta como à vista.
+        if (VisibleModelArea() is { Height: > 8 } seen && new Rect(seen.X, seen.Y + 3, seen.Width, seen.Height - 3).Contains(model)) return;
+        ShowModelRect(model);
     }
 
     private void ShowModelRect(Rect model)

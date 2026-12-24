@@ -21,6 +21,9 @@ public sealed class CdxObject
     /// <summary>Só na raiz: os bytes depois do último objeto (o fim do arquivo), copiados como vieram.</summary>
     public byte[]? Trailing;
 
+    /// <summary>Na raiz: o arquivo acabou antes de fechar os objetos.</summary>
+    public bool Truncated { get; set; }
+
     public byte[]? Get(ushort tag)
     {
         foreach (var (t, v) in Props) if (t == tag) return v;
@@ -87,11 +90,12 @@ public static class CdxTree
     /// <summary>Lê o arquivo inteiro numa árvore (a raiz tem Tag 0 e guarda o cabeçalho em Raw).</summary>
     public static CdxObject Parse(byte[] data)
     {
-        const int header = 22;
+        var header = CdxFile.HeaderSize(data);
         var root = new CdxObject { Tag = 0, Raw = data[..Math.Min(header, data.Length)] };
         var current = root;
         var starts = new Stack<int>();
         var pos = header;
+        root.Truncated = true;   // até chegar ao fim com tudo fechado
         while (pos + 2 <= data.Length)
         {
             var start = pos;
@@ -99,7 +103,7 @@ public static class CdxTree
             pos += 2;
             if (tag == 0)
             {
-                if (current == root) { root.Trailing = data[start..]; break; }
+                if (current == root) { root.Trailing = data[start..]; root.Truncated = false; break; }
                 current.Raw = data[starts.Pop()..pos];
                 current = current.Parent!;
                 if (current == root) root.Trailing = data[pos..];
@@ -112,6 +116,7 @@ public static class CdxTree
                 pos += 4;
                 current.Children.Add(o);
                 starts.Push(start);
+                if (starts.Count > CdxFile.MaxDepth) throw new FormatException("CDX");
                 current = o;
                 continue;
             }
@@ -123,6 +128,7 @@ public static class CdxTree
             current.Props.Add((tag, data[pos..(pos + len)]));
             pos += len;
         }
+        if (current == root && pos >= data.Length) root.Truncated = false;   // sem o zero final, mas inteiro
         // Arquivo truncado: o que ficou aberto é reescrito (sem bytes originais completos).
         while (current != root) { current.Raw = null; current.Dirty = true; current = current.Parent!; }
         return root;
@@ -132,7 +138,7 @@ public static class CdxTree
     {
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
-        w.Write(root.Raw is { Length: 22 } h ? h : [.. "VjCD0100"u8, 0x04, 0x03, 0x02, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        w.Write(root.Raw is { Length: 22 or 28 } h ? h : [.. "VjCD0100"u8, 0x04, 0x03, 0x02, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         foreach (var c in root.Children) WriteObject(w, c);
         if (root.Trailing is { Length: >= 2 } t) w.Write(t);
         else w.Write((ushort)0);

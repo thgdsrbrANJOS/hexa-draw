@@ -83,6 +83,7 @@ public sealed class DocumentWorkspace : Canvas
     {
         SetZIndex(w, ++_z);
         if (Active == w) return;
+        Active?.Canvas.CommitEditors();
         Active?.SetActive(false);
         Active = w;
         w.SetActive(true);

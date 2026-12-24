@@ -95,6 +95,58 @@ public static partial class WindowFit
         return (rect, info.Work);
     }
 
+    /// <summary>Área útil do monitor onde está o elemento e a escala, em pixels físicos.</summary>
+    private static (Rect32 Work, DpiScale Dpi)? WorkAreaOf(Visual element)
+    {
+        if (PresentationSource.FromVisual(element) is not HwndSource { Handle: var hwnd } || hwnd == IntPtr.Zero) return null;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        return GetMonitorInfoW(MonitorFromWindow(hwnd, MonitorDefaultToNearest), ref info) ? (info.Work, VisualTreeHelper.GetDpi(element)) : null;
+    }
+
+    /// <summary>Espaço entre a borda de baixo do elemento e o fim da área útil (acima da barra de tarefas).</summary>
+    public static double RoomBelow(FrameworkElement element) =>
+        WorkAreaOf(element) is { } a ? (a.Work.Bottom - element.PointToScreen(new Point(0, element.ActualHeight)).Y) / a.Dpi.DpiScaleY : 640;
+
+    /// <summary>
+    /// Quanto subir um painel aberto ao lado do botão para ele caber inteiro na área útil: sem isto, a parte de baixo ficava
+    /// atrás da barra de tarefas.
+    /// </summary>
+    public static double OffsetBeside(FrameworkElement target, UIElement? child)
+    {
+        if (child is null || WorkAreaOf(target) is not { } a) return 0;
+        child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var top = target.PointToScreen(new Point(0, 0)).Y / a.Dpi.DpiScaleY;
+        double first = a.Work.Top / a.Dpi.DpiScaleY, last = a.Work.Bottom / a.Dpi.DpiScaleY;
+        return Math.Max(first, Math.Min(top, last - child.DesiredSize.Height)) - top;
+    }
+
+    /// <summary>Se a posição guardada deixar parte da janela fora da área útil (outro monitor, barra de tarefas), traz de volta.</summary>
+    public static void KeepInWorkArea(Window window) => window.SourceInitialized += (_, _) => PullIn(window);
+
+    internal static void PullIn(Window window)
+    {
+        if (window.WindowState != WindowState.Normal || window.Left < -10000) return;
+        var (r, work) = Measure(window);
+        if (work.Right <= work.Left || r.Right <= r.Left) return;
+        var dpi = VisualTreeHelper.GetDpi(window);
+        int width = Math.Min(r.Right - r.Left, work.Right - work.Left), height = Math.Min(r.Bottom - r.Top, work.Bottom - work.Top);
+        var left = Math.Clamp(r.Left, work.Left, work.Right - width);
+        var top = Math.Clamp(r.Top, work.Top, work.Bottom - height);
+        if (width != r.Right - r.Left) window.Width = width / dpi.DpiScaleX;
+        if (height != r.Bottom - r.Top) window.Height = height / dpi.DpiScaleY;
+        if (left != r.Left) window.Left += (left - r.Left) / dpi.DpiScaleX;
+        if (top != r.Top) window.Top += (top - r.Top) / dpi.DpiScaleY;
+    }
+
+    /// <summary>Janela nossa nunca é mais alta que a área útil: em telas com escala de 150% os botões do rodapé ficavam de fora.</summary>
+    private static void CapHeight(Window window)
+    {
+        var most = SystemParameters.WorkArea.Height;
+        window.MinHeight = Math.Min(window.MinHeight, most);
+        if (window.SizeToContent != SizeToContent.Manual) window.MaxHeight = most;
+        else if (window.WindowState == WindowState.Normal && window.Height > most) window.Height = most;
+    }
+
     /// <summary>A janela abre com um tamanho que cabe na área útil; se não couber, abre maximizada.</summary>
     public static void FitToScreen(Window window, double width, double height)
     {
@@ -207,11 +259,12 @@ public static partial class WindowFit
             // Dona logo abaixo da janela, sem ativar nem mover.
             SetWindowPos(dona, me, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
         }
+        CapHeight(window);
         window.Activated += (_, _) => Raise();
         window.ContentRendered += (_, _) => Raise();
         window.IsVisibleChanged += (_, e) =>
         {
-            if (e.NewValue is true) window.Dispatcher.BeginInvoke(Raise, System.Windows.Threading.DispatcherPriority.Loaded);
+            if (e.NewValue is true) { CapHeight(window); window.Dispatcher.BeginInvoke(Raise, System.Windows.Threading.DispatcherPriority.Loaded); }
             else if (window.Owner is { IsVisible: true } owner) owner.Activate();
         };
         window.Closed += (_, _) => { if (window.Owner is { IsVisible: true } owner) owner.Activate(); };

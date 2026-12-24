@@ -24,17 +24,20 @@ public partial class MainWindow
         }
         var moved = Canvas.CleanSelection();
         StatusText.Text = moved > 0
-            ? L.T($"Geometria 2D otimizada ({moved} átomo(s) ajustado(s)). Ctrl+Z desfaz.", $"2D geometry cleaned up ({moved} atom(s) adjusted). Ctrl+Z undoes.")
+            ? L.T("Geometria 2D otimizada (", "2D geometry cleaned up (") + L.N(moved, "átomo ajustado", "átomos ajustados", "atom adjusted", "atoms adjusted") + L.T("). Ctrl+Z desfaz.", "). Ctrl+Z undoes.")
             : L.T("A geometria já estava boa.", "The geometry was already fine.");
     }
 
     /// <summary>Nome IUPAC (em inglês) da seleção ou, sem seleção, do desenho todo.</summary>
-    internal string? LocalName(out string? problem)
+    internal string? LocalName(out string? problem) => LocalName(out problem, out _);
+
+    private string? LocalName(out string? problem, out bool stereoLeftOut)
     {
         var mol = _document.Molecule;
         var atoms = Canvas.SelectedAtoms.Count > 0 ? Canvas.SelectedAtoms.ToList() : null;
         var r = IupacNamer.Name(mol, atoms);
         problem = r.Problem;
+        stereoLeftOut = r.StereoLeftOut;
         return r.Name;
     }
 
@@ -46,7 +49,7 @@ public partial class MainWindow
             Dialog.Info(this, L.T("Nomear", "Name"), L.T("Desenhe uma molécula (ou selecione uma) para dar o nome.", "Draw (or select) a molecule to name."));
             return;
         }
-        var name = LocalName(out var problem);
+        var name = LocalName(out var problem, out var left);
         if (name is null)
         {
             var choice = Dialog.Show(this, L.T("Nome IUPAC", "IUPAC name"),
@@ -58,10 +61,12 @@ public partial class MainWindow
         }
         var atoms = Canvas.SelectedAtoms.Count > 0 ? Canvas.SelectedAtoms.ToList() : mol.Atoms;
         Dialog.ShowDetails(this, L.T("Nome IUPAC", "IUPAC name"),
-            L.T("Nome calculado aqui mesmo pelas regras da IUPAC (recomendações de 2013), sem internet. Estereoquímica (E/Z, R/S) não entra.",
-                "Name computed locally from the IUPAC rules (2013 recommendations), without internet. Stereochemistry (E/Z, R/S) is not included."),
+            L.T("Nome calculado aqui mesmo pelas regras da IUPAC (recomendações de 2013), sem internet.", "Name computed locally from the IUPAC rules (2013 recommendations), without internet.")
+                + (left ? " " + L.T("A estereoquímica fica num ramo e não entrou no nome; ela aparece na linha de baixo.", "The stereochemistry is on a branch and was not included in the name; it is listed below.") : ""),
             DialogKind.Info,
-            [(L.T("Nome", "Name"), name), (L.T("Fórmula", "Formula"), MolecularProperties.Of(mol, atoms).Formula), ("SMILES", Smiles.Write(mol, atoms))],
+            [(L.T("Nome", "Name"), name), (L.T("Fórmula", "Formula"), MolecularProperties.Of(mol, atoms).Formula),
+                .. StereoText(mol, atoms) is { Length: > 0 } stereo ? new[] { (L.T("Estereoquímica", "Stereochemistry"), stereo) } : [],
+                ("SMILES", Smiles.Write(mol, atoms))],
             [L.T("Copiar detalhes", "Copy details"), "OK"], copyButton: 0, primary: 1);
     }
 }
@@ -78,6 +83,11 @@ public partial class MainWindow
         {
             var mol = Chemistry.SmilesReader.Read("CC(=O)Oc1ccccc1C(=O)O");
             _ = Chemistry.IupacNamer.Name(mol);
+            // Estereoquímica, isótopos e MOL V3000: a primeira molécula quiral não espera nada.
+            var chiral = Chemistry.SmilesReader.Read("C/C=C/[C@H]([13CH3])N");
+            _ = Chemistry.Stereo.Of(chiral);
+            _ = Chemistry.MolecularProperties.Of(chiral).Formula;
+            _ = Chemistry.MolFile.Read(Chemistry.MolFile.WriteV3000(chiral));
             _ = Chemistry.Abbreviations.FromText("[Cp*RhCl2]2", out _);
             _ = Chemistry.Abbreviations.FromText("Bn", out _);
             Chemistry.Layout2D.Clean(mol, mol.Atoms, 50);

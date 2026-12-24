@@ -22,6 +22,9 @@ public static class Layout2D
     /// <summary>Distância do metal ao centro de um anel em ligação háptica, em comprimentos de ligação.</summary>
     public const double HaptoDistance = 1.55;
 
+    /// <summary>Comprimento da ligação no desenho: com um metal ela é mais longa, para caber entre os dois rótulos.</summary>
+    private static double Ideal(Atom a, Atom b) => Elements.IsMetal(a.Element) || Elements.IsMetal(b.Element) ? 1.3 : 1;
+
     /// <summary>Um ponto que se move: um átomo ou o centro de um anel háptico (que leva o anel inteiro junto).</summary>
     private sealed class Node(Atom? atom, List<Atom>? ring)
     {
@@ -48,6 +51,7 @@ public static class Layout2D
         // substituintes do anel; o resto (outros ligantes) se arruma em volta.
         ArrangeMetalLigands(mol, free);
         free.ExceptWith(PerspectiveHaptoRings(mol, free));
+        free.ExceptWith(Projections(mol));
         if (free.Count == 0) return mol.Atoms.Count(a => (a.Position - start[a]).Length > 1e-3);
         var nodes = mol.Atoms.ToDictionary(a => a, a => new Node(a, null));
         var rules = new List<Rule>();
@@ -69,7 +73,7 @@ public static class Layout2D
 
         // Ligações.
         foreach (var b in mol.Bonds)
-            if (free.Contains(b.A) || free.Contains(b.B)) rules.Add(new Rule(nodes[b.A], nodes[b.B], 1, 1));
+            if (free.Contains(b.A) || free.Contains(b.B)) rules.Add(new Rule(nodes[b.A], nodes[b.B], Ideal(b.A, b.B), 1));
 
         // Anéis: polígonos regulares de lado 1.
         var rings = new List<List<Atom>>();
@@ -82,12 +86,13 @@ public static class Layout2D
         foreach (var r in rings.Where(r => r.Any(free.Contains)))
         {
             var n = r.Count;
+            var side = Enumerable.Range(0, n).Average(i => Ideal(r[i], r[(i + 1) % n]));
             for (var i = 0; i < n; i++)
                 for (var j = i + 2; j < n; j++)
                 {
                     var k = Math.Min(j - i, n - (j - i));
                     if (k < 2) continue;
-                    rules.Add(new Rule(nodes[r[i]], nodes[r[j]], Math.Sin(Math.PI * k / n) / Math.Sin(Math.PI / n), 0.5));
+                    rules.Add(new Rule(nodes[r[i]], nodes[r[j]], side * Math.Sin(Math.PI * k / n) / Math.Sin(Math.PI / n), 0.5));
                 }
         }
 
@@ -95,7 +100,7 @@ public static class Layout2D
         foreach (var center in mol.Atoms)
         {
             if (haptoRing.Contains(center)) continue;   // anel háptico é rígido (pode estar em perspectiva)
-            var around = mol.Neighbors(center).Select(a => (Node: nodes[a], Length: 1.0)).ToList();
+            var around = mol.Neighbors(center).Select(a => (Node: nodes[a], Length: Ideal(center, a))).ToList();
             around.AddRange(centroids.Where(c => c.Metal == center).Select(c => (Node: c.Center, Length: RingDistance(c.Center.Ring!.Count))));
             if (around.Count < 2) continue;
             if (!free.Contains(center) && !around.Any(x => x.Node.Free(free))) continue;
@@ -169,6 +174,8 @@ public static class Layout2D
                 if (!ligands.Any(l => l.Atoms.Contains(n))) ligands.Add((Branch(mol, metal, [n]), n.Position, false));
             // Ligante em ponte ou quelato (dois pontos no mesmo metal) ou fora da seleção: não mexe neste metal.
             if (ligands.Count < 2 || ligands.Any(l => !l.Atoms.All(free.Contains))) continue;
+            var direct = mol.Neighbors(metal).ToHashSet();
+            if (ligands.Any(l => l.Atoms.Count(direct.Contains) > 1)) continue;
             if (ligands.SelectMany(l => l.Atoms).Count() != ligands.SelectMany(l => l.Atoms).Distinct().Count()) continue;
             var m = metal.Position;
             double Angle(Point p) => Math.Atan2(p.Y - m.Y, p.X - m.X) * 180 / Math.PI;
@@ -244,6 +251,30 @@ public static class Layout2D
     /// negrito, substituintes do anel (metilas do Cp*) também em perspectiva. Devolve os átomos que ficaram no lugar
     /// definitivo (anel, substituintes e o metal).
     /// </summary>
+    private static HashSet<Atom> Projections(Molecule mol)
+    {
+        var keep = new HashSet<Atom>();
+        // Haworth: anel com a aresta da frente em negrito; os grupos para cima e para baixo dizem se é α ou β.
+        foreach (var b in mol.Bonds.Where(b => b.Stereo == BondStereo.Bold))
+            if (mol.SmallestRing(b) is { } ring)
+                foreach (var a in ring) { keep.Add(a); keep.UnionWith(mol.Neighbors(a)); }
+        // Fischer: carbonos em cruz (cadeia na vertical, grupos na horizontal), pelo menos dois seguidos.
+        bool Along(Atom a, Atom n, bool vertical)
+        {
+            var d = n.Position - a.Position;
+            return vertical ? Math.Abs(d.X) < 0.05 * Math.Abs(d.Y) : Math.Abs(d.Y) < 0.05 * Math.Abs(d.X);
+        }
+        bool Cross(Atom a)
+        {
+            if (a.Element != "C" || mol.BondsOf(a).Any(b => b.Order != 1 || b.Stereo != BondStereo.None)) return false;
+            var n = mol.Neighbors(a).ToList();
+            return n.Count is 3 or 4 && n.Count(x => Along(a, x, true)) == 2 && n.Count(x => Along(a, x, false)) == n.Count - 2;
+        }
+        var crosses = mol.Atoms.Where(Cross).ToHashSet();
+        foreach (var a in crosses.Where(a => mol.Neighbors(a).Any(crosses.Contains))) { keep.Add(a); keep.UnionWith(mol.Neighbors(a)); }
+        return keep;
+    }
+
     private static HashSet<Atom> PerspectiveHaptoRings(Molecule mol, HashSet<Atom> free)
     {
         var placed = new HashSet<Atom>();
@@ -251,7 +282,8 @@ public static class Layout2D
         {
             var ring = h.Atoms;
             var n = ring.Count;
-            if (n < 3 || !ring.All(free.Contains)) continue;
+            // Só anéis fechados: a alila e o dieno (η³, η⁴) ficam no plano do papel.
+            if (n < 3 || !ring.All(free.Contains) || mol.Bonds.Count(b => ring.Contains(b.A) && ring.Contains(b.B)) < n) continue;
             var metal = h.Metal;
             var c0 = new Point(ring.Average(a => a.X), ring.Average(a => a.Y));
             var axis = c0 - metal.Position;

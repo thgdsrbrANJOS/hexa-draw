@@ -31,7 +31,7 @@ public static class Abbreviations
         ["NHMe"] = "NC", ["NMe2"] = "N(C)C", ["NEt2"] = "N(CC)CC", ["NHAc"] = "NC(C)=O", ["NHBoc"] = "NC(=O)OC(C)(C)C",
         ["NHCbz"] = "NC(=O)OCc1ccccc1", ["NHTs"] = "NS(=O)(=O)c1ccc(C)cc1", ["NPhth"] = "N1C(=O)c2ccccc2C1=O", ["NHPh"] = "Nc1ccccc1",
         ["SMe"] = "SC", ["SPh"] = "Sc1ccccc1", ["SO2Ph"] = "S(=O)(=O)c1ccccc1", ["SO3H"] = "S(=O)(=O)O", ["SO2Me"] = "S(=O)(=O)C",
-        ["Bpin"] = "B1OC(C)(C)C(C)(C)O1", ["B(OH)2"] = "B(O)O", ["PPh2"] = "P(c1ccccc1)c1ccccc1",
+        ["CO"] = "[C-]#[O+]", ["Bpin"] = "B1OC(C)(C)C(C)(C)O1", ["B(OH)2"] = "B(O)O", ["PPh2"] = "P(c1ccccc1)c1ccccc1",
     };
 
     /// <summary>Como o rótulo se escreve quando a ligação chega pela direita (OMe → MeO, CO2Et → EtO2C).</summary>
@@ -56,6 +56,21 @@ public static class Abbreviations
 
     public static bool IsKnown(string label) => Smiles.ContainsKey(label);
 
+    /// <summary>
+    /// O átomo é uma abreviação que vira estrutura? Ts, Ac e Pr também são símbolos de elementos: valem como grupo quando
+    /// ficam na ponta de uma ligação com um não metal, sem carga. CO só é carbonila preso a um metal. Rótulo com a
+    /// interpretação desligada nunca vira estrutura.
+    /// </summary>
+    public static bool IsGroup(Molecule mol, Atom a)
+    {
+        if (a.Interpret == false || !IsKnown(a.Element)) return false;
+        if (a.Element != "CO" && !Elements.IsElement(a.Element)) return true;
+        var neighbors = mol.Neighbors(a).ToList();
+        if (neighbors.Count != 1) return false;
+        var metal = Elements.IsMetal(neighbors[0].Element) && !IsKnown(neighbors[0].Element);
+        return a.Element == "CO" ? metal : !metal && a.Charge == 0;
+    }
+
     public static string? SmilesOf(string label) => Smiles.GetValueOrDefault(label);
 
     /// <summary>Texto como aparece no desenho, conforme o lado de onde vem a ligação.</summary>
@@ -66,9 +81,11 @@ public static class Abbreviations
     {
         text = text.Trim();
         if (Elements.IsElement(text)) return text;
+        // Dois elementos em maiúsculas (carbonila, nitrosila): não são cobalto nem nobélio escritos com a caixa errada.
+        if (text is "HO" or "HS") return text[1..];
+        if (text is "CO" or "NO" or "PO" or "CS" or "CF" || Smiles.ContainsKey(text)) return text;
         if (text is "OH" or "SH" or "NH" or "NH2" or "PH2" or "CH3" or "CH2" or "CH" or "SeH") return Elements.ParseLabel(text) ?? text;
         if (Elements.Normalize(text) is { } el && el.Equals(text, StringComparison.OrdinalIgnoreCase)) return el;
-        if (Smiles.ContainsKey(text)) return text;
         var match = Smiles.Keys.FirstOrDefault(k => k.Equals(text, StringComparison.OrdinalIgnoreCase));
         if (match is not null) return match;
         if (text.Equals("TsO", StringComparison.Ordinal)) return "OTs";
@@ -76,11 +93,19 @@ public static class Abbreviations
         return reverse.Key ?? text;
     }
 
+    /// <summary>Estrutura do grupo: a valência livre do primeiro átomo é a ligação com a molécula, não um radical.</summary>
+    private static Molecule ReadGroup(string smiles)
+    {
+        var frag = SmilesReader.Read(smiles);
+        frag.Atoms[0].Radicals = 0;
+        return frag;
+    }
+
     /// <summary>Troca o átomo-abreviação pela estrutura completa, no mesmo lugar. Devolve os átomos novos (null se não conhecer).</summary>
     public static List<Atom>? Expand(Molecule mol, Atom atom)
     {
         if (SmilesOf(atom.Element) is not { } smi) return null;
-        var frag = SmilesReader.Read(smi);
+        var frag = ReadGroup(smi);
         var head = frag.Atoms[0];
         var neighbor = mol.Neighbors(atom).FirstOrDefault();
         // Direção em que o grupo "cresce": para longe do vizinho; no fragmento, para longe dos vizinhos da cabeça.
@@ -142,8 +167,9 @@ public static class Abbreviations
         {
             var a = map[original];
             if (a.Interpret == false && a.Element != "C") { problems.Add(a.Element); atoms.Add(a); continue; }
-            if (Elements.IsElement(a.Element)) { atoms.Add(a); continue; }
-            if (Expand(mol, a) is { } added) atoms.UnionWith(added);
+            var group = IsGroup(mol, a);
+            if (!group && Elements.IsElement(a.Element)) { atoms.Add(a); continue; }
+            if (group && Expand(mol, a) is { } added) atoms.UnionWith(added);
             else { problems.Add(a.Element); atoms.Add(a); }
         }
         problems = problems.Distinct().ToList();
@@ -162,8 +188,11 @@ public static class Abbreviations
         // Cadeia condensada de carbonos: CH3(CH2)5CH3.
         if (RepeatUnits.FromCondensed(text) is { } chain) return chain;
         try { if (Inorganic.Build(text) is { } complex) return complex; } catch { }
+        // Símbolo de um elemento sozinho (Co, Os, In) não é SMILES de carbono, oxigênio e enxofre aromáticos.
+        if (Elements.IsElement(text)) { var single = new Molecule(); single.AddAtom(0, 0, text); return single; }
+        if (text == "NO") return SmilesReader.Read("[N]=O");
         var label = LabelFor(text);
-        if (SmilesOf(label) is { } smi) return SmilesReader.Read(smi);
+        if (!Elements.IsElement(label) && SmilesOf(label) is { } smi) return ReadGroup(smi);
         try { if (SmilesLike(text)) return SmilesReader.Read(text); } catch (FormatException) { }
         if (IsGeneric(text)) { problem = "generic"; return null; }
         problem = "unknown";

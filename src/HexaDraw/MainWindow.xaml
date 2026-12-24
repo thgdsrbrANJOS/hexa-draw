@@ -45,7 +45,7 @@
                                     <Border x:Name="Pill" CornerRadius="13" Background="#26FFFFFF" BorderBrush="#66FFFFFF" BorderThickness="1" Padding="12,0,14,0">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="&#xE73E;" FontFamily="{StaticResource F.Icons}" FontSize="11" Foreground="{DynamicResource B.TitleText}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                            <TextBlock Text="{l:T 'Modo de compatibilidade CDX', 'CDX compatibility mode'}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource B.TitleText}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="CompatLabel" Text="{l:T 'Modo de compatibilidade CDX', 'CDX compatibility mode'}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource B.TitleText}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Border>
                                     <ControlTemplate.Triggers>
@@ -63,7 +63,7 @@
                                Foreground="{DynamicResource B.TitleText}" Opacity="0.95" />
                 <TextBox x:Name="SearchBox" Style="{StaticResource TitleSearchBox}" VerticalAlignment="Center"
                              WindowChrome.IsHitTestVisibleInChrome="True" KeyDown="OnSearchKeyDown"
-                             Tag="{l:T 'Buscar e desenhar: nome em inglês, CAS ou SMILES (Ctrl+K)', 'Search and draw: English name, CAS or SMILES (Ctrl+K)'}" />
+                             Tag="{l:T 'Buscar: nome em inglês, CAS ou SMILES (Ctrl+K)', 'Search: English name, CAS or SMILES (Ctrl+K)'}" />
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Stretch">
                     <!-- Atualização disponível ou baixada: fica aqui mesmo depois de fechar o aviso -->
@@ -81,6 +81,11 @@
                             ToolTip="{l:T 'Código do HexaDraw no GitHub (abre no navegador)', 'HexaDraw source code on GitHub (opens in the browser)'}">
                         <Path Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource B.TitleText}"
                               Data="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+                    </Button>
+                    <!-- Ajuda: como começar e todos os atalhos -->
+                    <Button x:Name="HelpButton" Style="{StaticResource TitleButton}" Margin="0,0,2,0" VerticalAlignment="Center" Click="OnHelp"
+                            WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{l:T 'Ajuda e atalhos (F1)', 'Help and shortcuts (F1)'}">
+                        <TextBlock Text="&#xE897;" FontFamily="{StaticResource F.Icons}" FontSize="15" />
                     </Button>
                     <!-- Configurações: régua, grade, unidade, página escura, cores dos átomos, exportação -->
                     <Button x:Name="SettingsWindowButton" Style="{StaticResource TitleButton}" Margin="0,0,2,0" VerticalAlignment="Center" Click="OnOpenSettings"
@@ -116,6 +121,9 @@
                                 <CheckBox x:Name="InterpretSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnInterpretChanged"
                                           Content="{l:T 'Interpretar o que é escrito (CH3, OH-)', 'Interpret what is typed (CH3, OH-)'}"
                                           ToolTip="{l:T 'Ligado: CH3 vira CH₃ ou uma metila, e OH- ganha a carga. Desligado: nada do que for escrito neste documento, e nos próximos, é interpretado. Cada texto também tem a sua chave, na barra de edição.', 'On: CH3 becomes CH₃ or a methyl, and OH- gets its charge. Off: nothing typed in this document, or in new ones, is interpreted. Each text also has its own switch, in the editing bar.'}" />
+                                <CheckBox x:Name="StereoSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnStereoSwitch"
+                                          Content="{l:T 'Mostrar R/S e E/Z no desenho', 'Show R/S and E/Z on the drawing'}"
+                                          ToolTip="{l:T 'Escreve (R), (S), (E) e (Z) ao lado dos centros com cunha ou tracejada e das duplas. Fica guardado no documento e sai na impressão e na cópia.', 'Writes (R), (S), (E) and (Z) next to centers with a wedge or hash and next to double bonds. It is stored in the document and appears when printing and copying.'}" />
                                 <TextBlock Text="{l:T 'Segure Alt para desenhar ou mover livre, sem encaixe.', 'Hold Alt to draw or move freely, without snapping.'}"
                                            FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,0,4" />
                                 <DockPanel Margin="0,8,0,4">
@@ -166,7 +174,7 @@
                                         Click="OnLangRestart" Content="{l:T 'Reiniciar agora', 'Restart now'}" />
                         </StackPanel>
                         <StackPanel x:Name="SecPrivacy">
-                                <TextBlock Text="{l:T 'As suas moléculas não são registradas e nada é enviado sozinho. Quando algo dá errado, o programa guarda uma anotação técnica neste computador, para melhorar as próximas versões se você decidir relatar.', 'Your molecules are not recorded and nothing is sent on its own. When something goes wrong, the program keeps a technical note on this computer, to improve the next versions if you decide to report it.'}"
+                                <TextBlock Text="{l:T 'As suas moléculas não entram nos registros e nada é enviado sozinho. Quando algo dá errado, o programa guarda uma anotação técnica neste computador, para melhorar as próximas versões se você decidir relatar.', 'Your molecules do not go into the records and nothing is sent on its own. When something goes wrong, the program keeps a technical note on this computer, to improve the next versions if you decide to report it.'}"
                                            TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,14" />
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
                                     <Button x:Name="ReportButton" Style="{StaticResource AccentButton}" Click="OnReportProblem" Content="{l:T 'Relatar um problema…', 'Report a problem…'}" />
@@ -289,14 +297,14 @@
 
         <!-- ============================ Barra de comandos ============================ -->
         <Border Grid.Row="2" Background="{DynamicResource B.Window}" BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
-            <DockPanel Margin="8,6" LastChildFill="False">
-                <Button Style="{StaticResource CmdButton}" Click="OnNew" ToolTip="{l:T 'Novo desenho numa janela nova (Ctrl+N)', 'New drawing in a new window (Ctrl+N)'}">
+            <DockPanel x:Name="CommandBar" Margin="8,6" LastChildFill="False">
+                <Button x:Name="NewButton" Style="{StaticResource CmdButton}" Click="OnNew" ToolTip="{l:T 'Novo desenho numa janela nova (Ctrl+N)', 'New drawing in a new window (Ctrl+N)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A5;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Novo', 'New'}" /></StackPanel>
                 </Button>
-                <Button Style="{StaticResource CmdButton}" Click="OnOpen" ToolTip="{l:T 'Abrir um desenho do HexaDraw, MOL, SDF ou CDX (Ctrl+O)', 'Open a HexaDraw drawing, MOL, SDF or CDX (Ctrl+O)'}">
+                <Button x:Name="OpenButton" Style="{StaticResource CmdButton}" Click="OnOpen" ToolTip="{l:T 'Abrir um desenho do HexaDraw, MOL, SDF ou CDX (Ctrl+O)', 'Open a HexaDraw drawing, MOL, SDF or CDX (Ctrl+O)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Abrir', 'Open'}" /></StackPanel>
                 </Button>
-                <Button x:Name="SaveAsButton" Style="{StaticResource CmdButton}" Click="OnSaveAs" ToolTip="{l:T 'Salvar com outro nome ou em outro formato: HexaDraw, imagem, SDF, MOL ou CDX (Ctrl+Shift+S)', 'Save under another name or format: HexaDraw, image, SDF, MOL or CDX (Ctrl+Shift+S)'}">
+                <Button x:Name="SaveAsButton" Style="{StaticResource CmdButton}" Click="OnSaveAs" ToolTip="{l:T 'Salvar com outro nome, em CDX ou no formato do HexaDraw (Ctrl+Shift+S). Para imagem, SDF ou MOL, use Exportar.', 'Save under another name, as CDX or in HexaDraw format (Ctrl+Shift+S). For an image, SDF or MOL, use Export.'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE792;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Salvar como', 'Save as'}" /></StackPanel>
                 </Button>
                 <Border Style="{StaticResource Separator}" />
@@ -321,8 +329,14 @@
                 <Button x:Name="IdentifyButton" Style="{StaticResource CmdButton}" Click="OnIdentify" ToolTip="{l:T 'Identifica o desenho no PubChem (nome IUPAC em inglês, CAS)', 'Identifies the drawing on PubChem (English IUPAC name, CAS)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Identificar', 'Identify'}" /></StackPanel>
                 </Button>
-                <Button x:Name="ExportButton" Style="{StaticResource CmdButton}" Click="OnExport">
+                <Button x:Name="ExportButton" Style="{StaticResource CmdButton}" Click="OnExport" ToolTip="{l:T 'Exportar a seleção ou a página como imagem (PNG, SVG, EMF) ou estrutura (MOL, SDF, SMILES)', 'Export the selection or the page as an image (PNG, SVG, EMF) or a structure (MOL, SDF, SMILES)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xEE71;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Exportar', 'Export'}" /></StackPanel>
+                </Button>
+                <Button x:Name="PrintButton" Style="{StaticResource CmdButton}" Click="OnPrint" ToolTip="{l:T 'Imprimir a página ou a seleção, com prévia (Ctrl+P)', 'Print the page or the selection, with a preview (Ctrl+P)'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE749;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Imprimir', 'Print'}" /></StackPanel>
+                </Button>
+                <Button x:Name="FindButton" Style="{StaticResource CmdButton}" Click="OnFind" ToolTip="{l:T 'Procurar átomos, grupos e textos no desenho (Ctrl+F)', 'Find atoms, groups and text in the drawing (Ctrl+F)'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE773;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Procurar', 'Find'}" /></StackPanel>
                 </Button>
                 <Button x:Name="View3DButton" ToolTipService.ShowOnDisabled="True" Style="{StaticResource CmdButton}" Click="OnView3D" ToolTip="{l:T 'Ver em 3D, otimizar a geometria e exportar MOL2 ou PDBQT (Ctrl+3)', 'View in 3D, optimize the geometry and export MOL2 or PDBQT (Ctrl+3)'}">
                     <StackPanel Orientation="Horizontal">
@@ -337,7 +351,7 @@
                 </Button>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <TextBlock Text="{l:T 'Estilo', 'Style'}" VerticalAlignment="Center" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,8,0" />
+                    <TextBlock x:Name="StyleLabel" Text="{l:T 'Estilo', 'Style'}" VerticalAlignment="Center" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,8,0" />
                     <Border BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
                             Background="{DynamicResource B.Surface}">
                         <StackPanel x:Name="StylePanel" Orientation="Horizontal" />
@@ -371,7 +385,8 @@
                             Click="OnCascade" ToolTip="{l:T 'Organizar as janelas em cascata', 'Cascade the windows'}">
                         <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A9;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Cascata', 'Cascade'}" /></StackPanel>
                     </Button>
-                    <StackPanel Orientation="Horizontal" Margin="10,6,0,0">
+                    <Border x:Name="TabsHost" />
+                    <StackPanel Orientation="Horizontal" Margin="10,6,0,0" HorizontalAlignment="Left">
                         <RadioButton x:Name="StartTab" Style="{StaticResource TabButton}" Checked="OnTabChanged">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Style="{StaticResource Icon}" Text="&#xE80F;" FontSize="13" Margin="0,0,8,0" />
@@ -385,7 +400,9 @@
                                 <TextBlock x:Name="DrawTabText" Text="Sem título" />
                             </StackPanel>
                         </RadioButton>
-                        <StackPanel x:Name="DocTabs" Orientation="Horizontal" />
+                        <ScrollViewer x:Name="DocTabsScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
+                            <StackPanel x:Name="DocTabs" Orientation="Horizontal" />
+                        </ScrollViewer>
                         <RadioButton x:Name="WebTab" Style="{StaticResource TabButton}" Checked="OnTabChanged">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Style="{StaticResource Icon}" Text="&#xE774;" FontSize="13" Margin="0,0,8,0" />
@@ -395,7 +412,7 @@
                     </StackPanel>
 
                     <Border Grid.Row="1" Background="{DynamicResource B.Workspace}">
-                        <Grid>
+                        <Grid x:Name="WorkspaceHost">
                             <!-- Área de trabalho com as janelas de documento -->
                             <v:DocumentWorkspace x:Name="Workspace" PreviewMouseWheel="OnCanvasWheel" />
                             <v:BrowserView x:Name="Browser" Visibility="Collapsed" Background="{DynamicResource B.Window}" />
@@ -452,12 +469,12 @@
             <DockPanel Margin="12,0">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="StyleStatus" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,16,0" VerticalAlignment="Center" />
-                    <Button Style="{StaticResource CmdButton}" Height="22" Padding="6,0" Click="OnZoomOut">
+                    <Button Style="{StaticResource CmdButton}" Height="22" Padding="6,0" Click="OnZoomOut" ToolTip="{l:T 'Diminuir o zoom (Ctrl+−)', 'Zoom out (Ctrl+−)'}">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE71F;" FontSize="11" />
                     </Button>
                     <Slider x:Name="ZoomSlider" Width="120" Minimum="25" Maximum="400" Value="160" VerticalAlignment="Center"
                             ValueChanged="OnZoomSlider" IsMoveToPointEnabled="True" />
-                    <Button Style="{StaticResource CmdButton}" Height="22" Padding="6,0" Click="OnZoomIn">
+                    <Button Style="{StaticResource CmdButton}" Height="22" Padding="6,0" Click="OnZoomIn" ToolTip="{l:T 'Aumentar o zoom (Ctrl++)', 'Zoom in (Ctrl++)'}">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="11" />
                     </Button>
                     <TextBlock x:Name="ZoomText" Width="44" FontSize="12" Foreground="{DynamicResource B.TextMuted}" VerticalAlignment="Center" TextAlignment="Right" />

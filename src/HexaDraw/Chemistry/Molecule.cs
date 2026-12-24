@@ -20,10 +20,12 @@ public sealed class Atom
         set
         {
             // Trocou o elemento: as escolhas de escrita do rótulo antigo não valem mais.
-            if (_element != value) { ShowLabel = false; Interpret = null; }
+            if (_element != value) { ShowLabel = false; Interpret = null; Isotope = 0; }
             _element = value;
         }
     }
+    /// <summary>Número de massa do isótopo marcado (13 em ¹³C); 0 = composição natural. Deutério e trítio têm símbolo próprio (D, T).</summary>
+    public int Isotope { get; set; }
     /// <summary>Carbono com o rótulo à vista (CH3, CH2), escrito pelo usuário; os hidrogênios seguem as ligações.</summary>
     public bool ShowLabel { get; set; }
     /// <summary>
@@ -291,9 +293,13 @@ public sealed class HaptoBond
     public Atom Metal { get; set; }
     /// <summary>Círculo aromático dentro do anel (Cp, areno), em perspectiva como o anel.</summary>
     public bool Circle { get; set; }
+    /// <summary>Anel lido de um arquivo só com ligações simples: aromático como o de círculo (um H por CH), sem desenhar o círculo.</summary>
+    public bool Delocalized { get; set; }
     /// <summary>Id do nó de ligação múltipla no CDX de origem (a ligação comum vai do metal até ele).</summary>
     /// <summary>Ligação de posição variável (o substituinte em qualquer átomo do anel): corta as linhas do anel que cruza.</summary>
     public bool Variable { get; set; }
+    /// <summary>Nasceu da ligação perpendicular: se o metal virar um R, volta a ser a ligação de posição variável.</summary>
+    public bool Crossed { get; set; }
     public uint? CdxId { get; set; }
     public int Hapticity => Atoms.Count;
 
@@ -407,10 +413,16 @@ public sealed class Molecule
     /// <summary>Escolha do documento: nada do que for escrito nele é interpretado (fórmulas, cargas, grupos).</summary>
     public bool KeepTextRaw { get; set; }
 
+    /// <summary>Escolha do documento: escrever (R), (S), (E) e (Z) ao lado dos centros e das duplas.</summary>
+    public bool ShowStereo { get; set; }
+
+    /// <summary>Escolhas do documento, que ficam fora do histórico de desfazer.</summary>
+    public void TakeOptions(Molecule from) { KeepTextRaw = from.KeepTextRaw; ShowStereo = from.ShowStereo; }
+
     public int BondOrderSum(Atom a) => BondsOf(a).Sum(b => b.Order);
 
     /// <summary>Chave do rótulo original: elemento, carga e soma das ligações. Mudou algo, o rótulo volta às regras do HexaDraw.</summary>
-    public string LabelKey(Atom a) => $"{a.Element}|{a.Charge}|{BondOrderSum(a)}";
+    public string LabelKey(Atom a) => $"{a.Element}|{a.Charge}|{BondOrderSum(a)}{(a.Isotope > 0 ? "|" + a.Isotope : "")}";
 
     /// <summary>Rótulo vindo de um arquivo CDX que ainda vale (o átomo não foi alterado desde a leitura).</summary>
     public bool HasVerbatimLabel(Atom a) => a.HasUserLabel || (a.Interpret is null && !a.ShowLabel && a.Label is not null && a.LabelFor == LabelKey(a));
@@ -436,14 +448,19 @@ public sealed class Molecule
         return (covalent, coordination);
     }
 
+    /// <summary>Anel (de 5 átomos ou mais) preso ao metal e desenhado só com ligações simples: só pode ser aromático.</summary>
+    internal bool IsBareHaptoRing(IReadOnlyCollection<Atom> ring, Atom metal) =>
+        ring.Count >= 5 && Elements.IsMetal(metal.Element) && ring.All(a => a.Element == "C" && BondsOf(a).All(b => b.Order == 1))
+        && Bonds.Count(b => ring.Contains(b.A) && ring.Contains(b.B)) == ring.Count;
+
     public bool InHapto(Atom a) => Haptos.Any(h => h.Atoms.Contains(a));
 
     /// <summary>O átomo "sp3" de um anel háptico ímpar: o primeiro do anel sem dupla com outro átomo do anel.</summary>
     private bool InCircleRing(Atom a) =>
-        Haptos.Any(h => h.Circle && h.Atoms.Contains(a)) && !BondsOf(a).Any(b => b.Order >= 2);
+        Haptos.Any(h => (h.Circle || h.Delocalized) && h.Atoms.Contains(a)) && !BondsOf(a).Any(b => b.Order >= 2);
 
     private bool IsHaptoRadical(Atom a) =>
-        Haptos.Any(h => !h.Circle && h.Atoms.Count % 2 == 1 && h.Atoms.Contains(a)
+        Haptos.Any(h => !h.Circle && !h.Delocalized && h.Atoms.Count % 2 == 1 && h.Atoms.Contains(a)
             && h.Atoms.FirstOrDefault(x => !BondsOf(x).Any(b => b.Order >= 2 && h.Atoms.Contains(b.Other(x)))) == a);
 
     /// <summary>
@@ -476,8 +493,12 @@ public sealed class Molecule
     {
         var info = Elements.Get(a.Element);
         if (info is null || info.Valences.Length == 0) return false;
-        var max = AdjustForCharge(a.Element, info.Valences.Max(), a.Charge);
-        return Usage(a).Covalent > max;
+        var top = info.Valences.Max();
+        var max = AdjustForCharge(a.Element, top, a.Charge);
+        // Ânions hipervalentes (PF6⁻, SbCl6⁻, SiF6²⁻): do terceiro período em diante, cada carga negativa é mais um ligante.
+        if (a.Charge < 0 && info.Number >= 14 && top >= 4) max = Math.Max(max, top - a.Charge);
+        // O apoio invisível da ligação perpendicular não é uma ligação deste átomo.
+        return Usage(a).Covalent - BondsOf(a).Count(b => b.Stereo == BondStereo.Hidden) > max;
     }
 
     private static int AdjustForCharge(string element, int valence, int charge)
@@ -576,11 +597,11 @@ public sealed class Molecule
             copy.Arrows.Add(r.Clone());
         foreach (var s in Shapes) copy.Shapes.Add(CopyShape(s));
         var m = map;
-        foreach (var h in Haptos) copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => m[x]), m[h.Metal]) { Circle = h.Circle, CdxId = h.CdxId, Variable = h.Variable });
+        foreach (var h in Haptos) copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => m[x]), m[h.Metal]) { Circle = h.Circle, Delocalized = h.Delocalized, CdxId = h.CdxId, Crossed = h.Crossed, Variable = h.Variable });
         foreach (var f in RingFills) copy.RingFills.Add(new RingFill(f.Atoms.Select(x => m[x]), f.Color) { CdxId = f.CdxId });
         copy.CdxSource = CdxSource;
         copy.CdxOffset = CdxOffset;
-        copy.KeepTextRaw = KeepTextRaw;
+        copy.TakeOptions(this);
         return copy;
     }
 
@@ -593,7 +614,7 @@ public sealed class Molecule
         };
 
     private static Atom CopyAtom(Atom a) =>
-        new() { Element = a.Element, ShowLabel = a.ShowLabel, Interpret = a.Interpret, X = a.X, Y = a.Y, Charge = a.Charge, Radicals = a.Radicals, LonePairs = a.LonePairs, CircledCharge = a.CircledCharge, Highlight = a.Highlight, Group = a.Group, Color = a.Color, Font = a.Font, FontSize = a.FontSize,
+        new() { Element = a.Element, Isotope = a.Isotope, ShowLabel = a.ShowLabel, Interpret = a.Interpret, X = a.X, Y = a.Y, Charge = a.Charge, Radicals = a.Radicals, LonePairs = a.LonePairs, CircledCharge = a.CircledCharge, Highlight = a.Highlight, Group = a.Group, Color = a.Color, Font = a.Font, FontSize = a.FontSize,
             CdxId = a.CdxId, Label = a.Label, LabelBox = a.LabelBox, LabelFor = a.LabelFor };
 
     /// <summary>Cópia só dos átomos escolhidos e das ligações entre eles.</summary>
@@ -613,13 +634,13 @@ public sealed class Molecule
             copy.Arrows.Add(r.Clone());
         foreach (var s in shapes ?? []) copy.Shapes.Add(CopyShape(s));
         foreach (var h in Haptos.Where(h => atoms.Contains(h.Metal) && h.Atoms.All(atoms.Contains)))
-            copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => map[x]), map[h.Metal]) { Circle = h.Circle, CdxId = h.CdxId, Variable = h.Variable });
+            copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => map[x]), map[h.Metal]) { Circle = h.Circle, Delocalized = h.Delocalized, CdxId = h.CdxId, Crossed = h.Crossed, Variable = h.Variable });
         foreach (var f in RingFills.Where(f => f.Atoms.All(atoms.Contains)))
             copy.RingFills.Add(new RingFill(f.Atoms.Select(x => map[x]), f.Color) { CdxId = f.CdxId });
         // Copiar parte de um esquema vindo de um CDX: o original é a base, e só o que foi copiado fica.
         copy.CdxSource = CdxSource;
         copy.CdxOffset = CdxOffset;
-        copy.KeepTextRaw = KeepTextRaw;
+        copy.TakeOptions(this);
         return copy;
     }
 

@@ -28,7 +28,8 @@ public sealed class SettingsWindow : Window
     /// <summary>Chamado ao mostrar cada seção (para atualizar o que ela exibe).</summary>
     public event Action<string>? SectionShown;
 
-    public SettingsWindow(IEnumerable<Section> sections)
+    /// <param name="heading">Título da coluna das abas (a janela de Ajuda usa a mesma moldura).</param>
+    public SettingsWindow(IEnumerable<Section> sections, string? heading = null, string? title = null)
     {
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -37,7 +38,7 @@ public sealed class SettingsWindow : Window
         Height = 580;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         UseLayoutRounding = true;
-        Title = L.T("Configurações do HexaDraw", "HexaDraw settings");
+        Title = title ?? L.T("Configurações do HexaDraw", "HexaDraw settings");
         SetResourceReference(BackgroundProperty, "B.Window");
         SetResourceReference(ForegroundProperty, "B.Text");
         SetResourceReference(FontFamilyProperty, "F.Text");
@@ -49,7 +50,7 @@ public sealed class SettingsWindow : Window
 
         // ---- coluna das abas
         var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/logo-64.png")), Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0) };
-        var name = new TextBlock { Text = L.T("Configurações", "Settings"), FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var name = new TextBlock { Text = heading ?? L.T("Configurações", "Settings"), FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         name.SetResourceReference(TextBlock.FontFamilyProperty, "F.Display");
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 18, 20, 22) };
         brand.Children.Add(logo);
@@ -76,16 +77,16 @@ public sealed class SettingsWindow : Window
         close.SetResourceReference(StyleProperty, "PanelCloseButton");
         close.Click += (_, _) => Hide();
         WindowChrome.SetIsHitTestVisibleInChrome(close, true);
-        var heading = new StackPanel { Margin = new Thickness(32, 26, 40, 18) };
-        heading.Children.Add(_title);
-        heading.Children.Add(_subtitle);
+        var top = new StackPanel { Margin = new Thickness(32, 26, 40, 18) };
+        top.Children.Add(_title);
+        top.Children.Add(_subtitle);
         var line = new Border { Height = 1, Margin = new Thickness(32, 0, 40, 18) };
         line.SetResourceReference(Border.BackgroundProperty, "B.Border");
         _scroll.Content = _host;
         var main = new DockPanel();
-        DockPanel.SetDock(heading, Dock.Top);
+        DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(line, Dock.Top);
-        main.Children.Add(heading);
+        main.Children.Add(top);
         main.Children.Add(line);
         main.Children.Add(_scroll);
         var right = new Grid();
@@ -107,6 +108,9 @@ public sealed class SettingsWindow : Window
         WindowFit.KeepOwnerVisible(this);
         if (_items.Count > 0) Select(_items[0].Section.Key);
     }
+
+    /// <summary>Solta as seções (que são da janela principal) para outra janela de Configurações recebê-las.</summary>
+    internal void ReleaseSections() => _host.Content = null;
 
     internal void CloseForGood() { _reallyClose = true; Close(); }
 

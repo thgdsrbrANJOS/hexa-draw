@@ -36,7 +36,7 @@ public sealed class UpdateWindow : Window
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         UseLayoutRounding = true;
-        Title = L.T("Atualização do HexaDraw", "HexaDraw update");
+        LocBinding.Bind(this, TitleProperty, "Atualização do HexaDraw", "HexaDraw update");
         SetResourceReference(BackgroundProperty, "B.Window");
         SetResourceReference(ForegroundProperty, "B.Text");
         SetResourceReference(FontFamilyProperty, "F.Text");
@@ -100,12 +100,17 @@ public sealed class UpdateWindow : Window
 
     internal void CloseForGood() { _reallyClose = true; Close(); }
 
-    /// <summary>Mostra (sem bloquear) por cima da janela principal.</summary>
-    public void Present(Window? owner)
+    /// <summary>
+    /// Mostra (sem bloquear) por cima da janela principal. O aviso que aparece sozinho não pega o teclado: um Enter que era
+    /// da busca ou do texto não pode baixar nem reiniciar nada.
+    /// </summary>
+    public void Present(Window? owner, bool quiet = false)
     {
+        ShowActivated = !quiet;
+        if (quiet) foreach (var b in _buttons.Children.OfType<Button>()) b.IsDefault = false;
         if (owner is { IsVisible: true } && !ReferenceEquals(Owner, owner)) { try { Owner = owner; } catch { } }
         if (!IsVisible) { if (Owner is null) WindowStartupLocation = WindowStartupLocation.CenterScreen; Show(); }
-        Activate();
+        if (!quiet) Activate();
     }
 
     private void SetFill(double fraction)

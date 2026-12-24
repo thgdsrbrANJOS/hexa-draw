@@ -20,7 +20,7 @@ public static class OleRegistration
     /// Nome guardado dentro de cada objeto. Num PC sem o HexaDraw é o único texto nosso que o Word mostra no aviso,
     /// então leva o endereço de download. Com o HexaDraw instalado vale o nome do Registro (<see cref="UserType"/>).
     /// </summary>
-    public const string StoredUserType = "HexaDraw - grátis em thgdsrbranjos.github.io/hexa-draw";
+    public const string StoredUserType = "HexaDraw - free / grátis: thgdsrbranjos.github.io/hexa-draw";
     public const string DownloadUrl = "https://thgdsrbranjos.github.io/hexa-draw/";
 
     private static string Key(Guid g) => $@"Software\Classes\CLSID\{g:B}";

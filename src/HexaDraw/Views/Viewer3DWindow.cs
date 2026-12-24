@@ -40,6 +40,7 @@ public sealed class Viewer3DWindow : Window
     private readonly Renderer3D _final = new();
     private readonly Camera3D _camera = new();
     private readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromMilliseconds(140) };
+    private CheckBox? _spinSwitch;
     private readonly DispatcherTimer _spin = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private Render3DOptions _options = new();
     private Structure3D? _structure;
@@ -63,7 +64,7 @@ public sealed class Viewer3DWindow : Window
         MinHeight = 480;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.CanResize;
-        ShowInTaskbar = false;
+        ShowInTaskbar = true;   // minimizada, volta pela barra de tarefas
         UseLayoutRounding = true;
         SetResourceReference(BackgroundProperty, "B.Window");
         SetResourceReference(ForegroundProperty, "B.Text");
@@ -243,13 +244,15 @@ public sealed class Viewer3DWindow : Window
     {
         var card = Card("Estilo", "Style", out var body);
         void Pick(Style3D s) { _options = _options with { Style = s }; SaveOptions(); RenderQuick(scheduleFinal: true); }
-        body.Children.Add(Pills("style3d",
+        Border pills;
+        body.Children.Add(pills = Pills("style3d",
         [
             ("Bolas e varetas", "Ball and stick", _options.Style == Style3D.BallAndStick, () => Pick(Style3D.BallAndStick)),
             ("Varetas", "Sticks", _options.Style == Style3D.Sticks, () => Pick(Style3D.Sticks)),
             ("Volumes", "Spacefill", _options.Style == Style3D.Spacefill, () => Pick(Style3D.Spacefill)),
             ("Arame", "Wireframe", _options.Style == Style3D.Wireframe, () => Pick(Style3D.Wireframe)),
         ]));
+        ((WrapPanel)pills.Child).MaxWidth = 200;   // duas linhas de dois, em vez de "Arame" sozinho embaixo
         body.Children.Add(new Border { Height = 6 });
         body.Children.Add(Switch("Hidrogênios", "Hydrogens", _options.Hydrogens, v => _options = _options with { Hydrogens = v }));
         body.Children.Add(Switch("Ligações duplas e triplas", "Double and triple bonds", _options.MultipleBonds, v => _options = _options with { MultipleBonds = v }));
@@ -278,7 +281,7 @@ public sealed class Viewer3DWindow : Window
             ("Preto", "Black", bg == "black", () => Bg("black")),
         ]));
         body.Children.Add(new Border { Height = 6 });
-        body.Children.Add(Switch("Girar sozinho", "Auto-rotate", false, v => { _spinning = v; if (v) _spin.Start(); else { _spin.Stop(); RenderFinal(); } }));
+        body.Children.Add(_spinSwitch = Switch("Girar sozinho", "Auto-rotate", false, v => { _spinning = v; if (v) _spin.Start(); else { _spin.Stop(); RenderFinal(); } }));
         return card;
     }
 
@@ -461,6 +464,7 @@ public sealed class Viewer3DWindow : Window
             Top = Math.Clamp(cy - Height / 2, area.Top, Math.Max(area.Top, area.Bottom - Height));
         }
         Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         UpdateLayout();
         FitView();
@@ -471,6 +475,8 @@ public sealed class Viewer3DWindow : Window
     {
         _optCts?.Cancel();
         _spin.Stop();
+        if (_spinSwitch is not null) _spinSwitch.IsChecked = false;
+        _spinning = false;
         Hide();
         Owner?.Activate();
     }
@@ -499,7 +505,7 @@ public sealed class Viewer3DWindow : Window
     /// <summary>Título e resumo no idioma atual (também chamado quando o idioma muda com a janela aberta).</summary>
     private void RefreshTexts()
     {
-        _title.Text = L.T("Visualização 3D", "3D view") + " · " + _name;
+        _title.Text = L.T("Visualização 3D", "3D view") + " · " + (_name == _structure?.Title ? Subscripts(_name ?? "") : _name);
         UpdateInfo(null);
     }
 
@@ -512,8 +518,8 @@ public sealed class Viewer3DWindow : Window
         var s = _structure;
         var heavy = s.Atoms.Count(a => !a.IsHydrogen);
         var spin = s.Electrons % 2 == 1 ? L.T("dubleto", "doublet") : L.T("singleto", "singlet");
-        _info.Text = L.T($"{Subscripts(s.Title ?? "")}\n{s.Atoms.Count} átomos ({heavy} sem contar H) · carga {s.TotalCharge:+0;-0;0} · {spin}",
-                         $"{Subscripts(s.Title ?? "")}\n{s.Atoms.Count} atoms ({heavy} heavy) · charge {s.TotalCharge:+0;-0;0} · {spin}");
+        _info.Text = L.T($"{Subscripts(s.Title ?? "")}\n{L.N(s.Atoms.Count, "átomo", "átomos", "atom", "atoms")} ({heavy} sem contar H) · carga {s.TotalCharge:+0;-0;0} · {spin}",
+                         $"{Subscripts(s.Title ?? "")}\n{L.N(s.Atoms.Count, "átomo", "átomos", "atom", "atoms")} ({heavy} heavy) · charge {s.TotalCharge:+0;-0;0} · {spin}");
         _ = r;
     }
 
@@ -971,8 +977,8 @@ public sealed class Viewer3DWindow : Window
             if (format.Ext == ".pdbqt")
             {
                 File.WriteAllText(path, Export3D.Pdbqt(s, out var torsions, out var partial));
-                _optStatus.Text = L.T($"PDBQT exportado com {torsions} ligações giráveis{(partial ? " (só o maior fragmento)" : "")}: {path}",
-                                      $"PDBQT exported with {torsions} rotatable bonds{(partial ? " (largest fragment only)" : "")}: {path}");
+                _optStatus.Text = L.T($"PDBQT exportado com {L.N(torsions, "ligação girável", "ligações giráveis", "rotatable bond", "rotatable bonds")}{(partial ? " (só o maior fragmento)" : "")}: {path}",
+                                      $"PDBQT exported with {L.N(torsions, "ligação girável", "ligações giráveis", "rotatable bond", "rotatable bonds")}{(partial ? " (largest fragment only)" : "")}: {path}");
                 return;
             }
             File.WriteAllText(path, format.Write!(s));

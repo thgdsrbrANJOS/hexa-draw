@@ -55,7 +55,7 @@ public sealed class SetupWindow : Window
 
     public SetupWindow()
     {
-        Title = L.T("Bem-vindo ao HexaDraw", "Welcome to HexaDraw");
+        LocBinding.Bind(this, TitleProperty, "Bem-vindo ao HexaDraw", "Welcome to HexaDraw");
         Width = 900;
         Height = 620;
         MinWidth = 760;
@@ -177,7 +177,7 @@ public sealed class SetupWindow : Window
                 "HexaDraw is a free and open-source chemical structure editor: molecules, reactions, arrows, glassware and lab setups, with direct copy to Word, CDX format, 3D view and PubChem search.");
         Bullets(p,
             ("Instalado só para o seu usuário, sem pedir senha de administrador.", "Installed for your user only, without an administrator password."),
-            ("Atualiza sozinho, se você quiser (dá para desligar depois em Configurações).", "Updates itself if you want (you can turn this off later in Settings)."),
+            ("Avisa quando há versão nova, se você quiser (dá para desligar depois em Configurações).", "Tells you about new versions if you want (you can turn this off later in Settings)."),
             ("Desinstala por Configurações > Aplicativos do Windows ou pelo atalho \"Desinstalar HexaDraw\" na pasta do programa.", "Uninstalls from Windows Settings > Apps or from the \"Uninstall HexaDraw\" shortcut in the program folder."));
         return p;
     }
@@ -350,7 +350,7 @@ public sealed class SetupWindow : Window
         {
             var drive = new DriveInfo(Path.GetPathRoot(Settings.Folder) ?? "C:\\");
             var freeGb = drive.AvailableFreeSpace / 1e9;
-            list.Add(new("Espaço em disco", "Disk space", $"{freeGb:0.0} GB livres", $"{freeGb:0.0} GB free", freeGb >= 0.3 ? CheckState.Ok : CheckState.Problem));
+            list.Add(new("Espaço em disco", "Disk space", $"{freeGb:0.0} GB livres".Replace('.', ','), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{freeGb:0.0} GB free"), freeGb >= 0.3 ? CheckState.Ok : CheckState.Problem));
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { }
         var w = SystemParameters.PrimaryScreenWidth;
@@ -413,7 +413,7 @@ public sealed class SetupWindow : Window
         var problems = Checks.Count(c => c.State == CheckState.Problem);
         _checkSummary.SetBinding(TextBlock.TextProperty, problems == 0
             ? Loc("Tudo certo: o HexaDraw tem o que precisa neste computador.", "All good: HexaDraw has what it needs on this computer.")
-            : Loc($"{problems} item(ns) a resolver. O programa abre mesmo assim; só a parte indicada fica limitada.", $"{problems} item(s) to fix. The program opens anyway; only the part shown is limited."));
+            : Loc($"{problems} {(problems == 1 ? "item" : "itens")} a resolver. O programa abre mesmo assim; só a parte indicada fica limitada.", $"{problems} {(problems == 1 ? "item" : "items")} to fix. The program opens anyway; only the part shown is limited."));
     }
 
     // ------------------------------------------------------------------ navegação
@@ -469,7 +469,7 @@ public sealed class SetupWindow : Window
     {
         var r = Dialog.Show(this, L.T("Sair sem aceitar?", "Leave without accepting?"),
             L.T("Sem aceitar os termos de uso, o HexaDraw fecha agora. Nada foi alterado; o assistente volta na próxima abertura. Para remover o programa, use Configurações > Aplicativos do Windows.",
-                "Without accepting the terms of use, HexaDraw closes now. Nothing was changed; the assistant comes back next time. To remove the program, use Windows Settings > Apps."),
+                "Without accepting the terms of use, HexaDraw closes now. Nothing was changed; this wizard comes back next time. To remove the program, use Windows Settings > Apps."),
             DialogKind.Question, [L.T("Sair", "Leave"), L.T("Voltar aos termos", "Back to the terms")], 1, 1);
         if (r != 0) return;
         _accepted = false;

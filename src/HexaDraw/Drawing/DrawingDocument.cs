@@ -42,6 +42,10 @@ public sealed class DrawingDocument
     /// <summary>Guarda o estado atual antes de uma alteração.</summary>
     public void Checkpoint()
     {
+        if (_group == 2) { _pushed = false; IsDirty = true; return; }   // mesmo arraste: já há um estado guardado
+        if (_group == 1) _group = 2;
+        _pushed = true;
+        _before = ([.. _redo.Reverse()], IsDirty);
         _undo.Push(Molecule.Clone());
         if (_undo.Count > MaxHistory)
         {
@@ -53,10 +57,44 @@ public sealed class DrawingDocument
         IsDirty = true;
     }
 
+    /// <summary>O refazer e a marca de alterado de antes do último <see cref="Checkpoint"/>.</summary>
+    private (List<Molecule> Redo, bool Dirty)? _before;
+
     /// <summary>Desfaz o último <see cref="Checkpoint"/> quando a alteração não aconteceu (nada a alinhar, por exemplo).</summary>
     public void DropCheckpoint()
     {
+        if (!_pushed) return;
         if (_undo.Count > 0) _undo.Pop();
+        if (_group == 2) _group = 1;
+        RestoreBefore();
+    }
+
+    private int _group;   // 0 sem grupo, 1 aberto, 2 aberto e com o estado já guardado
+    private bool _pushed;
+
+    /// <summary>As mudanças até <see cref="EndGroup"/> viram um passo só do desfazer (arrastar um controle de valor).</summary>
+    public void BeginGroup() => _group = 1;
+
+    public void EndGroup() => _group = 0;
+
+    /// <summary>Volta o desenho ao último <see cref="Checkpoint"/> (gesto cancelado no meio), sem virar um passo do refazer.</summary>
+    public void Rollback()
+    {
+        if (!CanUndo) return;
+        var options = Molecule;
+        Molecule = _undo.Pop();
+        Molecule.TakeOptions(options);
+        RestoreBefore();
+        RaiseChanged();
+    }
+
+    private void RestoreBefore()
+    {
+        if (_before is not { } b) return;
+        _redo.Clear();
+        foreach (var m in b.Redo) _redo.Push(m);
+        IsDirty = b.Dirty;
+        _before = null;
     }
 
     public bool CanUndo => _undo.Count > 0;
@@ -66,9 +104,9 @@ public sealed class DrawingDocument
     {
         if (!CanUndo) return;
         _redo.Push(Molecule);
-        var raw = Molecule.KeepTextRaw;   // escolha do documento, fora do histórico
+        var options = Molecule;   // escolha do documento, fora do histórico
         Molecule = _undo.Pop();
-        Molecule.KeepTextRaw = raw;
+        Molecule.TakeOptions(options);
         IsDirty = true;
         RaiseChanged();
     }
@@ -77,9 +115,9 @@ public sealed class DrawingDocument
     {
         if (!CanRedo) return;
         _undo.Push(Molecule);
-        var raw = Molecule.KeepTextRaw;
+        var options = Molecule;
         Molecule = _redo.Pop();
-        Molecule.KeepTextRaw = raw;
+        Molecule.TakeOptions(options);
         IsDirty = true;
         RaiseChanged();
     }
@@ -96,6 +134,7 @@ public sealed class DrawingDocument
 
     public void RaiseChanged()
     {
+        Coordination.Sync(Molecule);
         Revision++;
         Changed?.Invoke();
     }

@@ -45,7 +45,7 @@ PowerPoint. Abre e salva arquivos CDX, para trocar desenhos com quem usa outros 
 | **Arquivos CDX** | Salva em CDX por padrão e abre arquivos `.cdx` de outros editores de estruturas. |
 | **Word e PowerPoint** | Cola em vetor; com clique duplo, o desenho volta ao HexaDraw para editar. |
 | **Nomes em inglês** | A nomenclatura segue a IUPAC/CAS, como nas publicações, mesmo com a interface em português. |
-| **Atualiza sozinho** | Instalador com atualização automática: só o que mudou é baixado. |
+| **Atualização fácil** | O programa avisa quando há versão nova; um clique baixa só o que mudou. |
 | **Claro e escuro** | Temas claro e escuro, interface em português e inglês. |
 
 ## Desenho de estruturas
@@ -57,6 +57,9 @@ PowerPoint. Abre e salva arquivos CDX, para trocar desenhos com quem usa outros 
 - **Otimizar 2D** (Ctrl+Shift+K): arruma comprimentos, ângulos, anéis e metais com anéis hápticos.
 - **Nome IUPAC local**: botão direito › Nomear. Cadeias, anéis, ésteres, amidas, nitrilas, substituintes e nomes
   consagrados, sem consultar a internet.
+- **Isótopos** de todos os elementos, com a massa certa, e **R/S e E/Z** pelas regras CIP, no painel, no nome e no desenho.
+- **Coordenação η², η³ e η⁴** de duplas, triplas, alilas e dienos, com modelos prontos.
+- **Imprimir** (Ctrl+P), **procurar no desenho** (Ctrl+F) e **ajuda** (F1).
 - Busca por nome em inglês, CAS ou SMILES; leitor de SMILES próprio, com desenho 2D automático.
 - Biblioteca de modelos: aromáticos, açúcares, aminoácidos, nucleotídeos, metalocenos, geometrias de coordenação e
   geometrias VSEPR (de CO₂ a IF₇), sem nada sobreposto (o autoteste confere).
@@ -159,7 +162,7 @@ varetas, volumes e arame. Campo de força embutido (UFF) e cálculo opcional com
 2. Abra o instalador: ele instala em segundos, sem senha de administrador, e cria o atalho no menu Iniciar.
 3. Se o Windows avisar "O Windows protegeu o computador", clique em **Mais informações › Executar assim mesmo** (o
    programa ainda não tem assinatura digital paga).
-4. As atualizações baixam sozinhas e entram quando você reinicia. Dá para desligar em Configurações.
+4. Quando há versão nova, o programa avisa: clique em Baixar e ela entra quando você reinicia. Dá para desligar em Configurações.
 
 Requer Windows 11 de 64 bits (funciona no Windows 10 atualizado).
 
@@ -193,7 +196,8 @@ relação com a Microsoft.
 - Molecules, reactions, mechanisms and **catalytic cycles** (draw a circle, place the species on it, and convert it into
   curved arrows).
 - **Variable-position substituents** (R across a ring bond, with the crossed bond cut behind it).
-- Local **IUPAC naming**, SMILES reader with automatic 2D layout, **2D cleanup**, full periodic table.
+- Local **IUPAC naming**, SMILES reader with automatic 2D layout, **2D cleanup**, full periodic table, isotopes, R/S and E/Z.
+- **η², η³ and η⁴ coordination** of alkenes, alkynes, allyls and dienes; MOL V3000; print, find and help.
 - **Rich text** tool with a formatting bar, chemical formula subscripts, brackets for polymers and transition states.
 - **Abbreviations** (Bn, OMe, Boc…) that stay abbreviated in 2D and expand in 3D; text to structure, even `[Cp*RhCl2]2`.
 - More than 90 pieces of **lab glassware**, plus orbitals and biochemistry clip art for graphical abstracts.
@@ -202,4 +206,4 @@ relação com a Microsoft.
 - **Word and PowerPoint** objects you edit with a double-click.
 - Portuguese and English interface, light and dark themes, automatic updates. Chemical names are always in English.
 
-Download: https://thgdsrbranjos.github.io/hexa-draw/
+Download: https://thgdsrbranjos.github.io/hexa-draw/en/

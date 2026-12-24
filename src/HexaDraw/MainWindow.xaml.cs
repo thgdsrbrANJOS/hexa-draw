@@ -56,6 +56,9 @@ public partial class MainWindow : Window
         // Ao abrir, aparece o Início: o usuário é quem pede um desenho novo (o autoteste ainda começa com um).
         if (Environment.GetCommandLineArgs().Contains("--selftest")) NewDocument();
         SetupStartScreen();
+        SetupResponsive();
+        // O Windows está desligando ou saindo da conta: guarda tudo nos recentes antes de qualquer pergunta.
+        if (Application.Current is { } app) app.SessionEnding += (_, _) => { foreach (var w in Workspace.Windows) RecentDrawings.Save(w.Document); };
 
         var english = L.IsEnglish;
         (english ? EnButton : PtButton).IsChecked = true;
@@ -65,6 +68,11 @@ public partial class MainWindow : Window
         Closed += (_, _) => { _updateWindow?.CloseForGood(); if (_restartOnClose && Environment.ProcessPath is { } exe) try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false }); } catch { } };
         SizeChanged += (_, _) => UpdateMaximizedMargin();
         PreviewKeyDown += OnPreviewKeyDown;
+        // Os botões e as abas não tiram o foco da caixa de texto: um clique neles confirma antes o que foi escrito.
+        PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (Canvas.IsEditingText && !(e.OriginalSource is DependencyObject d && Canvas.IsAncestorOf(d))) Canvas.CommitEditors();
+        };
         Closing += OnClosing;
         L.Changed += OnLanguageChanged;
 
@@ -261,6 +269,7 @@ public partial class MainWindow : Window
         try { Dialog.Warm(); } catch { }
         try { Views.PeriodicTablePopup.Shared.Warm(); } catch { }
         try { Views.ColorPicker.Shared.Warm(); } catch { }
+        try { WarmTools(); } catch { }   // imprimir, procurar e ajuda
         try { SettingsWin.Warm(); CompatWin.Warm(); ReportWin.Warm(); } catch { }   // janela de Configurações e explicação do modo de compatibilidade
     }
 
@@ -291,8 +300,10 @@ public partial class MainWindow : Window
         var has = w is not null;
         Toolbox.IsEnabled = has && WebTab.IsChecked != true;
         CascadeButton.IsEnabled = Workspace.Windows.Count > 1;
+        if (_ready) StatusText.Text = has ? ToolHint(_tool) : "";   // a mensagem era do desenho de antes
         if (w is null)
         {
+            UndoButton.IsEnabled = RedoButton.IsEnabled = false;
             DocTitle.Text = DrawTabText.Text = L.T("Nenhum documento", "No document");
             Title = "HexaDraw";
             UpdateProperties();
@@ -310,9 +321,10 @@ public partial class MainWindow : Window
     /// <summary>Fecha uma janela, perguntando antes se houver alterações. Devolve false se o usuário cancelou.</summary>
     internal void CloseForTest(DocumentWindow w) => CloseDocument(w);
 
-    private bool CloseDocument(DocumentWindow w)
+    internal bool CloseDocument(DocumentWindow w)
     {
         Workspace.Activate(w);
+        w.Canvas.CommitEditors();
         if (w.Document.Embedded is not null) { CloseEmbeddedWindow(w); return true; }
         if (!ConfirmDiscard(w)) return false;
         RecentDrawings.Save(w.Document);   // mesmo com "Não salvar", o desenho fica nos recentes da tela inicial
@@ -366,8 +378,54 @@ public partial class MainWindow : Window
         if (open is not null) { Workspace.Activate(open); DrawTab.IsChecked = true; return; }
         try
         {
+            // Desenho que está salvo num arquivo: abre o arquivo, que pode ter mudado (outro computador, pasta sincronizada). A
+            // cópia dos recentes só vale quando tem alterações não salvas ou quando o arquivo sumiu.
+            if (entry.FilePath is { } saved && File.Exists(saved))
+            {
+                var useFile = !entry.Unsaved;
+                if (entry.Unsaved && File.GetLastWriteTime(saved) > entry.When.AddSeconds(2))
+                {
+                    var answer = Dialog.Show(this, L.T("O arquivo mudou depois", "The file changed later"),
+                        L.T($"\"{entry.Name}\" tem alterações não salvas guardadas aqui, mas o arquivo foi alterado depois delas. Qual abrir?",
+                            $"\"{entry.Name}\" has unsaved changes kept here, but the file was changed after them. Which one do you want to open?"),
+                        DialogKind.Question, [L.T("O arquivo", "The file"), L.T("As alterações não salvas", "The unsaved changes"), L.T("Cancelar", "Cancel")], 0, 2);
+                    if (answer is not (0 or 1)) return;
+                    if (answer == 1) { OpenSnapshot(entry, asCopy: true); return; }
+                    useFile = true;
+                }
+                if (useFile)
+                {
+                    OpenFile(saved);
+                    if (Workspace.Active is { } w && string.Equals(w.Document.FilePath, saved, StringComparison.OrdinalIgnoreCase))
+                    {
+                        w.Document.RecoveryId ??= entry.Id;
+                        _autosaved[w.Document] = w.Document.Revision;
+                    }
+                    return;
+                }
+            }
+            OpenSnapshot(entry, asCopy: false);
+        }
+        catch (Exception ex)
+        {
+            Dialog.Warn(this, L.T("Não foi possível abrir", "Could not open"), entry.Name + "\n\n" + Reason(ex));
+        }
+    }
+
+    /// <summary>O motivo em palavras do usuário (o texto técnico do leitor de JSON não ajuda ninguém).</summary>
+    private static string Reason(Exception ex) => ex switch
+    {
+        System.Text.Json.JsonException => L.T("O arquivo está danificado e não pôde ser lido.", "The file is damaged and could not be read."),
+        FormatException { Message: "CDX" } => L.T("O arquivo CDX está danificado.", "The CDX file is damaged."),
+        _ => ex.Message,
+    };
+
+    /// <summary>Abre a cópia guardada nos recentes; como cópia, não fica ligada ao arquivo (que é mais novo).</summary>
+    private void OpenSnapshot(RecentEntry entry, bool asCopy)
+    {
+        {
             var mol = RecentDrawings.Read(entry, out var style);
-            var path = entry.FilePath is { } p && File.Exists(p) ? p : null;
+            var path = !asCopy && entry.FilePath is { } p && File.Exists(p) ? p : null;
             DocumentWindow target;
             if (Workspace.Active is { } active && active.Document.Molecule.IsEmpty && !active.Document.IsDirty && active.Document.FilePath is null)
             {
@@ -382,10 +440,6 @@ public partial class MainWindow : Window
             _autosaved[target.Document] = target.Document.Revision;
             OnActiveWindowChanged(target);
             DrawTab.IsChecked = true;
-        }
-        catch (Exception ex)
-        {
-            Dialog.Warn(this, L.T("Não foi possível abrir", "Could not open"), entry.Name + "\n\n" + ex.Message);
         }
     }
 
@@ -450,8 +504,11 @@ public partial class MainWindow : Window
     }
     internal bool IsToolCheckedForTest(Tool tool) => _toolButtons[tool].IsChecked == true;
 
-    private void SyncInterpretSwitch() =>
+    private void SyncInterpretSwitch()
+    {
         InterpretSwitch.IsChecked = Workspace.Active is { } w ? !w.Document.Molecule.KeepTextRaw : Settings.Current.InterpretText;
+        StereoSwitch.IsChecked = Workspace.Active is { } s && s.Document.Molecule.ShowStereo;
+    }
 
     internal void ApplyViewToAll()
     {
@@ -493,7 +550,12 @@ public partial class MainWindow : Window
             _toolButtons[tool] = button;
             Toolbox.Children.Add(button);
         }
-        void Sep() => Toolbox.Children.Add(new Border { Height = 1, Width = 76, Margin = new Thickness(0, 5, 0, 5), Background = (Brush)FindResource("B.BorderStrong") });
+        void Sep()
+        {
+            var line = new Border { Height = 1, Width = 76, Margin = new Thickness(0, 5, 0, 5) };
+            line.SetResourceReference(Border.BackgroundProperty, "B.BorderStrong");
+            Toolbox.Children.Add(line);
+        }
 
         // Duas colunas; pares lado a lado, grupos separados por uma linha.
         Add(Tool.Lasso, "Seleção em laço (contorne o que quer selecionar)", "Lasso selection (draw around what you want)", "M10,3 C15.5,3 18,5.5 17.5,8.5 C17,11.5 12.5,12.5 9,12 C5,11.5 2.5,9.5 3,7 C3.5,4.5 6,3 10,3 Z M6,11.5 C4.5,13 5,15 7,15.5 L6.5,18");
@@ -515,14 +577,14 @@ public partial class MainWindow : Window
         Add(Tool.Arrow, "Setas: reação, equilíbrio, ressonância, retrossíntese, meia seta e curvas (clique de novo para escolher)", "Arrows: reaction, equilibrium, resonance, retrosynthesis, half arrow and curves (click again to choose)", "M2,10 L16,10 M12,6 L17,10 L12,14");
         Sep();
         Add(Tool.Dative, "Ligação dativa (do doador para o metal)", "Dative bond (from donor to metal)", "M3,10 L13,10 M12,6 L17,10 L12,14 Z", fill: true);
-        Add(Tool.Hapto, "Ligação háptica η (arraste do centro do anel até o metal)", "Hapto bond η (drag from the ring center to the metal)", "M10,2 L16,6 L14,12 L6,12 L4,6 Z M10,8 L10,18");
+        Add(Tool.Hapto, "Ligação háptica ηⁿ (arraste do anel, da dupla, da tripla ou da alila até o metal)", "Hapto bond ηⁿ (drag from a ring, double bond, triple bond or allyl to the metal)", "M10,2 L16,6 L14,12 L6,12 L4,6 Z M10,8 L10,18");
         Sep();
-        Add(Tool.Benzene, "Benzeno", "Benzene", "M10,2 L17,6 L17,14 L10,18 L3,14 L3,6 Z M10,4.9 L14.5,7.5 M14.5,12.5 L10,15.1 M5.5,12.5 L5.5,7.5");
-        Add(Tool.Cyclohexane, "Ciclo-hexano", "Cyclohexane", "M10,2 L17,6 L17,14 L10,18 L3,14 L3,6 Z");
-        Add(Tool.Cyclopentane, "Ciclopentano", "Cyclopentane", "M10,2.5 L17.6,8 L14.7,17 L5.3,17 L2.4,8 Z");
-        Add(Tool.Cyclobutane, "Ciclobutano", "Cyclobutane", "M4,4 L16,4 L16,16 L4,16 Z");
-        Add(Tool.Cyclopropane, "Ciclopropano", "Cyclopropane", "M10,3.5 L17,16 L3,16 Z");
-        Add(Tool.Cycloheptane, "Ciclo-heptano", "Cycloheptane", "M10,2.5 L16.25,5.51 L17.8,12.28 L13.47,17.71 L6.53,17.71 L2.2,12.28 L3.75,5.51 Z");
+        Add(Tool.Benzene, "Benzene", "Benzene", "M10,2 L17,6 L17,14 L10,18 L3,14 L3,6 Z M10,4.9 L14.5,7.5 M14.5,12.5 L10,15.1 M5.5,12.5 L5.5,7.5");
+        Add(Tool.Cyclohexane, "Cyclohexane", "Cyclohexane", "M10,2 L17,6 L17,14 L10,18 L3,14 L3,6 Z");
+        Add(Tool.Cyclopentane, "Cyclopentane", "Cyclopentane", "M10,2.5 L17.6,8 L14.7,17 L5.3,17 L2.4,8 Z");
+        Add(Tool.Cyclobutane, "Cyclobutane", "Cyclobutane", "M4,4 L16,4 L16,16 L4,16 Z");
+        Add(Tool.Cyclopropane, "Cyclopropane", "Cyclopropane", "M10,3.5 L17,16 L3,16 Z");
+        Add(Tool.Cycloheptane, "Cycloheptane", "Cycloheptane", "M10,2.5 L16.25,5.51 L17.8,12.28 L13.47,17.71 L6.53,17.71 L2.2,12.28 L3.75,5.51 Z");
         Add(Tool.Template, "Modelos: DNA, RNA, açúcares, bicíclicos, cadeira e bote, metalocenos…", "Templates: DNA, RNA, sugars, bicyclics, chair and boat, metallocenes…", glyph: "");
         Add(Tool.Shape, "Formas geométricas, com ou sem sombra", "Geometric shapes, with or without shadow", "M2,3 L11,3 L11,10 L2,10 Z M14.5,7.5 A4.5,4.5 0 1 1 14.49,7.5 M5,18 L9,12 L13,18 Z");
         Add(Tool.Apparatus, "Vidraria e equipamentos: balões, condensadores, funis, colunas, placas… que se encaixam", "Glassware and equipment: flasks, condensers, funnels, columns, hotplates… that snap together", "M8,1.5 L12,1.5 M8.6,1.5 L8.6,7.4 A6,6 0 1 0 11.4,7.4 L11.4,1.5 M4.6,13 L15.4,13");
@@ -725,7 +787,7 @@ public partial class MainWindow : Window
         Tool.Lasso => L.T("Laço: contorne com o mouse o que quer selecionar. Arraste a seleção para mover; Shift soma.", "Lasso: draw around what you want to select. Drag the selection to move it; Shift adds."),
         Tool.Dashed or Tool.Bold => L.T("Clique ou arraste para desenhar; clique numa ligação para trocar o estilo.", "Click or drag to draw; click a bond to change its style."),
         Tool.Dative => L.T("Dativa: arraste do átomo doador (N, O, P…) até o metal. A seta aponta para o metal e não gasta valência.", "Dative: drag from the donor atom (N, O, P…) to the metal. The arrow points to the metal and uses no valence."),
-        Tool.Hapto => L.T("Háptica: arraste do centro de um anel (Cp, benzeno) até o metal, ou solte num ponto vazio para criar Fe.", "Hapto: drag from the center of a ring (Cp, benzene) to the metal, or drop on an empty spot to create Fe."),
+        Tool.Hapto => L.T("Háptica: arraste do centro de um anel (Cp, benzeno), do meio de uma dupla ou tripla (η²) ou do carbono do meio de uma alila (η³) até o metal, que já precisa estar no desenho (coloque-o com a tabela periódica ou com o texto).", "Hapto: drag from the center of a ring (Cp, benzene), the middle of a double or triple bond (η²) or the middle carbon of an allyl (η³) to a metal already in the drawing (place it with the periodic table or as text)."),
         Tool.Shape => L.T("Forma: arraste para desenhar (Shift: quadrado ou círculo). Clique no botão de novo para trocar a forma e a sombra.", "Shape: drag to draw (Shift: square or circle). Click the button again to change the shape and shadow."),
         Tool.Template => L.T("Modelos: escolha um no painel e clique na página para colocar.", "Templates: pick one in the panel and click the page to place it."),
         Tool.Apparatus => L.T("Vidraria: escolha uma peça no painel e clique na página. As peças se encaixam pelas bocas e pelos apoios; botão direito gira, espelha e põe líquido.",
@@ -919,7 +981,7 @@ public partial class MainWindow : Window
             flow.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Outlet is not null) { s.Flow = kind; if (kind > 0) s.Liquid ??= "#8FC9EC"; } }), ""));
         Add(flow, "flow");
         var stopcock = item("Torneiras", "Stopcocks", "", (_, _) => { }, "\uE7E8");
-        foreach (var (pt, en, open, half) in new[] { ("Abrir", "Open", true, false), ("Meio aberta", "Half open", true, true), ("Fechar", "Close", false, false) })
+        foreach (var (pt, en, open, half) in new[] { ("Aberta", "Open", true, false), ("Meio aberta", "Half open", true, true), ("Fechada", "Closed", false, false) })
             stopcock.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Stopcocks.Count > 0) { s.Open = open; s.Half = half; } }), ""));
         Add(stopcock, "stopcock");
         var plunger = item("Êmbolo da seringa", "Syringe plunger", "", (_, _) => { }, "\uE7AC");
@@ -1043,7 +1105,8 @@ public partial class MainWindow : Window
                 glass,
                 glassSep,
                 Item("Copiar para o Word", "Copy to Word", "Ctrl+C", OnCopy, "\uE8C8"),
-                Item("Copiar como SMILES", "Copy as SMILES", "", (_, _) => { var m = CurrentSelectionOrAll(); if (m.Atoms.Count > 0) { try { Clipboard.SetText(Smiles.Write(m)); StatusText.Text = L.T("SMILES copiado.", "SMILES copied."); } catch { } } }, ""),
+                Item("Recortar", "Cut", "Ctrl+X", OnCut, "\uE8C6"),
+                Item("Copiar como SMILES", "Copy as SMILES", "", (_, _) => { var m = CurrentSelectionOrAll(); if (m.Atoms.Count == 0) StatusText.Text = L.T("Não há molécula para escrever em SMILES.", "There is no molecule to write as SMILES."); else { try { Clipboard.SetText(Smiles.Write(m)); StatusText.Text = L.T("SMILES copiado.", "SMILES copied."); } catch (Exception ex) { StatusText.Text = L.T("Não foi possível copiar: ", "Could not copy: ") + ex.Message; } } }, ""),
                 Item("Colar", "Paste", "Ctrl+V", OnPaste, "\uE77F"),
                 Item("Excluir", "Delete", "Del", (_, _) => Canvas.DeleteSelection(), "\uE74D"),
                 new Separator(),
@@ -1052,9 +1115,12 @@ public partial class MainWindow : Window
                 Item("Ver em 3D", "View in 3D", "Ctrl+3", OnView3D, "\uE7B5"),
                 _cleanItem!,
                 _nameItem!,
+                _stereoItem!,
+                _isotopeMenu!,
                 _expandItem!,
                 _convertItem!,
                 _variableItem!,
+                _coordinateItem!,
                 new Separator(),
                 _bondMenu!,
                 _arrowMenu!,
@@ -1147,22 +1213,19 @@ public partial class MainWindow : Window
             formula.Inlines.Add(new Run((Math.Abs(p.Charge) > 1 ? Math.Abs(p.Charge).ToString(c) : "") + (p.Charge > 0 ? "+" : "−")) { BaselineAlignment = BaselineAlignment.Superscript, FontSize = 10 });
 
         var errors = atoms.Count(mol.HasValenceError);
-        string smiles;
-        if (atoms.Any(a => Abbreviations.IsKnown(a.Element)))
-        {
-            var expanded = Abbreviations.ExpandAll(mol, atoms, out _, out var inCopy);
-            smiles = Smiles.Write(expanded, expanded.Atoms.Where(inCopy.Contains).ToList());
-        }
-        else smiles = Smiles.Write(mol, atoms);
-        AddRows(PropsGrid,
+        var smiles = Smiles.Write(mol, atoms);
+        var partial = p.Missing.Count == 0 ? "" : L.T(" + ", " + ") + string.Join(" + ", p.Missing);
+        var stereo = StereoText(mol, atoms);
+        AddRows(PropsGrid, [
             (L.T("Fórmula", "Formula"), formula),
-            (L.T("Massa molar", "Molar mass"), Value($"{p.AverageMass.ToString("0.00", c)} g/mol")),
-            (L.T("Massa exata", "Exact mass"), Value(p.ExactMass.ToString("0.0000", c))),
+            (L.T("Massa molar", "Molar mass"), Value($"{p.AverageMass.ToString("0.00", c)} g/mol{partial}")),
+            (L.T("Massa exata", "Exact mass"), Value(p.ExactMass.ToString("0.0000", c) + partial)),
             (L.T("Análise elem.", "Elem. analysis"), Value(string.Join("; ", p.ElementalAnalysis().Select(e => $"{e.Symbol} {e.Percent.ToString("0.00", c)}")))),
+            .. stereo.Length > 0 ? new (string, FrameworkElement)[] { (L.T("Estereoquím.", "Stereochem."), Value(stereo)) } : [],
             ("SMILES", Value(smiles, mono: true)),
             (L.T("Valência", "Valence"), errors == 0
                 ? Badge(L.T("✓ sem erros", "✓ no errors"), ok: true)
-                : Badge(L.T($"{errors} átomo(s) com erro", $"{errors} atom(s) with errors"), ok: false)));
+                : Badge(L.N(errors, "átomo com erro", "átomos com erro", "atom with errors", "atoms with errors"), ok: false))]);
     }
 
     private void ShowCompound(CompoundInfo info)
@@ -1184,7 +1247,7 @@ public partial class MainWindow : Window
             rows.Add(("CAS", panel));
         }
         if (info.Formula is { } f) rows.Add((L.T("Fórmula", "Formula"), Value(f)));
-        if (info.MolecularWeight is { } mw) rows.Add((L.T("Massa molar", "Molar mass"), Value(mw + " g/mol")));
+        if (info.MolecularWeight is { } mw) rows.Add((L.T("Massa molar", "Molar mass"), Value(LocalMass(mw) + " g/mol")));
         if (info.InChIKey is { } key) rows.Add(("InChIKey", Value(key, mono: true)));
         rows.Add(("CID", Value(info.Cid.ToString(CultureInfo.InvariantCulture))));
         AddRows(PubChemGrid, rows.ToArray());
@@ -1253,8 +1316,12 @@ public partial class MainWindow : Window
         return b;
     }
 
+    /// <summary>A massa vem do PubChem com ponto ("180.16"); na tela segue o idioma ("180,16").</summary>
+    internal static string LocalMass(string mass) => mass.Replace(".", L.Culture.NumberFormat.NumberDecimalSeparator);
+
     private void OnLanguageChanged()
     {
+        RebuildLanguageWindows();
         if (EnButton.IsChecked != L.IsEnglish) (L.IsEnglish ? EnButton : PtButton).IsChecked = true;
         OnDocumentChanged();
         StatusText.Text = ToolHint(Canvas.Tool);
@@ -1274,6 +1341,20 @@ public partial class MainWindow : Window
         await SearchAndDrawAsync(query);
     }
 
+    /// <summary>O desenho entra num documento à vista: abre um se não houver nenhum e sai da tela inicial ou do PubChem.</summary>
+    private void ShowDrawingForInsert()
+    {
+        if (Workspace.Active is null) NewDocument();
+        DrawTab.IsChecked = true;
+    }
+
+    /// <summary>Busca concluída: limpa o campo e devolve o teclado ao desenho (Delete, Ctrl+Z e as setas valem na hora).</summary>
+    private void SearchDone()
+    {
+        SearchBox.Text = "";
+        if (SearchBox.IsKeyboardFocused) Canvas.Focus();
+    }
+
     private async Task SearchAndDrawAsync(string query)
     {
         // Lista colada ("aspirin, caffeine; ethanol" ou uma por linha): desenha uma de cada vez, lado a lado. A vírgula
@@ -1288,10 +1369,9 @@ public partial class MainWindow : Window
         // sem internet: o PubChem não desenha bem ligações hápticas nem pontes.
         if (Inorganic.Build(query) is { } complex)
         {
-            DrawTab.IsChecked = true;
-            if (Workspace.Active is null) NewDocument();
+            ShowDrawingForInsert();
             Canvas.Insert(complex);
-            SearchBox.Text = "";
+            SearchDone();
             var formula = MolecularProperties.Of(complex).Formula;
             StatusText.Text = L.T($"Complexo montado a partir de \"{query}\": {formula}.", $"Complex built from \"{query}\": {formula}.");
             return;
@@ -1320,7 +1400,7 @@ public partial class MainWindow : Window
                 return;
             }
             await DrawCompoundAsync(cid.Value, cts.Token);
-            SearchBox.Text = "";
+            SearchDone();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { ShowNetworkError(ex); }
@@ -1364,7 +1444,7 @@ public partial class MainWindow : Window
             var structureTask = PubChemClient.Shared.GetStructureAsync(cid, ct);
             var infoTask = PubChemClient.Shared.GetInfoAsync(cid, ct);
             var mol = await structureTask;
-            DrawTab.IsChecked = true;
+            ShowDrawingForInsert();
             Canvas.Insert(mol);
             var info = await infoTask;
             ShowCompound(info);
@@ -1390,7 +1470,7 @@ public partial class MainWindow : Window
                                    "There is more than one molecule. Select only the one to identify (Select tool)."));
             return;
         }
-        if (atoms.Any(a => Abbreviations.IsKnown(a.Element)))
+        if (atoms.Any(a => Abbreviations.IsGroup(mol, a)))
         {
             mol = Abbreviations.ExpandAll(mol, atoms, out _, out var inCopy);
             atoms = mol.Atoms.Where(inCopy.Contains).ToList();
@@ -1435,7 +1515,7 @@ public partial class MainWindow : Window
         if (info.IupacName is { } i) rows.Add(("IUPAC", i));
         if (info.Cas is { } cas) rows.Add(("CAS", cas));
         if (info.Formula is { } f) rows.Add((L.T("Fórmula", "Formula"), f));
-        if (info.MolecularWeight is { } mw) rows.Add((L.T("Massa molar", "Molar mass"), mw + " g/mol"));
+        if (info.MolecularWeight is { } mw) rows.Add((L.T("Massa molar", "Molar mass"), LocalMass(mw) + " g/mol"));
         if (info.InChIKey is { } key) rows.Add(("InChIKey", key));
         rows.Add(("SMILES", info.Smiles ?? drawnSmiles));
         rows.Add(("PubChem CID", info.Cid.ToString(CultureInfo.InvariantCulture)));
@@ -1494,30 +1574,39 @@ public partial class MainWindow : Window
     public void OpenFile(string path)
     {
         var existing = Workspace.Windows.FirstOrDefault(w => string.Equals(w.Document.FilePath, path, StringComparison.OrdinalIgnoreCase));
-        if (existing is not null) { Workspace.Activate(existing); return; }
+        if (existing is not null) { Workspace.Activate(existing); DrawTab.IsChecked = true; return; }
         try
         {
             Molecule mol;
             DrawingStyle style;
-            string? docPath;
+            string? docPath, problem = null;
+            var records = 1;
             if (path.EndsWith(".cdx", StringComparison.OrdinalIgnoreCase))
             {
                 // CDX: salvo pelo HexaDraw, traz o desenho completo dentro; de outro editor, lê o que o formato tem.
-                (mol, style) = DocumentFormats.ReadCdx(File.ReadAllBytes(path));
-                docPath = path;
+                (mol, style) = DocumentFormats.ReadCdx(File.ReadAllBytes(path), out problem);
+                docPath = problem is null ? path : null;   // danificado: salvar não pode passar por cima do que ainda dá para recuperar
             }
             else if (path.EndsWith(DocumentFile.Extension, StringComparison.OrdinalIgnoreCase))
             {
-                mol = DocumentFile.Deserialize(File.ReadAllText(path), out style);
+                var json = File.ReadAllText(path);
+                mol = DocumentFile.Deserialize(json, out style);
                 docPath = path;
+                if (DocumentFile.IsNewer(json))
+                {
+                    docPath = null;
+                    problem = L.T("Este desenho foi feito numa versão mais nova do HexaDraw. Abriu como um desenho novo, porque salvar por cima perderia o que esta versão não conhece. Atualize o programa para editar o original.",
+                                  "This drawing was made in a newer version of HexaDraw. It opened as a new drawing, because saving over it would lose what this version does not know. Update the program to edit the original.");
+                }
             }
             else
             {
-                mol = MolFile.Read(File.ReadAllText(path));
+                mol = MolFile.ReadAll(File.ReadAllText(path), out records);
                 Editing.CenterAt(mol, _placeholder.PageCenter);
                 style = DrawingStyle.Acs1996;
                 docPath = null;
             }
+            DocumentFile.CheckCoordinates(mol);
             if (Workspace.Active is { } active && active.Document.Molecule.IsEmpty && !active.Document.IsDirty && active.Document.FilePath is null)
             {
                 active.Document.Style = style;
@@ -1527,15 +1616,16 @@ public partial class MainWindow : Window
             }
             else NewDocument(mol, docPath, style);
             DrawTab.IsChecked = true;
-        }
-        catch (FormatException fe) when (fe.Message == "V3000")
-        {
-            Dialog.Warn(this, L.T("Formato ainda não suportado", "Format not supported yet"),
-                L.T("Arquivos MOL V3000 ainda não são suportados. Salve como V2000 e abra de novo.", "MOL V3000 files are not supported yet. Save as V2000 and open again."));
+            if (records > 1) StatusText.Text = L.T($"{records} moléculas abertas do arquivo SDF.", $"{records} molecules opened from the SDF file.");
+            if (problem is not null)
+            {
+                _document.IsDirty = !mol.IsEmpty;
+                Dialog.Warn(this, L.T("O arquivo não pôde ser lido por inteiro", "The file could not be read completely"), Path.GetFileName(path) + "\n\n" + problem);
+            }
         }
         catch (Exception ex)
         {
-            Dialog.Warn(this, L.T("Não foi possível abrir", "Could not open"), Path.GetFileName(path) + "\n\n" + ex.Message);
+            Dialog.Warn(this, L.T("Não foi possível abrir", "Could not open"), Path.GetFileName(path) + "\n\n" + Reason(ex));
         }
     }
 
@@ -1555,10 +1645,17 @@ public partial class MainWindow : Window
 
     private bool Save(bool askPath)
     {
+        Canvas.CommitEditors();
         if (!askPath && _document.Embedded is not null)
         {
             FlushEmbedded();
-            PushEmbedded(_document);
+            if (!PushEmbedded(_document))
+            {
+                Dialog.Warn(this, L.T("O Word não guardou o desenho", "Word did not store the drawing"),
+                    L.T("O documento do Word pode estar fechado, protegido ou ocupado. O desenho continua aberto aqui: tente de novo ou use Salvar como.",
+                        "The Word document may be closed, protected or busy. The drawing is still open here: try again or use Save as."));
+                return false;
+            }
             StatusText.Text = L.T("Desenho atualizado no Word.", "Drawing updated in Word.");
             return true;
         }
@@ -1601,8 +1698,9 @@ public partial class MainWindow : Window
     private void OnExport(object sender, RoutedEventArgs e)
     {
         if (!OnDocumentTab) return;
+        Canvas.CommitEditors();
         var mol = CurrentSelectionOrAll();
-        if (mol.IsEmpty) return;
+        if (mol.IsEmpty) { StatusText.Text = L.T("Nada para exportar: a página está vazia.", "Nothing to export: the page is empty."); return; }
         // A página inteira (ou só a seleção) como imagem, vetor ou estrutura; o formato sai da janela de salvar.
         var dialog = new SaveFileDialog { Filter = PageExport.Filter, FileName = _document.DisplayName, AddExtension = true };
         if (dialog.ShowDialog(this) != true) return;
@@ -1660,32 +1758,63 @@ public partial class MainWindow : Window
     private Molecule CurrentSelectionOrAll() =>
         Canvas.HasSelection ? _document.Molecule.Subset(Canvas.SelectedAtoms, Canvas.SelectedArrows, Canvas.SelectedShapes) : _document.Molecule;
 
-    private void OnUndo(object sender, RoutedEventArgs e) => _document.Undo();
-
-    private void OnRedo(object sender, RoutedEventArgs e) => _document.Redo();
-
-    private void OnCopy(object sender, RoutedEventArgs e)
+    private void OnUndo(object sender, RoutedEventArgs e)
     {
+        Canvas.CommitEditors();
+        StatusText.Text = _document.CanUndo ? L.T("Desfeito. Ctrl+Y refaz.", "Undone. Ctrl+Y redoes.") : L.T("Nada para desfazer.", "Nothing to undo.");
+        _document.Undo();
+    }
+
+    private void OnRedo(object sender, RoutedEventArgs e)
+    {
+        Canvas.CommitEditors();
+        StatusText.Text = _document.CanRedo ? L.T("Refeito.", "Redone.") : L.T("Nada para refazer.", "Nothing to redo.");
+        _document.Redo();
+    }
+
+    private void OnCopy(object sender, RoutedEventArgs e) => CopyNow();
+
+    /// <summary>Copia e só depois apaga: se a cópia falhar, o desenho fica onde está.</summary>
+    private void OnCut(object sender, RoutedEventArgs e)
+    {
+        if (!Canvas.HasSelection) { StatusText.Text = L.T("Selecione o que quer recortar.", "Select what you want to cut."); return; }
+        if (!CopyNow()) return;
+        Canvas.DeleteSelection();
+        StatusText.Text = L.T("Recortado. Ctrl+V cola.", "Cut. Ctrl+V pastes.");
+    }
+
+    private bool CopyNow()
+    {
+        Canvas.CommitEditors();
         var mol = CurrentSelectionOrAll();
         if (mol.IsEmpty)
         {
             StatusText.Text = L.T("Nada para copiar.", "Nothing to copy.");
-            return;
+            return false;
         }
         try
         {
             ClipboardService.Copy(mol, _document.Style);
             StatusText.Text = L.T("Copiado. No Word ou no PowerPoint, use Ctrl+V; para editar depois, dê um clique duplo no desenho.",
                                   "Copied. In Word or PowerPoint, press Ctrl+V; to edit later, double-click the drawing.");
+            return true;
         }
-        catch (Exception ex) { StatusText.Text = ex.Message; }
+        catch (Exception ex) { StatusText.Text = L.T("Não foi possível copiar: ", "Could not copy: ") + ex.Message; return false; }
     }
 
     private async void OnPaste(object sender, RoutedEventArgs e)
     {
         var (mol, text) = ClipboardService.Read();
-        if (mol is not null) { Canvas.Insert(mol); return; }
+        if (mol is not null)
+        {
+            ShowDrawingForInsert();
+            Canvas.CommitEditors();
+            Canvas.Insert(mol);
+            StatusText.Text = L.T("Colado e selecionado: arraste para pôr no lugar. Ctrl+Z desfaz.", "Pasted and selected: drag it into place. Ctrl+Z undoes.");
+            return;
+        }
         if (text is not null) await SearchAndDrawAsync(text);
+        else StatusText.Text = L.T("Não há desenho nem texto para colar.", "There is no drawing or text to paste.");
     }
 
     private void OnCheck(object sender, RoutedEventArgs e)
@@ -1696,9 +1825,20 @@ public partial class MainWindow : Window
         else
         {
             Canvas.Select(bad);
-            StatusText.Text = L.T($"{bad.Count} átomo(s) com mais ligações que o permitido (marcados em vermelho e selecionados).",
-                                  $"{bad.Count} atom(s) with more bonds than allowed (marked in red and selected).");
+            StatusText.Text = bad.Count == 1
+                ? L.T("1 átomo com mais ligações que o permitido (marcado em vermelho e selecionado).", "1 atom with more bonds than allowed (marked in red and selected).")
+                : L.T($"{bad.Count} átomos com mais ligações que o permitido (marcados em vermelho e selecionados).", $"{bad.Count} atoms with more bonds than allowed (marked in red and selected).");
         }
+    }
+
+    /// <summary>Fecha o painel ou menu suspenso que estiver aberto (Esc). Devolve falso se não havia nenhum.</summary>
+    private bool CloseFlyouts()
+    {
+        var closed = false;
+        foreach (var popup in new[] { SettingsPopup, _templates.Popup, _shapePicker.Popup, _arrowPicker.Popup, _chargePicker.Popup, _glassware.Popup, Views.PeriodicTablePopup.Shared.Popup })
+            if (popup.IsOpen) { popup.IsOpen = false; closed = true; }
+        if (!closed && FindPanel.IsOpen) { FindPanel.Hide(); closed = true; }
+        return closed;
     }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -1706,37 +1846,60 @@ public partial class MainWindow : Window
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         var alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (ctrl && Keyboard.FocusedElement is not TextBox && ArrangeShortcut(key, shift, alt)) { e.Handled = true; return; }
-        if (ctrl && shift && e.Key == Key.K) { Clean2D(); e.Handled = true; return; }
-        if (ctrl && e.Key == Key.K) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return; }
-        if (ctrl && (e.Key == Key.D3 || e.Key == Key.NumPad3)) { OnView3D(null, e); e.Handled = true; return; }
-        // Na aba PubChem, o colar vai para o campo de busca dela, e os atalhos de desenho não mexem no documento escondido.
-        if (WebTab.IsChecked == true && Keyboard.FocusedElement is not TextBox)
+        e.Handled = HandleKey(e.Key == Key.System ? e.SystemKey : e.Key, ctrl, shift, alt, Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase);
+    }
+
+    internal bool HandleKeyForTest(Key key, bool ctrl = false, bool shift = false, bool alt = false, bool typing = false) => HandleKey(key, ctrl, shift, alt, typing);
+
+    /// <summary>
+    /// Atalhos da janela. Enquanto se escreve (caixa de texto do desenho, rótulo de átomo, busca), as teclas são do texto:
+    /// só passam os atalhos de arquivo e de janela, que antes confirmam o que foi escrito.
+    /// </summary>
+    private bool HandleKey(Key key, bool ctrl, bool shift, bool alt, bool typing)
+    {
+        if (key == Key.Escape && (CloseFlyouts() || Canvas.CancelGesture())) return true;
+        // Ctrl+Alt é também a tecla AltGr, que escreve símbolos: só os atalhos de organizar usam as duas juntas.
+        if (ctrl && !alt && !shift && key == Key.K) { SearchBox.Focus(); SearchBox.SelectAll(); return true; }
+        if (key == Key.F1 && !ctrl && !alt) { OnHelp(this, new RoutedEventArgs()); return true; }
+        if (key == Key.F3 && !ctrl && !alt && FindPanel.IsOpen) { FindPanel.Step(shift ? -1 : 1); return true; }
+        if (typing)
         {
-            if (ctrl && e.Key == Key.V)
-            {
-                var (_, pasted) = ClipboardService.Read();
-                Browser.FocusSearch(pasted);
-                e.Handled = true;
-                return;
-            }
-            if (ctrl && e.Key is Key.C or Key.X or Key.A or Key.Z or Key.Y or Key.G or Key.R) return;
-            if (!ctrl) return;
+            if (!ctrl || alt || key is not (Key.S or Key.N or Key.O or Key.W or Key.F4 or Key.Tab or Key.P or Key.F)) return false;
+            foreach (var w in Workspace.Windows) w.Canvas.CommitEditors();
         }
-        if (Keyboard.FocusedElement is TextBox) return;
+        var drawing = OnDocumentTab;
+        if (Canvas.IsPressed && ctrl) return true;   // no meio de um arraste nenhum atalho mexe no desenho
+        if (drawing && ctrl && ArrangeShortcut(key, shift, alt)) return true;
+        if (alt) return false;
+        // Na aba PubChem, o colar vai para o campo de busca dela.
+        if (WebTab.IsChecked == true && ctrl && key == Key.V)
+        {
+            var (_, pasted) = ClipboardService.Read();
+            Browser.FocusSearch(pasted);
+            return true;
+        }
+        if (!drawing)
+        {
+            // Na tela inicial e no PubChem o desenho está escondido: nenhum atalho mexe nele.
+            if (!ctrl || key is not (Key.N or Key.O or Key.V or Key.S)) return false;
+        }
+        var e = new RoutedEventArgs();
+        if (ctrl && shift && key == Key.K) { Clean2D(); return true; }
+        if (ctrl && (key is Key.D3 or Key.NumPad3)) { OnView3D(null, e); return true; }
         if (ctrl)
         {
-            switch (e.Key)
+            switch (key)
             {
                 case Key.N: OnNew(this, e); break;
                 case Key.O: OnOpen(this, e); break;
+                case Key.P: OnPrint(this, e); break;
+                case Key.F: OnFind(this, e); break;
                 case Key.S: if (CanSaveHere()) Save(shift); break;
-                case Key.Z when shift: _document.Redo(); break;
-                case Key.Z: _document.Undo(); break;
-                case Key.Y: _document.Redo(); break;
+                case Key.Z when shift: OnRedo(this, e); break;
+                case Key.Z: OnUndo(this, e); break;
+                case Key.Y: OnRedo(this, e); break;
                 case Key.C: OnCopy(this, e); break;
-                case Key.X: OnCopy(this, e); Canvas.DeleteSelection(); break;
+                case Key.X: OnCut(this, e); break;
                 case Key.V: OnPaste(this, e); break;
                 case Key.A: SelectTool(Tool.Select); Canvas.SelectAll(); break;
                 case Key.R: ToggleRuler(); break;
@@ -1747,19 +1910,20 @@ public partial class MainWindow : Window
                 case Key.OemPlus or Key.Add: ZoomSlider.Value += 20; break;
                 case Key.OemMinus or Key.Subtract: ZoomSlider.Value -= 20; break;
                 case Key.D0 or Key.NumPad0: ZoomSlider.Value = 160; break;
-                default: return;
+                default: return false;
             }
-            e.Handled = true;
-            return;
+            return true;
         }
-        if (e.Key == Key.Delete && Canvas.HasSelection) { Canvas.DeleteSelection(); e.Handled = true; }
-        else if (e.Key == Key.Escape) { Canvas.ClearSelection(); SelectTool(Tool.Select); e.Handled = true; }
-        else if (Canvas.HasSelection && e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+        if (Canvas.IsPressed) return false;
+        if (key == Key.Delete && Canvas.HasSelection) { Canvas.DeleteSelection(); return true; }
+        if (key == Key.Escape) { Canvas.ClearSelection(); SelectTool(Tool.Select); return true; }
+        if (Canvas.HasSelection && (key is Key.Left or Key.Right or Key.Up or Key.Down))
         {
             var step = shift ? 0.25 : 0.02;   // ajuste fino; com Shift, passo maior
-            Canvas.Nudge(e.Key == Key.Left ? -step : e.Key == Key.Right ? step : 0, e.Key == Key.Up ? -step : e.Key == Key.Down ? step : 0);
-            e.Handled = true;
+            Canvas.Nudge(key == Key.Left ? -step : key == Key.Right ? step : 0, key == Key.Up ? -step : key == Key.Down ? step : 0);
+            return true;
         }
+        return false;
     }
 
     // ================================================================== organizar
@@ -1890,6 +2054,10 @@ public partial class MainWindow : Window
         }
         if (alt && key == Key.G) { ToggleGrid(); return true; }
         if (alt) return false;
+        // A tecla de [ e ] muda com o teclado (no ABNT2 não é a mesma do americano): vale o que está escrito nela.
+        if (key == KeyboardLayout.KeyOf(']', Key.OemCloseBrackets)) key = Key.OemCloseBrackets;
+        else if (key == KeyboardLayout.KeyOf('[', Key.OemOpenBrackets)) key = Key.OemOpenBrackets;
+        else if (key is Key.OemCloseBrackets or Key.OemOpenBrackets) return false;
         switch (key)
         {
             case Key.OemCloseBrackets when shift: Arrange(c => c.BringToFront(), "Trazido para frente.", "Brought to front."); return true;
@@ -1949,6 +2117,7 @@ public partial class MainWindow : Window
     private void OnTabChanged(object sender, RoutedEventArgs e)
     {
         if (Browser is null || Workspace is null) return;
+        Canvas.CommitEditors();
         if (DocTabs is not null) SyncDocTabs();
         var web = WebTab.IsChecked == true;
         var start = StartTab.IsChecked == true;
@@ -2038,6 +2207,7 @@ public partial class MainWindow : Window
     {
         var s = Settings.Current;
         WindowFit.FitToScreen(this, s.Width, s.Height);
+        WindowFit.KeepInWorkArea(this);
         var area = SystemParameters.VirtualScreenWidth;
         if (!double.IsNaN(s.Left) && !double.IsNaN(s.Top) && s.Left > SystemParameters.VirtualScreenLeft - 50 && s.Left < area - 100 && s.Top > -20)
         {
@@ -2050,6 +2220,7 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        foreach (var w in Workspace.Windows.ToList()) w.Canvas.CommitEditors();
         CloseAllEmbedded();
         // Uma pergunta por documento alterado; cancelar em qualquer uma mantém o programa aberto.
         foreach (var w in Workspace.Windows.ToList())
@@ -2073,6 +2244,8 @@ public partial class MainWindow : Window
         _setup?.CloseForGood();
         _viewer3D.CloseForGood();
         _settingsWindow?.CloseForGood();
+        _printWindow?.CloseForGood();
+        _helpWindow?.CloseForGood();
         _compatWindow?.CloseForGood();
     }
 }

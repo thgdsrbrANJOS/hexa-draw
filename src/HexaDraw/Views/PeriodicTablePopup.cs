@@ -83,9 +83,10 @@ public sealed class PeriodicTablePopup
             {
                 Content = stack, Margin = new Thickness(1), Padding = new Thickness(0), Cursor = Cursors.Hand,
                 Background = new SolidColorBrush(CategoryColor(z)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), BorderThickness = new Thickness(1),
-                ToolTip = $"{symbol} · {z} · {Elements.Get(symbol)!.AverageMass.ToString("0.###", CultureInfo.InvariantCulture)} u",
                 Template = CellTemplate(),
             };
+            var mass = Elements.Get(symbol)!.AverageMass.ToString("0.###", CultureInfo.InvariantCulture);
+            LocBinding.Bind(b, FrameworkElement.ToolTipProperty, $"{symbol} · {z} · {mass.Replace('.', ',')} u", $"{symbol} · {z} · {mass} u");
             b.Click += (_, _) => Choose(symbol);
             Grid.SetRow(b, row - 1);
             Grid.SetColumn(b, col - 1);
@@ -179,6 +180,7 @@ public sealed class PeriodicTablePopup
         _typed!.Text = "";
         _popup!.PlacementTarget = target;
         _popup.Placement = placement;
+        _popup.VerticalOffset = placement == PlacementMode.Right && target is FrameworkElement f ? WindowFit.OffsetBeside(f, _popup.Child) : 0;
         _popup.IsOpen = true;
         _popup.Dispatcher.BeginInvoke(() => _typed.Focus(), System.Windows.Threading.DispatcherPriority.Input);
     }

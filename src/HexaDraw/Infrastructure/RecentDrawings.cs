@@ -15,6 +15,8 @@ public sealed record RecentEntry(string Id, string Name, string? FilePath, DateT
     public string DisplayName => FilePath is null && Number > 0 ? L.T("Sem título", "Untitled") + "-" + Number : Name;
 
     public string DataPath => Path.Combine(RecentDrawings.Folder, Id + DocumentFile.Extension);
+    /// <summary>Arquivo CDX de outro editor de onde o desenho veio: ao salvar, é sobre ele que se regrava, sem perder o que só ele tem.</summary>
+    public string SourcePath => Path.Combine(RecentDrawings.Folder, Id + ".cdxsrc");
     public string ThumbPath => Path.Combine(RecentDrawings.Folder, Id + ".png");
 
     /// <summary>Miniatura já lida do disco (o pré-carregamento preenche).</summary>
@@ -43,7 +45,7 @@ public static class RecentDrawings
 
     private sealed record Meta(string Name, string? FilePath, DateTime When, bool Unsaved, string Formula, int Number = 0);
 
-    private static List<RecentEntry> Load()
+    private static List<RecentEntry> Load(bool all = false)
     {
         var list = new List<RecentEntry>();
         try
@@ -62,7 +64,7 @@ public static class RecentDrawings
             }
         }
         catch { }
-        return list.OrderByDescending(e => e.When).Take(Max).ToList();
+        return list.OrderByDescending(e => e.When).Take(all ? int.MaxValue : Max).ToList();
     }
 
     /// <summary>Lê as miniaturas (pré-carregamento, para a tela inicial abrir pronta).</summary>
@@ -101,17 +103,29 @@ public static class RecentDrawings
             var formula = "";
             try { if (doc.Molecule.Atoms.Count > 0) formula = MolecularProperties.Of(doc.Molecule).Formula; } catch { }
             var entry = new RecentEntry(id, doc.DisplayName, doc.FilePath, DateTime.Now, doc.IsDirty, formula, doc.Number);
-            File.WriteAllText(entry.DataPath, DocumentFile.Serialize(doc.Molecule, doc.Style));
-            var png = ClipboardService.EncodePng(ClipboardService.RenderBitmap(doc.Molecule, doc.Style, 72, whiteBackground: true));
-            File.WriteAllBytes(entry.ThumbPath, png);
-            File.WriteAllText(Path.Combine(Folder, id + ".json"),
+            SafeFile.WriteText(entry.DataPath, DocumentFile.Serialize(doc.Molecule, doc.Style));
+            if (doc.Molecule.CdxSource is { } source) SafeFile.WriteBytes(entry.SourcePath, source);
+            else File.Delete(entry.SourcePath);
+            // Primeiro o que recupera o desenho; a miniatura pode falhar sem levar a entrada junto.
+            SafeFile.WriteText(Path.Combine(Folder, id + ".json"),
                 JsonSerializer.Serialize(new Meta(entry.Name, entry.FilePath, entry.When, entry.Unsaved, entry.Formula, entry.Number), Json));
+            try { SafeFile.WriteBytes(entry.ThumbPath, ClipboardService.EncodePng(ClipboardService.RenderBitmap(doc.Molecule, doc.Style, 72, whiteBackground: true, maxPixels: 4_000_000))); } catch { }
             entry.Thumbnail = ReadThumb(entry.ThumbPath);
 
-            var list = All.Where(e => e.Id != id).ToList();
+            // Relê a pasta: outra janela do programa pode ter guardado desenhos desde a última vez.
+            var known = All.ToDictionary(e => e.Id);
+            var list = Load(all: true).Where(e => e.Id != id).ToList();
+            foreach (var e in list) if (known.TryGetValue(e.Id, out var k)) e.Thumbnail = k.Thumbnail; else e.Thumbnail = ReadThumb(e.ThumbPath);
             list.Insert(0, entry);
-            foreach (var old in list.Skip(Max)) Delete(old.Id);
-            _cache = list.Take(Max).ToList();
+            // Passou do limite: saem primeiro os que já estão salvos num arquivo.
+            while (list.Count > Max)
+            {
+                var old = list.FindLastIndex(e => !e.Unsaved && e.FilePath is not null && e != entry);
+                if (old < 0) old = list.Count - 1;
+                Delete(list[old].Id);
+                list.RemoveAt(old);
+            }
+            _cache = list;
             Changed?.Invoke();
         }
         catch { }
@@ -121,6 +135,7 @@ public static class RecentDrawings
     public static Molecule Read(RecentEntry entry, out DrawingStyle style)
     {
         var mol = DocumentFile.Deserialize(File.ReadAllText(entry.DataPath), out style);
+        if (Settings.Current.CompatibilityMode && File.Exists(entry.SourcePath) && CdxCompat.HasOrigin(mol)) mol.CdxSource = File.ReadAllBytes(entry.SourcePath);
         return mol;
     }
 
@@ -141,7 +156,7 @@ public static class RecentDrawings
 
     private static void Delete(string id)
     {
-        foreach (var ext in new[] { DocumentFile.Extension, ".png", ".json" })
+        foreach (var ext in new[] { DocumentFile.Extension, ".png", ".json", ".cdxsrc" })
             try { File.Delete(Path.Combine(Folder, id + ext)); } catch { }
     }
 

@@ -146,7 +146,7 @@ public sealed class FormatPanel : Border
             var n = c.SetFillTransparency(_alpha.Value / 100);
             _status(n == 0
                 ? L.T("Selecione anéis com fundo ou formas preenchidas para mudar a transparência.", "Select rings with a background or filled shapes to change the transparency.")
-                : L.T($"Transparência {_alpha.Value:0}% em {n} fundo(s) e preenchimento(s).", $"Transparency {_alpha.Value:0}% on {n} background(s) and fill(s)."));
+                : L.T($"Transparência {_alpha.Value:0}% em ", $"Transparency {_alpha.Value:0}% on ") + L.N(n, "fundo ou preenchimento.", "fundos e preenchimentos.", "background or fill.", "backgrounds and fills."));
         };
         _alphaText.Text = "0%";
         _body.Children.Add(alphaRow);
@@ -161,7 +161,16 @@ public sealed class FormatPanel : Border
             return ok;
         }, "Formatação restaurada para a do estilo do documento.", "Formatting reset to the document style.");
         _body.Children.Add(reset);
+        foreach (var slider in new[] { _width, _alpha }) OneUndoStep(slider);
         Update();
+    }
+
+    /// <summary>Arrastar o controle conta como uma mudança só: um Ctrl+Z volta ao valor de antes.</summary>
+    private void OneUndoStep(Slider slider)
+    {
+        DrawingDocument? doc = null;
+        slider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => { doc = _canvas()?.Document; doc?.BeginGroup(); }));
+        slider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => { doc?.EndGroup(); doc = null; }));
     }
 
     private static Binding Loc(string pt, string en) => new(nameof(LocText.Value)) { Source = new LocText(pt, en) };
@@ -236,7 +245,11 @@ public sealed class FormatPanel : Border
             item.Click += (_, _) =>
             {
                 _font.Content = f;
-                Run(c => c.ApplyFormat(atom: a => a.Font = f == c.Document.Style.FontFamily ? null : f), $"Fonte {f} aplicada aos rótulos.", $"Font {f} applied to labels.");
+                Run(c =>
+                {
+                    var own = f == c.Document.Style.FontFamily ? null : f;
+                    return c.ApplyFormat(atom: a => a.Font = own, shape: s => { if (s.Kind == ShapeKind.Text) { s.Font = own; c.FitNote(s, new Point(Math.Min(s.X1, s.X2), Math.Min(s.Y1, s.Y2))); } });
+                }, $"Fonte {f} aplicada aos rótulos e textos.", $"Font {f} applied to labels and texts.");
             };
             menu.Items.Add(item);
         }
@@ -248,8 +261,11 @@ public sealed class FormatPanel : Border
         _fontSize = Math.Clamp(_fontSize + delta, 5, 48);
         _size.Text = $"{_fontSize:0} pt";
         var size = _fontSize;
-        Run(c => c.ApplyFormat(atom: a => a.FontSize = Math.Abs(size - c.Document.Style.FontSize * 72 / 96) < 0.01 ? null : size),
-            $"Rótulos em {size:0} pt.", $"Labels at {size:0} pt.");
+        Run(c =>
+        {
+            double? own = Math.Abs(size - c.Document.Style.FontSize * 72 / 96) < 0.01 ? null : size;
+            return c.ApplyFormat(atom: a => a.FontSize = own, shape: s => { if (s.Kind == ShapeKind.Text) { s.FontSize = own; c.FitNote(s, new Point(Math.Min(s.X1, s.X2), Math.Min(s.Y1, s.Y2))); } });
+        }, $"Rótulos e textos em {size:0} pt.", $"Labels and texts at {size:0} pt.");
     }
 
     private void ApplyColor(string? hex) => Run(c => c.ApplyFormat(a => a.Color = hex, b => b.Color = hex, r => r.Color = hex, s => s.Color = hex),
@@ -275,8 +291,8 @@ public sealed class FormatPanel : Border
         var n = c.FillRings(Faded(hex));
         _status(n == 0
             ? L.T("Nenhum anel inteiro na seleção.", "No complete ring in the selection.")
-            : hex is null ? L.T($"Fundo removido de {n} anel(is).", $"Background removed from {n} ring(s).")
-                          : L.T($"Fundo {hex} em {n} anel(is).", $"Background {hex} on {n} ring(s)."));
+            : hex is null ? L.T("Fundo removido de ", "Background removed from ") + L.N(n, "anel.", "anéis.", "ring.", "rings.")
+                          : L.T($"Fundo {hex} em ", $"Background {hex} on ") + L.N(n, "anel.", "anéis.", "ring.", "rings."));
     }
 
     private void Run(Func<MoleculeCanvas, bool> op, string pt, string en)
@@ -309,22 +325,25 @@ public sealed class FormatPanel : Border
             var labels = c.SelectedAtoms.Count(a => MoleculeRenderer.IsLabeled(c.Molecule, a));
             var rings = c.SelectedRings().Count;
             var parts = new List<string>();
-            if (bonds.Count > 0) parts.Add(L.T($"{bonds.Count} ligação(ões)", $"{bonds.Count} bond(s)"));
-            if (labels > 0) parts.Add(L.T($"{labels} rótulo(s)", $"{labels} label(s)"));
-            if (rings > 0) parts.Add(L.T($"{rings} anel(is)", $"{rings} ring(s)"));
-            if (c.SelectedArrows.Count > 0) parts.Add(L.T($"{c.SelectedArrows.Count} seta(s)", $"{c.SelectedArrows.Count} arrow(s)"));
+            if (bonds.Count > 0) parts.Add(L.N(bonds.Count, "ligação", "ligações", "bond", "bonds"));
+            if (labels > 0) parts.Add(L.N(labels, "rótulo", "rótulos", "label", "labels"));
+            if (rings > 0) parts.Add(L.N(rings, "anel", "anéis", "ring", "rings"));
+            if (c.SelectedArrows.Count > 0) parts.Add(L.N(c.SelectedArrows.Count, "seta", "setas", "arrow", "arrows"));
             var glass = c.SelectedShapes.Count(Glassware.IsApparatus);
-            var plain = c.SelectedShapes.Count - glass;
-            if (plain > 0) parts.Add(L.T($"{plain} forma(s)", $"{plain} shape(s)"));
-            if (glass > 0) parts.Add(L.T($"{glass} peça(s) de vidraria", $"{glass} glassware piece(s)"));
+            var texts = c.SelectedShapes.Count(s => s.Kind == ShapeKind.Text);
+            var plain = c.SelectedShapes.Count - glass - texts;
+            if (texts > 0) parts.Add(L.N(texts, "texto", "textos", "text", "texts"));
+            if (plain > 0) parts.Add(L.N(plain, "forma", "formas", "shape", "shapes"));
+            if (glass > 0) parts.Add(L.N(glass, "peça de vidraria", "peças de vidraria", "glassware piece", "glassware pieces"));
             _summary.Text = L.T("Selecionado: ", "Selected: ") + (parts.Count > 0 ? string.Join(", ", parts) : L.T("átomos", "atoms"));
             _width.Value = bonds.Select(b => b.Width ?? 1).FirstOrDefault(1);
             var fillColor = c.SelectedShapes.Select(s => s.Fill).FirstOrDefault(f => f is not null)
                 ?? c.Molecule.RingFills.FirstOrDefault(f => f.Atoms.All(c.SelectedAtoms.Contains))?.Color;
             _alpha.Value = Math.Round(MoleculeCanvas.TransparencyOf(fillColor) * 20) * 5;
             var first = c.SelectedAtoms.FirstOrDefault(a => MoleculeRenderer.IsLabeled(c.Molecule, a));
-            _font.Content = first?.Font ?? c.Document.Style.FontFamily;
-            _fontSize = first?.FontSize ?? Math.Round(c.Document.Style.FontSize * 72 / 96);
+            var note = first is null ? c.SelectedShapes.FirstOrDefault(s => s.Kind == ShapeKind.Text) : null;
+            _font.Content = first?.Font ?? note?.Font ?? c.Document.Style.FontFamily;
+            _fontSize = first?.FontSize ?? note?.FontSize ?? Math.Round(c.Document.Style.FontSize * 72 / 96);
             _size.Text = $"{_fontSize:0} pt";
         }
         finally { _syncing = false; }

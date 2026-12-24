@@ -48,7 +48,7 @@ public static partial class Diagnostics
         LastErrorType = ex.GetBaseException().GetType().Name;
         string trail;
         lock (Gate) trail = string.Join(" > ", Trail.TakeLast(12));
-        Append(ErrorsPath, $"[{DateTime.Now:s}] HexaDraw {AppVersion} | {WindowsVersion}{Environment.NewLine}{Clean(ex.ToString())}{Environment.NewLine}   ações: {trail}{Environment.NewLine}{Environment.NewLine}");
+        Append(ErrorsPath, $"[{DateTime.Now:s}] HexaDraw {AppVersion} | {WindowsVersion}{Environment.NewLine}{Clean(ex.ToString())}{Environment.NewLine}   {L.T("ações", "actions")}: {trail}{Environment.NewLine}{Environment.NewLine}");
     }
 
     /// <summary>
@@ -88,9 +88,9 @@ public static partial class Diagnostics
     internal static string Clean(string text)
     {
         text = SourcePath().Replace(text, "$1");
-        text = AnyPath().Replace(text, "<caminho>");
+        text = AnyPath().Replace(text, L.T("<caminho>", "<path>"));
         text = Email().Replace(text, "<e-mail>");
-        foreach (var (name, mark) in new[] { (Environment.UserName, "<usuário>"), (Environment.MachineName, "<computador>") })
+        foreach (var (name, mark) in new[] { (Environment.UserName, L.T("<usuário>", "<user>")), (Environment.MachineName, L.T("<computador>", "<computer>")) })
             if (name.Length > 2) text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(name)}(?!\w)", mark, RegexOptions.IgnoreCase);
         return text;
     }
