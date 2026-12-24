@@ -39,7 +39,7 @@ public static class Editing
     }
 
     /// <summary>Quanto a ligação que cruza o anel entra nele e quanto sai, em comprimentos de ligação.</summary>
-    public const double CrossIn = 0.4, CrossOut = 1.05;
+    public const double CrossIn = 0.3, CrossOut = 0.85;
 
     /// <summary>
     /// Direção exatamente perpendicular à ligação do anel, para fora dele. Null fora de anel ou quando a ligação é dividida

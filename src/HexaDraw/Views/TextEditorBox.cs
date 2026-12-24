@@ -26,8 +26,16 @@ public sealed class TextEditorBox : Border
     private readonly bool _singleLine;
     private bool _closed;
 
-    /// <summary>O usuário pôs ou tirou índices à mão: o texto fica como ele deixou, sem a interpretação por cima.</summary>
-    public bool HandShifts { get; set; }
+    /// <summary>O usuário pôs ou tirou índices à mão: esses trechos ficam como ele deixou, sem a interpretação por cima.</summary>
+    public bool HandShifts { get => _handShifts; set { _handShifts = value; if (value) KeepAll(); } }
+    private bool _handShifts;
+
+    // Letra a letra, o que a interpretação pode mexer: Free (segue a regra), Hand (formato do usuário) ou Minus (hífen que
+    // virou sinal de menos e volta a ser hífen se a palavra deixar de ser um íon).
+    private enum Keep { Free, Hand, Minus }
+    private List<(char Ch, Keep Keep)> _known = [];
+    private bool _busy;
+    private bool _handTyping;
 
     internal void ToggleShiftForTest(int start, int length, bool sub)
     {
@@ -39,6 +47,18 @@ public sealed class TextEditorBox : Border
     private bool _menuOpen;
 
     internal void SetTextForTest(string text) => Load(text);
+    /// <summary>Digita pelo mesmo caminho do teclado ('\b' apaga, '\n' quebra a linha).</summary>
+    internal void TypeForTest(string text)
+    {
+        foreach (var c in text)
+        {
+            if (c == '\n') EditingCommands.EnterParagraphBreak.Execute(null, _box);
+            else if (c == '\b') EditingCommands.Backspace.Execute(null, _box);
+            else _box.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, new TextComposition(InputManager.Current, _box, c.ToString())) { RoutedEvent = TextCompositionManager.TextInputEvent });
+            Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => { });
+        }
+    }
+    internal void CaretToEndForTest() => _box.CaretPosition = _box.Document.ContentEnd;
     internal FrameworkElement BarForTest => (FrameworkElement)_barPopup.Child;
 
     public string FontName { get; private set; }
@@ -68,8 +88,8 @@ public sealed class TextEditorBox : Border
         BorderThickness = new Thickness(1.5);
         Padding = new Thickness(6, 3, 6, 3);
         SetResourceReference(BorderBrushProperty, "B.Accent");
-        Background = Brushes.White;
-        Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.22, Direction = 270 };
+        // Um pouco transparente: dá para ver as ligações por trás enquanto se escreve. Sem sombra, que apareceria pelo fundo.
+        Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF));
         _box = new RichTextBox
         {
             BorderThickness = new Thickness(0), Background = Brushes.Transparent, MinWidth = 60, AcceptsReturn = true,
@@ -81,7 +101,7 @@ public sealed class TextEditorBox : Border
         Load(markup);
         ApplyWholeStyle();
         _box.PreviewKeyDown += OnKey;
-        _box.TextChanged += (_, _) => Resize();
+        _box.TextChanged += OnTextChanged;
         _barPopup.PlacementTarget = this;
         _barPopup.Child = BuildBar();
         Loaded += (_, _) =>
@@ -137,6 +157,110 @@ public sealed class TextEditorBox : Border
         _box.CaretPosition = _box.Document.ContentEnd;
     }
 
+    // ------------------------------------------------------------------ interpretação enquanto se escreve
+
+    private sealed record Cell(Run? Run, int At, char Ch, int Shift);
+
+    /// <summary>As letras do documento, na ordem, com o parágrafo e a quebra de linha como '\n'.</summary>
+    private List<Cell> Cells()
+    {
+        var cells = new List<Cell>();
+        void Walk(InlineCollection inlines, int shift)
+        {
+            foreach (var inline in inlines)
+            {
+                var s = inline.BaselineAlignment switch { BaselineAlignment.Subscript => -1, BaselineAlignment.Superscript => 1, _ => shift };
+                if (inline is Run r) for (var i = 0; i < r.Text.Length; i++) cells.Add(new Cell(r, i, r.Text[i], s));
+                else if (inline is Span span) Walk(span.Inlines, s);
+                else if (inline is LineBreak) cells.Add(new Cell(null, 0, '\n', 0));
+            }
+        }
+        foreach (var block in _box.Document.Blocks)
+        {
+            if (cells.Count > 0) cells.Add(new Cell(null, 0, '\n', 0));
+            if (block is Paragraph p) Walk(p.Inlines, 0);
+        }
+        return cells;
+    }
+
+    private void KeepAll() => _known = [.. Cells().Select(c => (c.Ch, Keep.Hand))];
+
+    /// <summary>Texto posto pelo programa: o índice que a interpretação não poria é do usuário e não muda.</summary>
+    private void Remember()
+    {
+        var cells = Cells();
+        var auto = ChemText.Shifts(string.Concat(cells.Select(c => c.Ch)));
+        _known = [.. cells.Select((c, i) => (c.Ch, c.Shift != 0 && c.Shift != auto[i] ? Keep.Hand : c.Ch == '−' && c.Shift > 0 ? Keep.Minus : Keep.Free))];
+    }
+
+    private void OnTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_busy) return;
+        _busy = true;
+        // Desfazer devolve o que estava antes; mexer nele aqui prenderia o Ctrl+Z.
+        try { Live(apply: Toggles.Active && e.UndoAction is not (UndoAction.Undo or UndoAction.Redo)); }
+        catch (Exception ex) { App.LogError(ex); }
+        finally { _busy = false; }
+        Resize();
+    }
+
+    /// <summary>Acompanha o que foi digitado e, com a interpretação ligada, põe índices e cargas na hora (CH3 → CH₃).</summary>
+    private void Live(bool apply)
+    {
+        var cells = Cells();
+        // O que mudou fica entre o começo e o fim iguais aos de antes; o resto guarda a marca que tinha.
+        int start = 0, end = 0, most = Math.Min(cells.Count, _known.Count);
+        while (start < most && cells[start].Ch == _known[start].Ch) start++;
+        while (end < most - start && cells[^(end + 1)].Ch == _known[^(end + 1)].Ch) end++;
+        var known = new List<(char Ch, Keep Keep)>(cells.Count);
+        for (var i = 0; i < cells.Count; i++)
+            known.Add(i < start ? _known[i] : i >= cells.Count - end ? _known[_known.Count - (cells.Count - i)] : (cells[i].Ch, _handTyping && cells[i].Shift != 0 ? Keep.Hand : Keep.Free));
+        _known = known;
+        if (apply)
+        {
+            var auto = ChemText.Shifts(string.Concat(cells.Select(c => c.Ch)));
+            var edits = new List<(TextRange Range, int Shift, string? Text)>();
+            for (var i = 0; i < cells.Count; i++)
+            {
+                if (cells[i].Run is not { } run || known[i].Keep == Keep.Hand) continue;
+                var ch = cells[i].Ch;
+                if (auto[i] > 0 && ch == '-') { ch = '−'; known[i] = (ch, Keep.Minus); }
+                else if (auto[i] <= 0 && known[i].Keep == Keep.Minus) { ch = '-'; known[i] = (ch, Keep.Free); }
+                if (cells[i].Shift == auto[i] && ch == cells[i].Ch) continue;
+                edits.Add((new TextRange(run.ContentStart.GetPositionAtOffset(cells[i].At)!, run.ContentStart.GetPositionAtOffset(cells[i].At + 1)!), auto[i], ch == cells[i].Ch ? null : ch.ToString()));
+            }
+            if (edits.Count > 0)
+            {
+                _box.BeginChange();
+                try
+                {
+                    foreach (var (range, shift, text) in edits)
+                    {
+                        if (text is not null)
+                        {
+                            var here = _box.Selection.IsEmpty && _box.CaretPosition.CompareTo(range.End) == 0;
+                            range.Text = text;
+                            if (here) _box.CaretPosition = range.End;
+                        }
+                        range.ApplyPropertyValue(Inline.BaselineAlignmentProperty, shift < 0 ? BaselineAlignment.Subscript : shift > 0 ? BaselineAlignment.Superscript : BaselineAlignment.Baseline);
+                    }
+                }
+                finally { _box.EndChange(); }
+            }
+        }
+        SizeShifts();
+    }
+
+    /// <summary>Índices e cargas menores que o resto, como no desenho.</summary>
+    private void SizeShifts()
+    {
+        foreach (var group in Cells().Where(c => c.Run is not null).GroupBy(c => c.Run!).ToList())
+        {
+            if (group.First().Shift != 0) { var small = _box.FontSize * 0.72; if (Math.Abs(group.Key.FontSize - small) > 0.01) group.Key.FontSize = small; }
+            else if (group.Key.ReadLocalValue(TextElement.FontSizeProperty) != DependencyProperty.UnsetValue) group.Key.ClearValue(TextElement.FontSizeProperty);
+        }
+    }
+
     private void Resize()
     {
         var text = new TextRange(_box.Document.ContentStart, _box.Document.ContentEnd).Text;
@@ -150,6 +274,10 @@ public sealed class TextEditorBox : Border
         _box.FontSize = Math.Max(8, FontPoints * 96 / 72 * _zoom);
         foreach (var block in _box.Document.Blocks) block.TextAlignment = Align switch { 1 => TextAlignment.Center, 2 => TextAlignment.Right, _ => TextAlignment.Left };
         _box.Foreground = MoleculeRenderer.BrushOf(Color) is { } b ? b : Brushes.Black;
+        var was = _busy;
+        _busy = true;
+        try { SizeShifts(); }
+        finally { _busy = was; }
         Resize();
     }
 
@@ -157,13 +285,21 @@ public sealed class TextEditorBox : Border
 
     private void Load(string? markup)
     {
-        _box.Document.Blocks.Clear();
-        foreach (var line in RichText.Parse(markup))
+        _busy = true;
+        try
         {
-            var para = new Paragraph { Margin = new Thickness(0) };
-            foreach (var p in line) para.Inlines.Add(MakeRun(p));
-            _box.Document.Blocks.Add(para);
+            _box.Document.Blocks.Clear();
+            foreach (var line in RichText.Parse(markup))
+            {
+                var para = new Paragraph { Margin = new Thickness(0) };
+                foreach (var p in line) para.Inlines.Add(MakeRun(p));
+                _box.Document.Blocks.Add(para);
+            }
+            Remember();
+            SizeShifts();
         }
+        finally { _busy = false; }
+        Resize();
     }
 
     private static Run MakeRun(TextPiece p)
@@ -319,6 +455,13 @@ public sealed class TextEditorBox : Border
         menu.IsOpen = true;
     }
 
+    private static TextBlock Icon(string glyph)
+    {
+        var t = new TextBlock { Text = glyph, FontSize = 13 };
+        t.SetResourceReference(TextBlock.FontFamilyProperty, "F.Icons");
+        return t;
+    }
+
     private static Border Sep()
     {
         var b = new Border { Width = 1, Margin = new Thickness(6, 4, 6, 4) };
@@ -358,12 +501,22 @@ public sealed class TextEditorBox : Border
         button = Base(swatch, "Cor do texto", "Text color", () =>
         {
             var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+            void Pick(string hex) { Color = hex == "#000000" ? null : hex; swatch.Background = MoleculeRenderer.BrushOf(hex); ApplyWholeStyle(); }
             foreach (var (hex, pt, en) in new[] { ("#000000", "Preto", "Black"), ("#1F6FD1", "Azul", "Blue"), ("#C62828", "Vermelho", "Red"), ("#1E8E4F", "Verde", "Green"), ("#7B3FB5", "Roxo", "Purple"), ("#E07B12", "Laranja", "Orange"), ("#6B7280", "Cinza", "Gray") })
             {
                 var item = new MenuItem { Header = L.T(pt, en), Icon = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(2), Background = MoleculeRenderer.BrushOf(hex) } };
-                item.Click += (_, _) => { Color = hex == "#000000" ? null : hex; swatch.Background = MoleculeRenderer.BrushOf(hex); ApplyWholeStyle(); _box.Focus(); };
+                item.Click += (_, _) => { Pick(hex); _box.Focus(); };
                 menu.Items.Add(item);
             }
+            var other = new MenuItem { Header = L.T("Outra cor…", "Other color…"), Icon = Icon("\uE790") };
+            // Abre depois que o menu terminou de fechar e devolveu o foco.
+            other.Click += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
+            {
+                if (_closed) return;
+                _menuOpen = true;
+                ColorPicker.Shared.Open(button, Color ?? "#000000", Pick, () => { _menuOpen = false; _box.Focus(); });
+            });
+            menu.Items.Add(other);
             _menuOpen = true;
             menu.Closed += (_, _) => { _menuOpen = false; _box.Focus(); };
             menu.IsOpen = true;
@@ -373,14 +526,31 @@ public sealed class TextEditorBox : Border
 
     private void ToggleShift(BaselineAlignment target)
     {
-        HandShifts = true;
+        _handShifts = true;
         var sel = _box.Selection;
-        var current = sel.GetPropertyValue(Inline.BaselineAlignmentProperty);
-        sel.ApplyPropertyValue(Inline.BaselineAlignmentProperty, current is BaselineAlignment b && b == target ? BaselineAlignment.Baseline : target);
+        var off = sel.GetPropertyValue(Inline.BaselineAlignmentProperty) is BaselineAlignment b && b == target;
+        if (sel.IsEmpty) _handTyping = !off;   // vale para o que for digitado daqui em diante
+        else
+        {
+            // Só o trecho escolhido fica preso; o resto do texto continua sendo interpretado.
+            var cells = Cells();
+            for (var i = 0; i < cells.Count && i < _known.Count; i++)
+                if (cells[i].Run is { } run && run.ContentStart.GetPositionAtOffset(cells[i].At) is { } at && at.CompareTo(sel.Start) >= 0 && at.CompareTo(sel.End) < 0)
+                    _known[i] = (_known[i].Ch, Keep.Hand);
+        }
+        sel.ApplyPropertyValue(Inline.BaselineAlignmentProperty, off ? BaselineAlignment.Baseline : target);
     }
 
     /// <summary>Aplica a formatação química no trecho selecionado (ou no texto todo, sem seleção).</summary>
     private void ChemFormatSelection()
+    {
+        _busy = true;
+        try { ChemFormatNow(); HandShifts = true; SizeShifts(); }
+        finally { _busy = false; }
+        Resize();
+    }
+
+    private void ChemFormatNow()
     {
         var range = _box.Selection.IsEmpty ? new TextRange(_box.Document.ContentStart, _box.Document.ContentEnd) : new TextRange(_box.Selection.Start, _box.Selection.End);
         var lines = range.Text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');

@@ -260,6 +260,7 @@ public partial class MainWindow : Window
         catch { }
         try { Dialog.Warm(); } catch { }
         try { Views.PeriodicTablePopup.Shared.Warm(); } catch { }
+        try { Views.ColorPicker.Shared.Warm(); } catch { }
         try { SettingsWin.Warm(); CompatWin.Warm(); ReportWin.Warm(); } catch { }   // janela de Configurações e explicação do modo de compatibilidade
     }
 
@@ -883,6 +884,7 @@ public partial class MainWindow : Window
             entry.Icon = Dot(color);
             liquid.Items.Add(entry);
         }
+        liquid.Items.Add(item("Outra cor…", "Other color…", "", (_, _) => ColorPicker.Shared.Open(null, null, hex => Canvas.SetLiquid(hex)), "\uE790"));
         Add(liquid, "liquid");
         var level = item("Nível do líquido", "Liquid level", "", (_, _) => { }, "");
         foreach (var l in new[] { 0.15, 0.3, 0.45, 0.6, 0.75, 0.9 })
@@ -903,6 +905,7 @@ public partial class MainWindow : Window
             entry.Icon = Dot(color);
             solid.Items.Add(entry);
         }
+        solid.Items.Add(item("Outra cor…", "Other color…", "", (_, _) => ColorPicker.Shared.Open(null, null, hex => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part) is { Inner: not null, LiquidOnly: false }) s.Solid = hex; })), "\uE790"));
         Add(solid, "solid");
         var amount = item("Quantidade de sólido", "Amount of solid", "", (_, _) => { }, "");
         foreach (var l in new[] { 0.1, 0.2, 0.3, 0.45, 0.6, 0.8 })
@@ -939,6 +942,7 @@ public partial class MainWindow : Window
                 entry.Icon = Dot(hex);
                 menu.Items.Add(entry);
             }
+            menu.Items.Add(item("Outra cor…", "Other color…", "", (_, _) => ColorPicker.Shared.Open(null, null, hex => Canvas.ApplyFormat(shape: s => set(s, hex))), "\uE790"));
             return menu;
         }
         Add(Colors("Cor do vidro ou do corpo", "Glass or body color", "\uE790", (s, hex) => { if (Glassware.IsApparatus(s)) s.Fill = hex; },

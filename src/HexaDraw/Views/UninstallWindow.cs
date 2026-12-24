@@ -61,6 +61,7 @@ public sealed class UninstallWindow : Window
         _track.SetResourceReference(Border.BackgroundProperty, "B.Border");
         _fill.SetResourceReference(Border.BackgroundProperty, "B.Accent");
         _track.Child = _fill;
+        RunningBar.Attach(_track, _fill);
         _wipe.Content = L.T("Apagar também as minhas configurações, estilos e desenhos recentes", "Also delete my settings, styles and recent drawings");
         _wipe.SetResourceReference(ForegroundProperty, "B.Text");
 
@@ -126,9 +127,7 @@ public sealed class UninstallWindow : Window
             L.T("Tirando o registro do Word e do PowerPoint e os atalhos.", "Removing the Word and PowerPoint registration and the shortcuts."));
         _wipe.Visibility = Visibility.Collapsed;
         _track.Visibility = Visibility.Visible;
-        var move = new TranslateTransform();
-        _fill.RenderTransform = move;
-        move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-90, 470, TimeSpan.FromSeconds(1.1)) { RepeatBehavior = RepeatBehavior.Forever });
+        RunningBar.Start(_track, _fill);
         await Task.Run(() =>
         {
             try { if (Services.Ole.OleRegistration.CdxCompatibility) Services.Ole.OleRegistration.SetCdxCompatibility(false); } catch { }
@@ -138,6 +137,7 @@ public sealed class UninstallWindow : Window
         });
         await Task.Delay(700);
         Started = Services.InstallTasks.StartUninstall();
+        RunningBar.Stop(_fill);
         _track.Visibility = Visibility.Collapsed;
         State("\uEB51", "B.Accent", L.T("Obrigado por usar o HexaDraw", "Thank you for using HexaDraw"),
             L.T("O HexaDraw está sendo removido e termina sozinho em alguns segundos. Se quiser voltar, a versão mais nova está sempre em thgdsrbranjos.github.io/hexa-draw.",

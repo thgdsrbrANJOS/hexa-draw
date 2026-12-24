@@ -42,6 +42,8 @@ public sealed class Settings
     public bool CompatibilityMode { get; set; } = true;
     /// <summary>Guardar o texto de verdade (e não só o molde) quando o usuário corrige a interpretação de um texto. Desligado de início.</summary>
     public bool RecordLabelText { get; set; }
+    /// <summary>Últimas cores escolhidas no seletor de cores (#RRGGBB), da mais nova para a mais antiga.</summary>
+    public List<string> RecentColors { get; set; } = [];
     /// <summary>Versão dos termos de uso já aceita no assistente da primeira abertura (0 = ainda não).</summary>
     public int TermsAccepted { get; set; }
 

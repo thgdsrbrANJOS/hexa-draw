@@ -45,6 +45,12 @@ public static partial class SelfTest
             File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
             return;
         }
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "197")
+        {
+            Run197Tests(main, folder, report);
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "196")
         {
             Run196Tests(main, folder, report);

@@ -78,6 +78,9 @@ public static class MenuToggle
         button.Click += (_, _) => popup.IsOpen = button.IsChecked == true;
     }
 
+    /// <summary>Aviso de quem abre um painel compartilhado (o seletor de cores): ele acabou de fechar para este botão.</summary>
+    public static void NoteClosed(UIElement button) => Closed(button);
+
     private static void Closed(UIElement button)
     {
         var s = Of(button);

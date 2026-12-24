@@ -53,6 +53,7 @@ public sealed class UpdateWindow : Window
         _fill.SetResourceReference(Border.BackgroundProperty, "B.Accent");
         _percent.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         _track.Child = _fill;
+        RunningBar.Attach(_track, _fill);
         _track.SizeChanged += (_, _) => { if (!_indeterminate) SetFill(_lastFraction); };
 
         var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/logo-64.png")), Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0) };
@@ -95,6 +96,7 @@ public sealed class UpdateWindow : Window
 
     private bool _reallyClose;
     private double _lastFraction;
+    internal (Border Track, Border Fill) BarForTest => (_track, _fill);
 
     internal void CloseForGood() { _reallyClose = true; Close(); }
 
@@ -127,16 +129,11 @@ public sealed class UpdateWindow : Window
         _percent.Visibility = show && fraction is not null ? Visibility.Visible : Visibility.Collapsed;
         _indeterminate = show && fraction is null;
         // A barra que corre não pode ficar animando escondida: animação ligada faz o WPF redesenhar o tempo todo.
-        if (_fill.RenderTransform is TranslateTransform running) running.BeginAnimation(TranslateTransform.XProperty, null);
-        _fill.RenderTransform = Transform.Identity;
+        RunningBar.Stop(_fill);
         if (!show) return;
         if (fraction is { } f) { SetFill(f); return; }
         // Sem porcentagem: um trecho verde corre pela barra.
-        _fill.BeginAnimation(WidthProperty, null);
-        _fill.Width = 90;
-        var move = new TranslateTransform();
-        _fill.RenderTransform = move;
-        move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-90, 412, TimeSpan.FromSeconds(1.2)) { RepeatBehavior = RepeatBehavior.Forever });
+        RunningBar.Start(_track, _fill);
     }
 
     private void State(string glyph, string title, string message, string accent = "B.Accent")

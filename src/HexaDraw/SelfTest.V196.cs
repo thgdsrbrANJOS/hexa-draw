@@ -49,7 +49,7 @@ public static partial class SelfTest
             var middle = chosen.A.Position + along / 2;
             check(Math.Abs(along * cross) < 1e-6, $"anel de {n}: não ficou a 90°");
             check(Math.Abs(Vector.CrossProduct(cross, middle - anchor.Position)) < 1e-6, $"anel de {n}: não passa pelo meio");
-            check((tip.Position - middle).Length > 0.9, $"anel de {n}: R1 colado no anel");
+            check((tip.Position - middle).Length is > 0.8 and < 0.9, $"anel de {n}: R1 colado no anel");
         }
         c.UpdateLayout();
         SnapshotVisual(c, Path.Combine(folder, "ligacao-perpendicular.png"));

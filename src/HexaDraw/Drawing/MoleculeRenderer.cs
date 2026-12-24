@@ -28,6 +28,8 @@ public sealed class DrawOptions
     public IReadOnlySet<Atom>? Moving { get; init; }
     public IReadOnlySet<Arrow>? MovingArrows { get; init; }
     public bool MovingOnly { get; init; }
+    /// <summary>Texto ou átomo com o editor aberto por cima: o rótulo não é desenhado, porque o fundo do editor deixa ver a página.</summary>
+    public object? Editing { get; init; }
 }
 
 /// <summary>
@@ -39,6 +41,7 @@ public static partial class MoleculeRenderer
 {
     [ThreadStatic] private static Brush? _ink;
     [ThreadStatic] private static DrawingPalette? _palette;
+    [ThreadStatic] private static object? _editing;
     private static Brush Ink => _ink ?? Brushes.Black;
     private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xD1, 0x34, 0x38));
 
@@ -226,6 +229,7 @@ public static partial class MoleculeRenderer
         _standard = StandardLabels(mol, style);
         _circled = CircledAromatics(mol);
         _palette = options.Palette;
+        _editing = options.Editing;
         _ink = options.Palette.InkBrush;
         var k = style.BondLength;
         Point P(Atom a) => new(a.X * k, a.Y * k);
@@ -351,7 +355,7 @@ public static partial class MoleculeRenderer
         foreach (var atom in mol.Atoms)
         {
             if (!Keep(moving?.Contains(atom) == true)) continue;
-            if (IsLabeled(mol, atom)) DrawLabel(dc, mol, atom, style, P(atom) + LabelShift(mol, atom, style, P), options.PixelsPerDip);
+            if (IsLabeled(mol, atom) && !ReferenceEquals(atom, _editing)) DrawLabel(dc, mol, atom, style, P(atom) + LabelShift(mol, atom, style, P), options.PixelsPerDip);
             if (atom.LonePairs > 0 || (atom.Radicals > 0 && !(atom.Charge != 0 && atom.Radicals == 1))) DrawElectrons(dc, mol, atom, style, P(atom));
             if (options.ShowValenceErrors && _verbatim?.Contains(atom) != true && IsWrong(mol, atom)) DrawSquiggle(dc, mol, atom, style, P(atom), labelRadius);
         }
@@ -844,6 +848,7 @@ public static partial class MoleculeRenderer
 
     private static void DrawShape(DrawingContext dc, Shape s, DrawingStyle style, Brush? highlight, bool gasHose = false)
     {
+        if (ReferenceEquals(s, _editing)) return;
         var k = style.BondLength;
         if (s.Kind == ShapeKind.Hose)
         {

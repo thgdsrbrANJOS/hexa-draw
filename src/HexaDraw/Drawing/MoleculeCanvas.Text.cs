@@ -98,6 +98,7 @@ public sealed partial class MoleculeCanvas
     }
 
     private Views.TextEditorBox? _labelEditor;
+    private Atom? _editingAtom;
 
     /// <summary>
     /// Rótulo de um átomo, com a mesma barra de formatação das caixas de texto: símbolo (N, Cl), grupo (CH3, OH-) ou
@@ -117,10 +118,12 @@ public sealed partial class MoleculeCanvas
         SetLeft(editor, s.X - 14);
         SetTop(editor, s.Y - style.FontSize * _zoom * 0.75 - 5);
         _labelEditor = editor;
+        _editingAtom = atom;
+        InvalidateVisual();
         editor.Done += markup =>
         {
             Children.Remove(editor);
-            if (_labelEditor == editor) _labelEditor = null;
+            if (_labelEditor == editor) { _labelEditor = null; _editingAtom = null; InvalidateVisual(); }
             if (markup is not null) ApplyLabelText(atom, point, markup, editor);
             Focus();
         };

@@ -198,49 +198,21 @@ public sealed class FormatPanel : Border
         return b;
     }
 
-    /// <summary>Botão "outra cor": abre um campo para digitar #RRGGBB.</summary>
+    /// <summary>Botão "outra cor": abre o seletor de cores.</summary>
     private Button CustomButton(Action<string?> apply)
     {
         var icon = new TextBlock { Text = "", FontSize = 14, Width = 20, Height = 20, TextAlignment = TextAlignment.Center, Padding = new Thickness(0, 2, 0, 0) };
         icon.SetResourceReference(StyleProperty, "Icon");
         var b = new Button { Content = icon, Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(3) };
         b.SetResourceReference(StyleProperty, "TileButton");
-        b.SetBinding(ToolTipProperty, Loc("Outra cor (#RRGGBB)", "Other color (#RRGGBB)"));
+        b.SetBinding(ToolTipProperty, Loc("Outra cor: escolher no quadro, por R, G e B ou pelo código", "Other color: pick on the board, by R, G and B or by code"));
+        string? last = null;
         b.Click += (_, _) =>
         {
             if (MenuToggle.JustClosed(b)) return;
-            var box = new TextBox { Text = "#", Width = 110, Margin = new Thickness(0, 0, 6, 0), FontFamily = new FontFamily("Consolas") };
-            var ok = new Button();
-            ok.SetResourceReference(StyleProperty, "AccentButton");
-            box.SetResourceReference(StyleProperty, "FluentTextBox");
-            ok.SetBinding(ContentControl.ContentProperty, Loc("Aplicar", "Apply"));
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10) };
-            row.Children.Add(box);
-            row.Children.Add(ok);
-            var card = new Border { Child = row, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
-            card.SetResourceReference(Border.BackgroundProperty, "B.Menu");
-            card.SetResourceReference(Border.BorderBrushProperty, "B.MenuBorder");
-            var popup = new Popup { Child = card, PlacementTarget = b, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true };
-            MenuToggle.Watch(b, popup);
-            void Go()
-            {
-                var text = box.Text.Trim();
-                if (!text.StartsWith('#')) text = "#" + text;
-                if (MoleculeRenderer.BrushOf(text) is null)
-                {
-                    _status(L.T("Cor inválida: use #RRGGBB, por exemplo #FFD6D6.", "Invalid color: use #RRGGBB, for example #FFD6D6."));
-                    return;
-                }
-                popup.IsOpen = false;
-                apply(text.ToUpperInvariant());
-            }
-            ok.Click += (_, _) => Go();
-            box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Go(); };
-            _body.Children.Add(popup);
-            popup.Closed += (_, _) => _body.Children.Remove(popup);
-            popup.IsOpen = true;
-            box.Focus();
-            box.CaretIndex = box.Text.Length;
+            b.IsHitTestVisible = false;   // o clique seguinte no botão só fecha
+            ColorPicker.Shared.Open(b, last, hex => { last = hex; apply(hex); },
+                () => { MenuToggle.NoteClosed(b); Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => b.IsHitTestVisible = true); });
         };
         return b;
     }

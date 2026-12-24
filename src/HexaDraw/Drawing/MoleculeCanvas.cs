@@ -1162,6 +1162,7 @@ public sealed partial class MoleculeCanvas : Canvas
                         SelectedArrows = _selectedArrows,
                         SelectedShapes = _selectedShapes,
                         SelectedHaptos = _selectedHaptos,
+                        Editing = (object?)_editingNote ?? _editingAtom,
                         Highlight = new SolidColorBrush(Color.FromArgb(0x48, accentColor.R, accentColor.G, accentColor.B)),
                         HoverBrush = overlay.HoverBrush,
                         PixelsPerDip = ppd,
