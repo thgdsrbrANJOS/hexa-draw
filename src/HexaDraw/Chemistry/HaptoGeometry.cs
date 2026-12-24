@@ -7,6 +7,67 @@ namespace HexaDraw.Chemistry;
 /// </summary>
 public static class HaptoGeometry
 {
+    /// <summary>
+    /// Distância média metal–carbono de um areno η⁶ (Å); null quando não há valor conferido e vale a tabela geral. O Cp e o benzeno
+    /// ficam a distâncias diferentes do mesmo metal. Cristais: Cr(C6H6)2 2,14, com carbonilas 2,22; [Fe(C6H6)2]2+ (Fe–centro 1,585);
+    /// [Ni(C6H6)2]2+ 2,25–2,27; arenos de Ru 2,20–2,21; bis(naftaleno)molibdênio 2,22–2,34. Ti, V e Mn: DFT (Organometallics 2024, 43, 2981).
+    /// </summary>
+    private static double? AreneDistance(string metal, bool alone) => metal switch
+    {
+        "Ti" => 2.25, "V" => 2.19, "Cr" => alone ? 2.22 : 2.14, "Mn" => 2.18, "Fe" => 2.11, "Ni" => 2.26, "Mo" => 2.27, "Ru" => 2.21,
+        _ => null,
+    };
+
+    /// <summary>Distância metal–carbono de um ligante háptico: arenos (η⁶) têm a sua; o resto usa a tabela geral.</summary>
+    public static double Distance(Structure3D s, int metal, int[] group)
+    {
+        var e = s.Atoms[metal].Element;
+        if (group.Length != 6 || Cycle(s, group) is null) return Distance(e);
+        return AreneDistance(e, s.SigmaNeighbors(metal).Any()) ?? Distance(e);
+    }
+
+    /// <summary>
+    /// Arenos η⁴: quatro carbonos seguidos ligados ao metal e dois livres. O anel perde a aromaticidade e dobra: o dieno fica
+    /// no metal e a dupla livre se afasta.
+    /// </summary>
+    public static List<(int Metal, int[] Bound, int[] Free)> FoldedRings(Structure3D s)
+    {
+        var result = new List<(int, int[], int[])>();
+        List<int[]>? rings = null;
+        for (var m = 0; m < s.Atoms.Count; m++)
+        {
+            if (!s.Atoms[m].IsMetal) continue;
+            foreach (var g in Groups(s, m).Where(g => g.Length == 4))
+                foreach (var ring in (rings ??= s.Rings()).Where(r => r.Length == 6 && g.All(r.Contains)))
+                {
+                    var at = Enumerable.Range(0, 6).FirstOrDefault(k => !g.Contains(ring[k]) && !g.Contains(ring[(k + 1) % 6]), -1);
+                    if (at < 0 || ring.Any(i => s.Atoms[i].Element != "C")) continue;
+                    int[] free = [ring[at], ring[(at + 1) % 6]];
+                    if (free.Any(i => s.BondsOf(i).Any(b => b.Hapto))) continue;
+                    result.Add((m, Enumerable.Range(2, 4).Select(k => ring[(at + k) % 6]).ToArray(), free));
+                }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Distância do metal aos dois carbonos livres de um areno η⁴: uns 0,75 Å além dos ligados. Calibrada para dar a dobra que o
+    /// GFN1 calcula em (η⁶-C6H6)(η⁴-C6H6) de Fe (27°) e de Ru (37°).
+    /// </summary>
+    public static double FreeDistance(double bound) => bound + 0.75;
+
+    /// <summary>No areno η⁴ as duplas são duas no dieno e uma nos carbonos livres, seja qual for a forma de Kekulé desenhada.</summary>
+    internal static void DieneBonds(Structure3D s)
+    {
+        foreach (var (_, bound, free) in FoldedRings(s))
+        {
+            int[] ring = [.. free, .. bound];
+            var bonds = Enumerable.Range(0, 6).Select(k => s.FindBond(ring[k], ring[(k + 1) % 6])!).ToArray();
+            if (bonds.Count(b => b.Order == 2) != 3) continue;
+            for (var k = 0; k < 6; k++) bonds[k].Order = k % 2 == 0 ? 2 : 1;
+        }
+    }
+
     /// <summary>Distância média metal–carbono do anel (Å), de estruturas de raios X e difração de elétrons.</summary>
     public static double Distance(string metal) => metal switch
     {
@@ -164,7 +225,7 @@ public static class HaptoGeometry
             sy = radius / Math.Max(0.2, order.Max(i => Math.Abs((start[i] - c).Dot(w0))));
         }
         (double P, double Q) Flat(V3 p) => ((p - c).Dot(v0) * sx, -(p - c).Dot(w0) * sy);
-        var d = Distance(s.Atoms[m].Element);
+        var d = Distance(s, m, group);
         var center = o + axis * Math.Sqrt(Math.Max(1.0, d * d - radius * radius));
         V3 Map(V3 p) { var (a, b) = Flat(p); return center + v1 * a + z * b; }
 

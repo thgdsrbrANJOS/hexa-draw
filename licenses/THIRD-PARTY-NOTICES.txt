@@ -82,11 +82,12 @@ NÃO vão no instalador. Quando o usuário pede uma otimização semiempírica, 
 HexaDraw oferece baixar a versão oficial para a pasta do usuário e mostra a licença
 antes. Rodam como programas separados.
 
-xtb (GFN2-xTB) - Grimme group, University of Bonn
+xtb (GFN2-xTB, GFN1-xTB) - Grimme group, University of Bonn
   License: GNU Lesser General Public License v3.0 (LGPL-3.0)
   Text: xtb-LGPL-3.0.txt and xtb-GPL-3.0.txt (copied from the project repository)
   https://github.com/grimme-lab/xtb
-  Cite: Bannwarth C., Ehlert S., Grimme S. J. Chem. Theory Comput. 2019, 15, 1652-1671.
+  Cite: Bannwarth C., Ehlert S., Grimme S. J. Chem. Theory Comput. 2019, 15, 1652-1671 (GFN2);
+        Grimme S., Bannwarth C., Shushkov P. J. Chem. Theory Comput. 2017, 13, 1989-2009 (GFN1).
 
 MOPAC (PM7) - openmopac
   License: Apache License 2.0
@@ -107,6 +108,23 @@ Covalent radii: Pyykkö P., Atsumi M. Chem. Eur. J. 2009, 15, 186-197 (single), 
 Van der Waals radii: Bondi A. J. Phys. Chem. 1964, 68, 441-451.
 Torsion gradient: Blondel A., Karplus M. J. Comput. Chem. 1996, 17, 1132-1141.
 Bond lengths in conjugated systems (force field): average values from Allen F. H. et al. J. Chem. Soc., Perkin Trans. 2 1987, S1-S19, used as data.
+Metal-arene distances (force field, since 1.10.0): values from published structures, used as data. Crystallography Open
+  Database (https://www.crystallography.net/cod/, public domain) entries 1505734, 4103814, 2233642, 2227892 and 2222877;
+  Rall et al. Chem. Eur. J. 2024, e202400105 (Fe); Schmitt et al. Angew. Chem. Int. Ed. 2022, e202211555 (Ni);
+  Li et al. Organometallics 2024, 43, 2981-2994 (computed values for Ti, V and Mn).
+logP and molar refractivity (drug profile, since 1.10.0): Wildman S. A., Crippen G. M. J. Chem. Inf. Comput. Sci.
+  1999, 39, 868-873. Atom types and contributions implemented from the publication; no third-party code.
+Topological polar surface area, tPSA (since 1.10.0): Ertl P., Rohde B., Selzer P. J. Med. Chem. 2000, 43, 3714-3717.
+Rule of five (since 1.10.0): Lipinski C. A. et al. Adv. Drug Deliv. Rev. 1997, 23, 3-25.
+Rotatable bonds and oral absorption (since 1.10.0): Veber D. F. et al. J. Med. Chem. 2002, 45, 2615-2623.
+Electron counting, oxidation state and d configuration (since 1.10.0): the ionic (donor-pair) method as described in
+  Crabtree R. H. The Organometallic Chemistry of the Transition Metals, 7th ed., Wiley, 2019.
+Journal document styles (since 1.10.0): drawing settings published by the journals themselves, used as data.
+  RSC: author guidelines for RSC Advances and Chemical Science (https://www.rsc.org/publishing/). Nature: chemical
+  structures guide (https://www.nature.com/documents/nr-chemical-structures-guide.pdf). Wiley: author guidelines of
+  Advanced Synthesis & Catalysis and Chinese Journal of Chemistry (https://onlinelibrary.wiley.com/).
+PDF export (since 1.10.0): PDF 1.4, ISO 32000-1 (originally published by Adobe Systems). Writer implemented from the
+  public specification; no third-party code. Compression uses System.IO.Compression (part of .NET, MIT).
 L-BFGS minimizer: Nocedal J. Math. Comput. 1980, 35, 773-782; Liu D. C., Nocedal J. Math. Program. 1989, 45, 503-528.
 Element colors in 3D: the CPK color table popularized by Jmol (https://jmol.sourceforge.net/jscolors/), used as data.
 Screen-space ambient occlusion and depth-edge outlines: general rendering techniques (Mittring 2007; Tarini, Cignoni, Montani,

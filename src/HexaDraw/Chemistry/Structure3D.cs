@@ -293,9 +293,11 @@ public sealed class Structure3D
         foreach (var b in Bonds)
             if (!b.Hapto && aromatic[b.I] && aromatic[b.J] && Bonds.Any(h => h.Hapto && h.Has(b.I)) && Bonds.Any(h => h.Hapto && h.Has(b.J)))
                 b.Aromatic = true;
+        // Areno η⁴: só o dieno está no metal; o anel dobra e deixa de ser aromático.
+        var folded = HaptoGeometry.FoldedRings(this);
         foreach (var ring in Rings())
         {
-            if (ring.Length is < 5 or > 7) continue;
+            if (ring.Length is < 5 or > 7 || folded.Any(f => f.Bound.All(ring.Contains) && f.Free.All(ring.Contains))) continue;
             var pi = 0;
             var ok = true;
             foreach (var k in ring)
@@ -338,6 +340,8 @@ public sealed class Structure3D
             foreach (var r in h.Atoms)
                 if (s.FindBond(index[h.Metal], index[r]) is null)
                     s.Bonds.Add(new Bond3D(index[h.Metal], index[r], 0) { Hapto = true });
+
+        if (mol.Haptos.Count > 0) HaptoGeometry.DieneBonds(s);
 
         // Profundidade pelas cunhas: o lado largo vem para frente (cheia) ou vai para trás (tracejada), com o ramo inteiro.
         foreach (var b in mol.Bonds)

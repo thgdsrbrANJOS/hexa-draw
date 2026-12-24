@@ -1,4 +1,4 @@
-using HexaDraw.Chemistry;
+﻿using HexaDraw.Chemistry;
 using HexaDraw.Drawing;
 using HexaDraw.Infrastructure;
 using HexaDraw.Preload;
@@ -171,6 +171,9 @@ public partial class MainWindow : Window
         sample.Arrows.Add(new Arrow { X1 = 8, Y1 = 5, X2 = 10, Y2 = 5 });
         _ = ClipboardService.EncodePng(ClipboardService.RenderBitmap(sample, _document.Style, 96));
         _ = MolecularProperties.Of(sample).Formula;
+        _ = DrugProperties.Of(sample);
+        _ = ElectronCount.Of(sample);
+        Services.VeennaCoreLink.Warm();
         _ = Smiles.Write(sample);
         Canvas.InvalidateVisual();
         Canvas.UpdateLayout();
@@ -1199,7 +1202,8 @@ public partial class MainWindow : Window
         PropsGrid.ColumnDefinitions.Clear();
         PropsEmpty.Visibility = atoms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         PropsTitle.Text = Canvas.SelectedAtoms.Count > 0 ? L.T("Propriedades da seleção", "Selection properties") : L.T("Propriedades", "Properties");
-        if (atoms.Count == 0) return;
+        if (atoms.Count == 0) { DrugCard.Visibility = Visibility.Collapsed; return; }
+        FillDrugProfile(mol, atoms);
 
         var p = MolecularProperties.Of(mol, atoms);
         var c = L.Culture;
@@ -1222,6 +1226,7 @@ public partial class MainWindow : Window
             (L.T("Massa exata", "Exact mass"), Value(p.ExactMass.ToString("0.0000", c) + partial)),
             (L.T("Análise elem.", "Elem. analysis"), Value(string.Join("; ", p.ElementalAnalysis().Select(e => $"{e.Symbol} {e.Percent.ToString("0.00", c)}")))),
             .. stereo.Length > 0 ? new (string, FrameworkElement)[] { (L.T("Estereoquím.", "Stereochem."), Value(stereo)) } : [],
+            .. MetalRows(mol, atoms),
             ("SMILES", Value(smiles, mono: true)),
             (L.T("Valência", "Valence"), errors == 0
                 ? Badge(L.T("✓ sem erros", "✓ no errors"), ok: true)
@@ -1376,6 +1381,8 @@ public partial class MainWindow : Window
             StatusText.Text = L.T($"Complexo montado a partir de \"{query}\": {formula}.", $"Complex built from \"{query}\": {formula}.");
             return;
         }
+        _lastQuery = query;
+        RetryButton.Visibility = Visibility.Collapsed;
         var kind = PubChemClient.Classify(query);
         if (kind == QueryKind.Cas && !Cas.IsValid(query))
         {
@@ -1538,12 +1545,31 @@ public partial class MainWindow : Window
         PubChemStatus.Text = text;
     }
 
+    /// <summary>
+    /// Falha na consulta: diz se o problema é a rede deste computador ou o PubChem, e deixa à mão o botão de tentar
+    /// de novo. Nada fica travado: o campo de busca continua livre e a busca seguinte cancela esta.
+    /// </summary>
     private void ShowNetworkError(Exception ex)
     {
         StatusText.Text = "";
+        var offline = !System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
         ShowPubChemMessage(ex is System.Net.Http.HttpRequestException or TaskCanceledException
-            ? L.T("Não foi possível falar com o PubChem. Confira a conexão com a internet.", "Could not reach PubChem. Check your internet connection.")
+            ? offline
+                ? L.T("Este computador está sem rede. Converter nome em estrutura usa o PubChem, que é online; o resto do programa funciona sem internet. Tente de novo quando a conexão voltar.",
+                      "This computer is offline. Turning a name into a structure uses PubChem, which is online; the rest of the program works without internet. Try again when the connection is back.")
+                : L.T("Não foi possível falar com o PubChem. A internet está ligada, então o site pode estar fora do ar ou bloqueado pela rede. Tente de novo em alguns instantes.",
+                      "Could not reach PubChem. Your internet is on, so the site may be down or blocked by your network. Try again in a moment.")
             : L.T("Erro: ", "Error: ") + ex.Message);
+        RetryButton.Visibility = _lastQuery is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>O que foi buscado por último, para o botão "Tentar de novo".</summary>
+    private string? _lastQuery;
+
+    private async void OnRetrySearch(object sender, RoutedEventArgs e)
+    {
+        RetryButton.Visibility = Visibility.Collapsed;
+        if (_lastQuery is { Length: > 0 } query) await SearchAndDrawAsync(query);
     }
 
     // ================================================================== arquivos

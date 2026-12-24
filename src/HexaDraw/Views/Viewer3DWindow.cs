@@ -302,13 +302,13 @@ public sealed class Viewer3DWindow : Window
         var card = _optimizeCard = Card("Otimizar a geometria", "Optimize geometry", out var body);
         var note = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
         note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
-        note.SetBinding(TextBlock.TextProperty, Loc("Campo de força embutido (na hora) ou semiempírico: GFN2-xTB e PM7 rodam como programas separados, baixados só se você pedir. Sem DFT.",
-                                                    "Built-in force field (instant) or semi-empirical: GFN2-xTB and PM7 run as separate programs, downloaded only if you ask. No DFT."));
+        note.SetBinding(TextBlock.TextProperty, Loc("Campo de força embutido (na hora) ou semiempírico: xTB (GFN2 ou GFN1) e PM7 rodam como programas separados, baixados só se você pedir. Sem DFT.",
+                                                    "Built-in force field (instant) or semi-empirical: xTB (GFN2 or GFN1) and PM7 run as separate programs, downloaded only if you ask. No DFT."));
         body.Children.Add(note);
         body.Children.Add(Pills("method3d",
         [
             ("Campo de força", "Force field", true, () => PickMethod(OptimizationMethod.ForceField)),
-            ("GFN2-xTB", "GFN2-xTB", false, () => PickMethod(OptimizationMethod.Xtb)),
+            ("xTB", "xTB", false, () => PickMethod(OptimizationMethod.Xtb)),
             ("PM7", "PM7", false, () => PickMethod(OptimizationMethod.Mopac)),
         ]));
         _toolStatus.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
@@ -338,11 +338,11 @@ public sealed class Viewer3DWindow : Window
 
     /// <summary>Elétrons desemparelhados do cálculo semiempírico: -1 = pelo número de elétrons. Volta ao automático a cada molécula.</summary>
     private int _unpaired = -1;
-    private readonly StackPanel _ffOptions = new(), _qmOptions = new();
+    private readonly StackPanel _ffOptions = new(), _qmOptions = new(), _xtbOptions = new();
     private RadioButton? _spinAuto;
 
     private OptimizationOptions CurrentOptions => new(Settings.Current.Opt3DSteps, Settings.Current.Opt3DStepSize, Settings.Current.Opt3DFine,
-        Settings.Current.Opt3DConformers, Settings.Current.Opt3DDelay, _unpaired);
+        Settings.Current.Opt3DConformers, Settings.Current.Opt3DDelay, _unpaired, Settings.Current.Opt3DGfn);
 
     /// <summary>Passos, tamanho do passo, precisão, conformações e velocidade.</summary>
     private void OptimizeOptions(StackPanel body)
@@ -363,6 +363,13 @@ public sealed class Viewer3DWindow : Window
         _ffOptions.Children.Add(Pills("delay3d", [("Direta", "Instant", s.Opt3DDelay == 0, () => s.Opt3DDelay = 0), ("Normal", "Normal", s.Opt3DDelay == 12, () => s.Opt3DDelay = 12), ("Devagar", "Slow", s.Opt3DDelay == 60, () => s.Opt3DDelay = 60)]));
         body.Children.Add(_ffOptions);
 
+        _xtbOptions.Children.Add(Label("Versão do xTB", "xTB version"));
+        _xtbOptions.Children.Add(Pills("gfn3d", [("GFN2", "GFN2", s.Opt3DGfn != 1, () => s.Opt3DGfn = 2), ("GFN1", "GFN1", s.Opt3DGfn == 1, () => s.Opt3DGfn = 1)]));
+        var gfn = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        gfn.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        gfn.SetBinding(TextBlock.TextProperty, Loc("GFN2 é o mais novo e serve para quase tudo. Em sanduíches de benzeno com Cr ou Fe, o GFN1 ficou mais perto dos cristais; com Ru, o GFN2.", "GFN2 is the newest and works for almost everything. For benzene sandwiches of Cr or Fe, GFN1 came closer to the crystal structures; for Ru, GFN2 did."));
+        _xtbOptions.Children.Add(gfn);
+        _qmOptions.Children.Add(_xtbOptions);
         _qmOptions.Children.Add(Label("Elétrons desemparelhados", "Unpaired electrons"));
         (string, string, bool, Action) Unpaired(int n) => (n.ToString(), n.ToString(), false, () => _unpaired = n);
         var spin = Pills("spin3d", [("Automático", "Automatic", true, () => _unpaired = -1), Unpaired(0), Unpaired(1), Unpaired(2), Unpaired(3), Unpaired(4), Unpaired(5)]);
@@ -808,10 +815,11 @@ public sealed class Viewer3DWindow : Window
     {
         _ffOptions.Visibility = _method == OptimizationMethod.ForceField ? Visibility.Visible : Visibility.Collapsed;
         _qmOptions.Visibility = _method == OptimizationMethod.ForceField ? Visibility.Collapsed : Visibility.Visible;
+        _xtbOptions.Visibility = _method == OptimizationMethod.Xtb ? Visibility.Visible : Visibility.Collapsed;
         if (_method == OptimizationMethod.ForceField)
         {
-            _toolStatus.Text = L.T("Campo de força no estilo UFF, embutido: contas simples, por isso termina em instantes. Boa geometria inicial; para publicar, refine com GFN2-xTB ou PM7.",
-                                   "UFF-style force field, built in: simple math, so it finishes in moments. Good starting geometry; for publication, refine with GFN2-xTB or PM7.");
+            _toolStatus.Text = L.T("Campo de força no estilo UFF, embutido: contas simples, por isso termina em instantes. Boa geometria inicial; para publicar, refine com xTB ou PM7.",
+                                   "UFF-style force field, built in: simple math, so it finishes in moments. Good starting geometry; for publication, refine with xTB or PM7.");
             return;
         }
         var info = QuantumTools.Info(_method);

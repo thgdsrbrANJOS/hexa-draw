@@ -6,7 +6,7 @@ namespace HexaDraw.Chemistry;
 /// passo (Å, campo de força). <see cref="Conformers"/> testa outras rotações das ligações simples e fica com a de menor energia.
 /// <see cref="FrameDelay"/> (ms) deixa ver cada passo. <see cref="Unpaired"/> -1 = pelo número de elétrons.
 /// </summary>
-public sealed record OptimizationOptions(int MaxSteps = 0, double StepSize = 0.3, bool Fine = false, int Conformers = 1, int FrameDelay = 0, int Unpaired = -1)
+public sealed record OptimizationOptions(int MaxSteps = 0, double StepSize = 0.3, bool Fine = false, int Conformers = 1, int FrameDelay = 0, int Unpaired = -1, int Gfn = 2)
 {
     public int ForceFieldSteps => MaxSteps > 0 ? MaxSteps : 5000;
     public double Tolerance => Fine ? 0.0005 : 0.01;
@@ -63,6 +63,14 @@ public sealed class ForceField
         var centers = new List<CenterTerm>();
         var pos = s.Positions();
 
+        var haptoR0 = new Dictionary<(int, int), double>();
+        for (var m = 0; m < n; m++)
+            if (s.Atoms[m].IsMetal)
+                foreach (var g in HaptoGeometry.Groups(s, m))
+                {
+                    var r = HaptoGeometry.Distance(s, m, g);
+                    foreach (var a in g) haptoR0[(m, a)] = r;
+                }
         if (n > 0) s.Hybridization(0);   // marca as ligações aromáticas antes de escolher os comprimentos
         foreach (var b in s.Bonds)
         {
@@ -75,9 +83,18 @@ public sealed class ForceField
                 if (s.Atoms[lig].Element is "P" or "As" or "S" or "Se") r0 -= 0.25;
                 else if (s.Atoms[lig].Element == "C" && s.BondsOf(lig).Any(x => x.Order >= 3)) r0 -= 0.25;
             }
-            if (b.Hapto) r0 = HaptoGeometry.Distance(s.Atoms[s.Atoms[b.I].IsMetal ? b.I : b.J].Element);
+            if (b.Hapto) r0 = s.Atoms[b.I].IsMetal ? haptoR0[(b.I, b.J)] : haptoR0[(b.J, b.I)];
             var k = b.Hapto ? 150 : s.Atoms[b.I].IsMetal || s.Atoms[b.J].IsMetal ? 200 : 350;
             bonds.Add(new BondTerm(b.I, b.J, r0, k));
+        }
+
+        // Areno η⁴: os dois carbonos livres se afastam do metal e o anel dobra; as ligações do anel giram mais fácil.
+        var folded = new HashSet<int>();
+        foreach (var (m, bound, free) in HaptoGeometry.FoldedRings(s))
+        {
+            folded.UnionWith(bound);
+            var r = HaptoGeometry.FreeDistance(haptoR0[(m, bound[0])]);
+            foreach (var c in free) bonds.Add(new BondTerm(m, c, r, 150));
         }
 
         var sigma = Enumerable.Range(0, n).Select(i => s.SigmaNeighbors(i).Distinct().ToArray()).ToArray();
@@ -149,7 +166,7 @@ public sealed class ForceField
             {
                 period = 2; d = 1;
                 var amide = (b.Order == 1) && (IsAmide(s, j, k) || IsAmide(s, k, j));
-                v = b.Order >= 2 ? 45 : b.Aromatic ? 25 : amide ? 20 : 5;
+                v = folded.Contains(j) || folded.Contains(k) ? 4 : b.Order >= 2 ? 45 : b.Aromatic ? 25 : amide ? 20 : 5;
             }
             else if (hj == 3 && hk == 3) { period = 3; d = -1; v = 2.0; }
             else if ((hj == 2 && hk == 3) || (hj == 3 && hk == 2)) { period = 6; d = 1; v = 0.4; }
@@ -373,9 +390,11 @@ public sealed class ForceField
             double la = a.Length, lb = b.Length;
             if (la < 1e-9 || lb < 1e-9) continue;
             var c = a.Dot(b) / (la * lb);
-            e += t.Kc * (c - t.C0) * (c - t.C0);
+            // Em 180° o quadrado do cosseno quase não segura (os anéis tombavam uns 10°); 1 + cos segura já no começo do desvio.
+            var straight = t.C0 < -0.9999;
+            e += straight ? t.Kc * (1 + c) : t.Kc * (c - t.C0) * (c - t.C0);
             if (g is null) continue;
-            var f = 2 * t.Kc * (c - t.C0);
+            var f = straight ? t.Kc : 2 * t.Kc * (c - t.C0);
             V3 ga = (b / (la * lb) - a * (c / (la * la))) * f, gb = (a / (la * lb) - b * (c / (lb * lb))) * f;
             foreach (var i in t.A) Add(g, i, ga / t.A.Length);
             foreach (var i in t.B) Add(g, i, gb / t.B.Length);

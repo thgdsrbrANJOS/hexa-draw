@@ -126,10 +126,21 @@ de soro.
 
 <p align="center"><img src="docs/img/orbitais-bioquimica.png" alt="Orbitais e peças de bioquímica"></p>
 
+## Propriedades e perfil de fármaco
+
+O painel direito mostra fórmula, massa molar, massa exata e análise elementar, e mais:
+
+- **Elétrons de valência do metal** (a regra dos 18), estado de oxidação e configuração d, pelo método iônico, com ligantes
+  em ponte e anéis η²–η⁷.
+- **Perfil de fármaco sem internet:** logP e refratividade molar (Wildman–Crippen), área polar tPSA (Ertl), doadores e
+  aceptores de hidrogênio, ligações que giram, e as regras de Lipinski e de Veber.
+- **Copiar para o [Veenna Core](https://thgdsrbranjos.github.io/veenna-core-releases/)**, do mesmo autor, para prever ADMET
+  com o ADMET-AI. A molécula vai pela área de transferência; o HexaDraw não envia nada pela rede.
+
 ## 3D
 
 Renderização própria com esferas e cilindros exatos, sombras suaves, oclusão ambiente e contorno. Bolas e varetas,
-varetas, volumes e arame. Campo de força embutido (UFF) e cálculo opcional com GFN2-xTB e PM7. Exporta MOL2, XYZ e PDBQT
+varetas, volumes e arame. Campo de força embutido (UFF) e cálculo opcional com xTB (GFN2 e GFN1) e PM7. Exporta MOL2, XYZ e PDBQT
 (AutoDock e Vina).
 
 <p align="center">
@@ -201,7 +212,10 @@ relação com a Microsoft.
 - **Rich text** tool with a formatting bar, chemical formula subscripts, brackets for polymers and transition states.
 - **Abbreviations** (Bn, OMe, Boc…) that stay abbreviated in 2D and expand in 3D; text to structure, even `[Cp*RhCl2]2`.
 - More than 90 pieces of **lab glassware**, plus orbitals and biochemistry clip art for graphical abstracts.
-- **3D viewer** with its own renderer, built-in force field and optional GFN2-xTB and PM7.
+- **3D viewer** with its own renderer, built-in force field and optional xTB (GFN2 and GFN1) and PM7.
+- **Metal electron count** (the 18-electron rule), oxidation state and d configuration; **offline drug profile**: logP,
+  tPSA, H donors and acceptors, rotatable bonds, Lipinski and Veber.
+- **Vector PDF, SVG and EMF** export; document styles for ACS 1996, RSC, Nature, Wiley and theses.
 - **CDX files**: saves CDX by default and opens `.cdx` files from other structure editors.
 - **Word and PowerPoint** objects you edit with a double-click.
 - Portuguese and English interface, light and dark themes, automatic updates. Chemical names are always in English.

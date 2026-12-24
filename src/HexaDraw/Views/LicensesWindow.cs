@@ -39,7 +39,7 @@ public static class ThirdParty
             "Avisos dos componentes que o SDK do WebView2 contém.", "Notices for the components inside the WebView2 SDK.", "Microsoft.Web.WebView2-NOTICE.txt", "WebView2 SDK: internal components", "Various"),
         new("Velopack", "1.2.161", "MIT",
             "Vai junto com o instalador: instala e atualiza o HexaDraw sozinho.", "Shipped with the installer: installs and updates HexaDraw automatically.", "Velopack-MIT.txt", "Velopack", "MIT"),
-        new("xtb (GFN2-xTB)", "6.8.0", "LGPL-3.0",
+        new("xtb (GFN2-xTB, GFN1-xTB)", "6.8.0", "LGPL-3.0",
             "Opcional, baixado só a pedido para a otimização 3D. Roda como programa separado.", "Optional, downloaded only on request for 3D optimization. Runs as a separate program.", "xtb-LGPL-3.0.txt"),
         new("xtb: GNU GPL 3.0 (base da LGPL)", "6.8.0", "GPL-3.0",
             "A LGPL-3.0 acrescenta permissões à GPL-3.0, por isso as duas vão juntas.", "LGPL-3.0 adds permissions to GPL-3.0, so both are included.", "xtb-GPL-3.0.txt", "xtb: GNU GPL 3.0 (base of the LGPL)"),

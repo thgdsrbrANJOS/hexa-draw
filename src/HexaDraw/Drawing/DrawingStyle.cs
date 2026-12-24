@@ -79,7 +79,30 @@ public sealed record DrawingStyle(
     public static DrawingStyle Thesis { get; } = new("Thesis", "Tese (Times 12, linha 0,04 cm)", "Thesis (Times 12, 0.04 cm line)",
         14.4 * Pt, 0.04 / 2.54 * 96, 2.0 * Pt, 1.6 * Pt, 2.5 * Pt, 0.18, "Times New Roman", 12 * Pt) { PageWidthCm = 21, PageHeightCm = 29.7 };
 
-    public static IReadOnlyList<DrawingStyle> BuiltIn { get; } = [Acs1996, Thesis, Presentation, Poster, Compact, Lecture, Serif];
+    /// <summary>
+    /// Medidas publicadas pela Royal Society of Chemistry para os desenhos dos artigos: ligação de 0,43 cm
+    /// (12,2 pt), linha de 0,5 pt, negrito de 1,6 pt, tracejado a cada 0,062 cm (1,8 pt), ligação dupla a 20% do
+    /// comprimento e rótulos em Arial 7 pt. Página A4.
+    /// </summary>
+    public static DrawingStyle Rsc { get; } = new("RSC", "RSC", "RSC",
+        0.43 / 2.54 * 96, 0.5 * Pt, 1.6 * Pt, 1.6 * Pt, 0.062 / 2.54 * 96, 0.20, "Arial", 7 * Pt) { PageWidthCm = 21, PageHeightCm = 29.7 };
+
+    /// <summary>
+    /// Medidas publicadas pela Nature para estruturas químicas: ligação de 0,381 cm, linha de 0,021 cm, negrito de
+    /// 0,055 cm, ligação dupla a 18% e rótulos em Arial 6 pt (o texto das figuras vai de 5 a 7 pt). Página A4.
+    /// </summary>
+    public static DrawingStyle Nature { get; } = new("Nature", "Nature", "Nature",
+        0.381 / 2.54 * 96, 0.021 / 2.54 * 96, 0.055 / 2.54 * 96, 1.6 * Pt, 2.5 * Pt, 0.18, "Arial", 6 * Pt) { PageWidthCm = 21, PageHeightCm = 29.7 };
+
+    /// <summary>
+    /// Medidas publicadas pelas revistas da Wiley (as instruções da Advanced Synthesis &amp; Catalysis e da Chinese
+    /// Journal of Chemistry): ligação de 17 pt, linha de 0,75 pt, negrito de 2,6 pt, margem de 2 pt, tracejado a
+    /// cada 2,6 pt, ligação dupla a 18% e rótulos em Arial 12 pt. Página A4.
+    /// </summary>
+    public static DrawingStyle Wiley { get; } = new("Wiley", "Wiley", "Wiley",
+        17 * Pt, 0.75 * Pt, 2.6 * Pt, 2 * Pt, 2.6 * Pt, 0.18, "Arial", 12 * Pt) { PageWidthCm = 21, PageHeightCm = 29.7 };
+
+    public static IReadOnlyList<DrawingStyle> BuiltIn { get; } = [Acs1996, Rsc, Nature, Wiley, Thesis, Presentation, Poster, Compact, Lecture, Serif];
 
     /// <summary>Estilos criados pelo usuário (carregados das configurações).</summary>
     public static List<DrawingStyle> Custom { get; } = [];

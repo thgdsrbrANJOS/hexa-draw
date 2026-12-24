@@ -68,6 +68,8 @@ public sealed class Settings
     public bool Opt3DFine { get; set; }
     public int Opt3DConformers { get; set; } = 1;
     public int Opt3DDelay { get; set; } = 12;
+    /// <summary>Versão do xTB na otimização 3D: 2 (padrão) ou 1.</summary>
+    public int Opt3DGfn { get; set; } = 2;
     public string View3DBackground { get; set; } = "white";
     /// <summary>Qualidade gráfica do 3D: "high", "medium" ou "low" (menos resolução e sem efeitos pesados ao girar).</summary>
     public string View3DQuality { get; set; } = "high";

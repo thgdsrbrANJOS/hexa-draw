@@ -17,8 +17,14 @@ public static partial class SelfTest
         Try(report, "Isótopos em todos os formatos", IsotopeTest);
         Try(report, "R/S e E/Z: descritores, nomes, SMILES, MOL e no desenho", () => StereoTest(main, folder));
         Try(report, "Perpendicular não encurta a dupla nem a tripla", () => CrossKeepsLinesTest(folder));
+        Try(report, "Sanduíches de areno na otimização 3D", () => SandwichTest(folder));
         Try(report, "Imprimir, procurar no desenho e ajuda", () => ToolsTest(main, folder));
         Try(report, "CDX sem o modo de compatibilidade: rótulos, radicais e isótopos", PlainCdxTest);
+        Try(report, "Elétrons de valência do metal (regra dos 18)", ElectronCountTest);
+        Try(report, "Perfil de fármaco: logP, área polar, Lipinski e Veber", DrugProfileTest);
+        Try(report, "PDF vetorial", () => PdfExportTest(folder));
+        Try(report, "Estilos das revistas (RSC, Nature, Wiley)", JournalStylesTest);
+        Try(report, "Painel direito: propriedades, elétrons do metal e perfil de fármaco", () => ProfilePanelTest(main, folder));
     }
 
     private static string FormulaOf(Molecule m) => MolecularProperties.Of(m).Formula;

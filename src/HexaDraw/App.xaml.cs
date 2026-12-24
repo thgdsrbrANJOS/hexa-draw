@@ -1,4 +1,4 @@
-using HexaDraw.Infrastructure;
+﻿using HexaDraw.Infrastructure;
 using HexaDraw.Preload;
 using System.Diagnostics;
 using System.IO;
@@ -48,6 +48,33 @@ public partial class App : Application
             var r = await Services.Updater.CheckAsync();
             if (r == Services.Updater.Result.Available) r = await Services.Updater.DownloadAsync();
             File.WriteAllText(e.Args[uc + 1], $"instalado={Services.Updater.IsInstalled} versao={Services.Updater.Manager.CurrentVersion} fonte={Services.Updater.SourceName} resultado={r} pronta={Services.Updater.ReadyVersion} erro={Services.Updater.LastError}");
+            Shutdown(0);
+            return;
+        }
+        // --props <entrada> <saída>: um SMILES por linha, e de volta logP, MR, tPSA, doadores, aceptores e
+        // ligações que giram (conferência das propriedades contra valores publicados).
+        if (Array.IndexOf(e.Args, "--props") is var pr and >= 0 && pr + 2 < e.Args.Length)
+        {
+            var lines = new System.Text.StringBuilder();
+            foreach (var line in File.ReadAllLines(e.Args[pr + 1]))
+            {
+                if (line.Trim().Length == 0) continue;
+                try
+                {
+                    var text = line.Trim();
+                    if (text.StartsWith('*'))
+                    {
+                        lines.AppendLine(Chemistry.DrugProperties.Explain(Chemistry.SmilesReader.Read(text[1..]), text[1..]));
+                        continue;
+                    }
+                    var mol = Chemistry.SmilesReader.Read(text);
+                    var d = Chemistry.DrugProperties.Of(mol);
+                    lines.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "{0}\t{1:0.0000}\t{2:0.0000}\t{3:0.00}\t{4}\t{5}\t{6}", line.Trim(), d.LogP, d.MolarRefractivity, d.Tpsa, d.Donors, d.Acceptors, d.RotatableBonds));
+                }
+                catch (Exception ex) { lines.AppendLine($"{line.Trim()}\tERRO\t{ex.Message}"); }
+            }
+            File.WriteAllText(e.Args[pr + 2], lines.ToString());
             Shutdown(0);
             return;
         }

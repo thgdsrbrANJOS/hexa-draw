@@ -10,7 +10,8 @@ namespace HexaDraw.Services;
 
 /// <summary>
 /// Salvar a página (ou a seleção) em outros formatos: imagens (PNG, PNG transparente, JPEG, TIFF, BMP), vetor (EMF e SVG),
-/// estrutura (formato CDX, SDF com uma molécula por registro, MOL V2000 e V3000, SMILES). A ordem aqui é a da janela de salvar.
+/// estrutura (formato CDX, SDF com uma molécula por registro, MOL V2000 e V3000, SMILES). A ordem aqui é a da janela
+/// de salvar. O PDF, o EMF e o SVG saem do mesmo desenho que vai para o Word, com o texto em contorno.
 /// </summary>
 public static class PageExport
 {
@@ -25,6 +26,7 @@ public static class PageExport
         new("Imagem BMP 300 dpi", "BMP image 300 dpi", ".bmp", true),
         new("Vetor EMF (Word, PowerPoint)", "EMF vector (Word, PowerPoint)", ".emf", true),
         new("Vetor SVG (navegadores, Inkscape)", "SVG vector (browsers, Inkscape)", ".svg", true),
+        new("PDF vetorial", "Vector PDF", ".pdf", true),
         new("Formato CDX", "CDX format", ".cdx", false),
         new("SDF (uma molécula por registro)", "SDF (one molecule per record)", ".sdf", false),
         new("MOL V2000", "MOL V2000", ".mol", false),
@@ -63,6 +65,12 @@ public static class PageExport
                         DeleteEnhMetaFile(copy);
                     }
                     finally { DeleteEnhMetaFile(handle); }
+                    break;
+                }
+            case ".pdf":
+                {
+                    var (drawing, size) = ClipboardService.BuildDrawing(mol, style);
+                    File.WriteAllBytes(path, PdfWriter.Create(drawing, size, title));
                     break;
                 }
             case ".svg":

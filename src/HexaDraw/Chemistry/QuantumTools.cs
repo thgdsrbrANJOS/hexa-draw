@@ -15,16 +15,16 @@ public sealed record ExternalTool(OptimizationMethod Method, string Name, string
     string Executable, string Homepage, string Citation);
 
 /// <summary>
-/// Métodos semiempíricos opcionais, rodados como programas separados: GFN2-xTB (xtb, LGPL-3.0) e PM7 (MOPAC,
+/// Métodos semiempíricos opcionais, rodados como programas separados: GFN2-xTB e GFN1-xTB (xtb, LGPL-3.0) e PM7 (MOPAC,
 /// Apache-2.0). Não vêm no instalador. O download só acontece quando o usuário pede, do GitHub oficial de cada
 /// projeto, para a pasta do usuário (%LOCALAPPDATA%\HexaDraw\tools). Sem DFT.
 /// </summary>
 public static partial class QuantumTools
 {
-    public static readonly ExternalTool Xtb = new(OptimizationMethod.Xtb, "xtb (GFN2-xTB)", "6.8.0", "LGPL-3.0",
+    public static readonly ExternalTool Xtb = new(OptimizationMethod.Xtb, "xTB", "6.8.0", "LGPL-3.0",
         "https://github.com/grimme-lab/xtb/releases/download/v6.8.0/xtb-6.8.0-windows-x86_64-openblas.zip", 37_581_809,
         "https://github.com/grimme-lab/xtb/releases/download/v6.8.0/xtb-6.8.0-windows-x86_64-openblas.zip.sha256",
-        "xtb.exe", "https://github.com/grimme-lab/xtb", "Bannwarth, Ehlert, Grimme, J. Chem. Theory Comput. 2019, 15, 1652");
+        "xtb.exe", "https://github.com/grimme-lab/xtb", "Bannwarth, Ehlert, Grimme, J. Chem. Theory Comput. 2019, 15, 1652 (GFN2); Grimme, Bannwarth, Shushkov, J. Chem. Theory Comput. 2017, 13, 1989 (GFN1)");
 
     public static readonly ExternalTool Mopac = new(OptimizationMethod.Mopac, "MOPAC (PM7)", "23.2.6", "Apache-2.0",
         "https://github.com/openmopac/mopac/releases/download/v23.2.6/mopac-23.2.6-win.zip", 9_501_470, null,
@@ -126,7 +126,7 @@ public static partial class QuantumTools
         try
         {
             await File.WriteAllTextAsync(Path.Combine(dir, "input.xyz"), s.ToXyz("HexaDraw"), cancel);
-            var args = $"input.xyz --opt {(options.Fine ? "vtight" : "normal")} --gfn 2 --chrg {charge} --uhf {uhf}{(options.MaxSteps > 0 ? $" --cycles {options.MaxSteps}" : "")}";
+            var args = $"input.xyz --opt {(options.Fine ? "vtight" : "normal")} --gfn {(options.Gfn == 1 ? 1 : 2)} --chrg {charge} --uhf {uhf}{(options.MaxSteps > 0 ? $" --cycles {options.MaxSteps}" : "")}";
             var env = new Dictionary<string, string>
             {
                 ["OMP_NUM_THREADS"] = Math.Max(1, Environment.ProcessorCount / 2).ToString(CultureInfo.InvariantCulture),
@@ -147,7 +147,7 @@ public static partial class QuantumTools
                 catch (IOException) { }
             });
             var optFile = Path.Combine(dir, "xtbopt.xyz");
-            if (!File.Exists(optFile)) throw new InvalidOperationException(LastLines(output, Infrastructure.L.T("xtb terminou sem gerar a geometria otimizada.", "xtb finished without writing the optimized geometry.")));
+            if (!File.Exists(optFile)) throw new InvalidOperationException(XtbFailure(output, options.Gfn));
             var pos = Structure3D.ReadXyzPositions(await File.ReadAllTextAsync(optFile, cancel), s.Atoms.Count)
                       ?? throw new InvalidDataException(Infrastructure.L.T("Não foi possível ler xtbopt.xyz.", "Could not read xtbopt.xyz."));
             var energy = XtbEnergy().Matches(output).Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).LastOrDefault(double.NaN);
@@ -155,7 +155,7 @@ public static partial class QuantumTools
             var cycles = done.Success ? int.Parse(done.Groups[1].Value, CultureInfo.InvariantCulture) : options.MaxSteps;
             // Gradiente em Eh/bohr no xtb; aqui em kcal/mol/Å, por coordenada, como no campo de força.
             var norm = XtbGradient().Matches(output).Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).LastOrDefault(double.NaN);
-            return new OptimizationResult(pos, energy, "Eh", cycles, norm * 627.5095 / 0.529177 / Math.Sqrt(3 * s.Atoms.Count), done.Success, "GFN2-xTB");
+            return new OptimizationResult(pos, energy, "Eh", cycles, norm * 627.5095 / 0.529177 / Math.Sqrt(3 * s.Atoms.Count), done.Success, options.Gfn == 1 ? "GFN1-xTB" : "GFN2-xTB");
         }
         finally
         {
@@ -271,9 +271,22 @@ public static partial class QuantumTools
         lock (Running) foreach (var p in Running) try { p.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
     }
 
+    /// <summary>Explica por que o xtb parou. O fim da saída dele traz só endereços de memória e a lista de autores.</summary>
+    internal static string XtbFailure(string output, int gfn)
+    {
+        var other = gfn == 1 ? "GFN2" : "GFN1";
+        if (output.Contains("iterator did not converge", StringComparison.OrdinalIgnoreCase) || output.Contains("SCF not converged", StringComparison.OrdinalIgnoreCase))
+            return Infrastructure.L.T($"O xTB não conseguiu resolver os elétrons desta estrutura (o cálculo eletrônico não convergiu). Isso é comum em alguns complexos de metal, como os de titânio.\n\nTente o {other}, outro número de elétrons desemparelhados ou o PM7. A geometria do campo de força continua na tela.",
+                $"xTB could not solve the electrons of this structure (the electronic calculation did not converge). This is common in some metal complexes, such as titanium ones.\n\nTry {other}, another number of unpaired electrons, or PM7. The force field geometry is still on screen.");
+        if (output.Contains("optimization did not converge", StringComparison.OrdinalIgnoreCase) || output.Contains("optimization failed", StringComparison.OrdinalIgnoreCase))
+            return Infrastructure.L.T($"O xTB não chegou a uma geometria estável. Otimize antes com o campo de força, ou tente o {other} ou outro número de elétrons desemparelhados.",
+                $"xTB did not reach a stable geometry. Optimize with the force field first, or try {other} or another number of unpaired electrons.");
+        return LastLines(output, Infrastructure.L.T("O xTB terminou sem gerar a geometria otimizada.", "xTB finished without writing the optimized geometry."));
+    }
+
     private static string LastLines(string text, string message)
     {
-        var tail = string.Join("\n", text.Replace("\r", "").Split('\n').Where(l => l.Trim().Length > 0).TakeLast(6));
+        var tail = string.Join("\n", text.Replace("\r", "").Split('\n').Where(l => l.Trim().Length > 0 && !l.TrimStart().StartsWith('#')).TakeLast(6));
         return tail.Length > 0 ? message + "\n\n" + tail : message;
     }
 
