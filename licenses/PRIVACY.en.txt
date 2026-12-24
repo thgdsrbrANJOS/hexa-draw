@@ -1,0 +1,33 @@
+# HexaDraw privacy policy
+In effect since version 1.9.6.
+
+## In short
+- HexaDraw does not collect your data: there is no account, no ads and no telemetry, and nothing is sent on its own.
+- Your molecules, your drawings and your file names are not recorded. A drawing goes into an error report only if you tick that option, in that report.
+- Error records stay on your computer and only leave it if you send them yourself.
+
+## Why records exist
+When something goes wrong, or when you correct by hand the way the program interpreted a text, a short note is kept on your computer. It has a single purpose: if you decide to send a report, to help fix the problem and improve the next versions of HexaDraw.
+
+## What is kept on your computer
+- Errors: date, program version, Windows version and the technical description of the failure. User name, computer name, e-mail addresses and folder paths are removed.
+- Latest actions: only the name of the tool or button used before the failure, never the content of the drawing.
+- Text preferences: that the program formatted a text one way and you preferred another. Only the format is kept, with letters and digits replaced (CH3 becomes AA0). The actual text is kept only if you turn on that option in Settings, Privacy and reports.
+- Settings, recent files list and styles, so the program opens the way you left it.
+Everything is in %APPDATA%\HexaDraw and %LOCALAPPDATA%\HexaDraw. Error and preference records can be deleted with a button in Settings, Privacy and reports.
+
+## How an error report works
+- You open Report a problem, see the list of what goes into the report and can open each item before creating the file.
+- The program creates a .zip file on your Desktop. Nothing is sent at that point.
+- If you want, the GitHub reports page opens in your browser with the version, the Windows version, the error type and the description you wrote. You drag the .zip in and decide whether to send it.
+- Reports on GitHub are public. Check the content and do not include a drawing that cannot be disclosed yet.
+
+## When the program uses the internet
+- PubChem search, when you ask for it. The privacy policy of NCBI (NIH), the service being queried, applies.
+- Updates: after opening, the program reads the releases page on GitHub. You can turn this off in Settings, Updates.
+- xTB or MOPAC download, only when you ask and confirm.
+- GitHub reports page, only when you choose to open it.
+In these cases the service receives what any website receives, such as the IP address. GitHub and NCBI follow their own policies.
+
+## Questions
+The code is open and anyone can check what is written here: https://github.com/thgdsrbrANJOS/hexa-draw

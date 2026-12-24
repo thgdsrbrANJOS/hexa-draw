@@ -63,6 +63,12 @@ public partial class App : Application
         }
         var total = Stopwatch.StartNew();
         DispatcherUnhandledException += OnUnhandled;
+        // Falhas fora da interface também ficam registradas (a de uma tarefa solta não derruba o programa).
+        AppDomain.CurrentDomain.UnhandledException += (_, a) => { if (a.ExceptionObject is Exception ex) LogError(ex); };
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, a) => { LogError(a.Exception); a.SetObserved(); };
+        // Botões e itens de menu usados: só o nome do controle, para saber o caminho até o erro.
+        EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase), System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
+            new RoutedEventHandler((s, _) => { if (s is FrameworkElement { Name.Length: > 0 } f) Services.Diagnostics.Action("button " + f.Name); }));
         Settings.Load();
         L.Init(Settings.Current.Language);
         ThemeManager.Apply(Settings.Current.Theme);
@@ -191,19 +197,20 @@ public partial class App : Application
         e.Handled = true;
         try
         {
-            Views.Dialog.Warn(MainWindow, L.T("Ocorreu um erro inesperado", "An unexpected error occurred"),
-                L.T("O HexaDraw continua aberto. Os detalhes ficaram em erros.log.\n\n", "HexaDraw is still open. The details were saved to erros.log.\n\n") + e.Exception.Message);
+            var main = MainWindow as MainWindow;
+            string[] buttons = main is null ? [L.T("Fechar", "Close")] : [L.T("Relatar problema…", "Report problem…"), L.T("Fechar", "Close")];
+            var answer = Views.Dialog.Show(MainWindow, L.T("Ocorreu um erro inesperado", "An unexpected error occurred"),
+                L.T("O HexaDraw continua aberto. Os detalhes ficaram guardados só neste computador; o relato ajuda a corrigir o problema nas próximas versões.\n\n",
+                    "HexaDraw is still open. The details were kept on this computer only; a report helps fix the problem in the next versions.\n\n") + e.Exception.Message,
+                Views.DialogKind.Warning, buttons, 0, buttons.Length - 1);
+            if (main is not null && answer == 0) main.ReportWin.Present(main);
         }
         catch { }
     }
 
     internal static void LogError(Exception ex)
     {
-        try
-        {
-            Directory.CreateDirectory(Settings.Folder);
-            File.AppendAllText(Path.Combine(Settings.Folder, "erros.log"), $"[{DateTime.Now:s}] {ex}{Environment.NewLine}");
-        }
+        try { Services.Diagnostics.Error(ex); }
         catch { }
     }
 

@@ -17,7 +17,7 @@ namespace HexaDraw.Views;
 public sealed class SetupWindow : Window
 {
     /// <summary>Muda quando o texto dos termos mudar: o assistente volta a aparecer uma vez.</summary>
-    public const int TermsVersion = 2;
+    public const int TermsVersion = 3;
 
     private readonly string[] _titlesPt = ["Boas-vindas", "Termos de uso", "Política de privacidade", "Licenças", "Instalação", "Concluído"];
     private readonly string[] _titlesEn = ["Welcome", "Terms of use", "Privacy policy", "Licenses", "Installation", "Finished"];
@@ -207,13 +207,7 @@ public sealed class SetupWindow : Window
     private FrameworkElement PrivacyPage()
     {
         var p = Page("Privacidade", "Privacy");
-        Para(p, "O HexaDraw não coleta dados, não tem conta, não tem anúncios e não envia telemetria. Os desenhos ficam no seu computador.",
-                "HexaDraw collects no data, has no account, no ads and sends no telemetry. Your drawings stay on your computer.");
-        Bullets(p,
-            ("A internet só é usada quando você pede: busca no PubChem e download opcional do xTB ou do MOPAC para o 3D.", "The internet is used only when you ask: PubChem search and the optional xTB or MOPAC download for 3D."),
-            ("Verificação de atualizações: depois da abertura, o programa consulta a página de versões no GitHub. Nada sobre você é enviado; dá para desligar aqui na última etapa ou em Configurações.", "Update check: after opening, the program reads the releases page on GitHub. Nothing about you is sent; you can turn it off in the last step or in Settings."),
-            ($"Configurações, recentes e estilos ficam em %APPDATA%\\HexaDraw. Apagar a pasta zera tudo.", $"Settings, recent files and styles are stored in %APPDATA%\\HexaDraw. Deleting the folder resets everything."),
-            ("As buscas no PubChem seguem a política de privacidade do NCBI (NIH), que é o serviço consultado.", "PubChem searches follow the privacy policy of NCBI (NIH), the service being queried."));
+        p.Children.Add(PrivacyPolicy.Build(title: false));
         return p;
     }
 
@@ -223,7 +217,7 @@ public sealed class SetupWindow : Window
         Para(p, "O HexaDraw usa estes componentes. Os textos completos estão na pasta das licenças e na janela Sobre e licenças.",
                 "HexaDraw uses these components. The full texts are in the licenses folder and in the About and licenses window.");
         var list = new StackPanel();
-        foreach (var c in ThirdParty.All)
+        foreach (var c in ThirdParty.All.Where(c => !c.IsPrivacy))
         {
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             var name = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 13 };

@@ -45,6 +45,12 @@ public static partial class SelfTest
             File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
             return;
         }
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "196")
+        {
+            Run196Tests(main, folder, report);
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "19")
         {
             Run19Tests(main, folder, report);
@@ -65,6 +71,9 @@ public static partial class SelfTest
             return;
         }
 
+        // base1 e base2: as duas metades da parte "base", para rodarem em processos separados ao mesmo tempo.
+        var part = Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST");
+        if (part == "base2") goto SecondHalf;
         foreach (var (mode, english) in new[] { ("light", false), ("dark", false), ("light", true) })
         {
             ThemeManager.Apply(mode);
@@ -216,7 +225,7 @@ public static partial class SelfTest
                 Molecule? Find(string name) => Templates.All.SelectMany(c => c.Items).FirstOrDefault(t => t.Name == name)?.Molecule;
                 var cases = new (string Name, Molecule? Mol)[]
                 {
-                    ("Cyclohexane", Find("cyclohexane")), ("Benzene", Find("benzene")), ("Adamantane", Find("adamantane")), ("Caffeine", Caffeine()), ("Aspirin", Aspirin()),
+                    ("Cyclohexane", Find("cyclohexane")), ("Benzene", Find("benzene")), ("Adamantane", SmilesReader.Read("C1C2CC3CC1CC(C2)C3")), ("Caffeine", Caffeine()), ("Aspirin", Aspirin()),
                     ("Ferrocene", Inorganic.Build("ferrocene")), ("[Cp*RhCl2]2", Inorganic.Build("[Cp*RhCl2]2")), ("Cisplatin", Inorganic.Build("cisplatin")), ("Fe(CO)5", Inorganic.Build("Fe(CO)5")),
                     ("Wilkinson", Inorganic.Build("RhCl(PPh3)3")), ("[Co(NH3)6]3+", Inorganic.Build("[Co(NH3)6]3+")),
                 };
@@ -378,6 +387,8 @@ public static partial class SelfTest
             main.ApplyViewToAll();
         }
 
+        if (part == "base1") { File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString()); return; }
+    SecondHalf:
         await GlasswareTest(main, folder, report);
         await UiTour(main, folder, report);
         await StartScreenTest(main, folder, report);
@@ -385,7 +396,7 @@ public static partial class SelfTest
         ObjectTest(report);
         UpdaterTest(report);
         // HEXADRAW_SELFTEST=base: tudo menos as partes 17, 18 e 19, que rodam em outros processos ao mesmo tempo.
-        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") != "base")
+        if (part is not ("base" or "base2"))
         {
             Run17Tests(main, folder, report);
             Run18Tests(main, folder, report);
@@ -1020,7 +1031,7 @@ public static partial class SelfTest
         foreach (var p in typeof(Settings).GetProperties().Where(p => p.CanWrite && p.CanRead)) p.SetValue(to, p.GetValue(from));
     }
 
-    private static void SnapshotVisual(FrameworkElement element, string file)
+    internal static void SnapshotVisual(FrameworkElement element, string file)
     {
         const double scale = 1.5, pad = 16;
         var w = element.ActualWidth + 2 * pad;

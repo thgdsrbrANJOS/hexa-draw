@@ -282,9 +282,21 @@ public sealed class Viewer3DWindow : Window
         return card;
     }
 
+    private Border? _optimizeCard;
+
+    /// <summary>Para o autoteste: fotografa o painel de otimização com o método escolhido.</summary>
+    internal void OptimizePanelForTest(OptimizationMethod method, string file)
+    {
+        var before = _method;
+        PickMethod(method);
+        UpdateLayout();
+        SelfTest.SnapshotVisual(_optimizeCard!, file);
+        PickMethod(before);
+    }
+
     private Border OptimizeCard()
     {
-        var card = Card("Otimizar a geometria", "Optimize geometry", out var body);
+        var card = _optimizeCard = Card("Otimizar a geometria", "Optimize geometry", out var body);
         var note = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
         note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         note.SetBinding(TextBlock.TextProperty, Loc("Campo de força embutido (na hora) ou semiempírico: GFN2-xTB e PM7 rodam como programas separados, baixados só se você pedir. Sem DFT.",
@@ -298,6 +310,7 @@ public sealed class Viewer3DWindow : Window
         ]));
         _toolStatus.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         body.Children.Add(_toolStatus);
+        OptimizeOptions(body);
         _optimize.SetResourceReference(StyleProperty, "AccentButton");
         _optimize.SetBinding(ContentControl.ContentProperty, Loc("Otimizar", "Optimize"));
         _optimize.Click += async (_, _) => await OptimizeAsync();
@@ -318,6 +331,46 @@ public sealed class Viewer3DWindow : Window
         body.Children.Add(_optDone);
         UpdateToolStatus();
         return card;
+    }
+
+    /// <summary>Elétrons desemparelhados do cálculo semiempírico: -1 = pelo número de elétrons. Volta ao automático a cada molécula.</summary>
+    private int _unpaired = -1;
+    private readonly StackPanel _ffOptions = new(), _qmOptions = new();
+    private RadioButton? _spinAuto;
+
+    private OptimizationOptions CurrentOptions => new(Settings.Current.Opt3DSteps, Settings.Current.Opt3DStepSize, Settings.Current.Opt3DFine,
+        Settings.Current.Opt3DConformers, Settings.Current.Opt3DDelay, _unpaired);
+
+    /// <summary>Passos, tamanho do passo, precisão, conformações e velocidade.</summary>
+    private void OptimizeOptions(StackPanel body)
+    {
+        var s = Settings.Current;
+        body.Children.Add(Label("Máximo de passos", "Maximum steps"));
+        (string, string, bool, Action) Steps(int n, string pt, string en) => (pt, en, s.Opt3DSteps == n, () => s.Opt3DSteps = n);
+        body.Children.Add(Pills("steps3d", [Steps(0, "Automático", "Automatic"), Steps(50, "50", "50"), Steps(200, "200", "200"), Steps(1000, "1000", "1000"), Steps(10000, "10 mil", "10k")]));
+        body.Children.Add(Label("Precisão", "Precision"));
+        body.Children.Add(Pills("fine3d", [("Normal", "Normal", !s.Opt3DFine, () => s.Opt3DFine = false), ("Fina", "Fine", s.Opt3DFine, () => s.Opt3DFine = true)]));
+
+        _ffOptions.Children.Add(Label("Tamanho máximo do passo", "Maximum step size"));
+        SliderRow(_ffOptions, 0.02, 1, s.Opt3DStepSize, v => s.Opt3DStepSize = Math.Round(v, 2), v => $"{v:0.00} Å");
+        _ffOptions.Children.Add(Label("Conformações testadas", "Conformers tried"));
+        (string, string, bool, Action) Tries(int n) => (n.ToString(), n.ToString(), s.Opt3DConformers == n, () => s.Opt3DConformers = n);
+        _ffOptions.Children.Add(Pills("conf3d", [Tries(1), Tries(10), Tries(50), Tries(200)]));
+        _ffOptions.Children.Add(Label("Animação", "Animation"));
+        _ffOptions.Children.Add(Pills("delay3d", [("Direta", "Instant", s.Opt3DDelay == 0, () => s.Opt3DDelay = 0), ("Normal", "Normal", s.Opt3DDelay == 12, () => s.Opt3DDelay = 12), ("Devagar", "Slow", s.Opt3DDelay == 60, () => s.Opt3DDelay = 60)]));
+        body.Children.Add(_ffOptions);
+
+        _qmOptions.Children.Add(Label("Elétrons desemparelhados", "Unpaired electrons"));
+        (string, string, bool, Action) Unpaired(int n) => (n.ToString(), n.ToString(), false, () => _unpaired = n);
+        var spin = Pills("spin3d", [("Automático", "Automatic", true, () => _unpaired = -1), Unpaired(0), Unpaired(1), Unpaired(2), Unpaired(3), Unpaired(4), Unpaired(5)]);
+        _spinAuto = ((WrapPanel)spin.Child).Children[0] as RadioButton;
+        _qmOptions.Children.Add(spin);
+        var note = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        note.SetBinding(TextBlock.TextProperty, Loc("Automático usa o menor spin. Em metais de spin alto, escolha o número certo: a geometria muda muito.", "Automatic uses the lowest spin. For high-spin metals, pick the right number: the geometry changes a lot."));
+        _qmOptions.Children.Add(note);
+        body.Children.Add(_qmOptions);
+        body.Children.Add(new Border { Height = 10 });
     }
 
     private Border ExportCard()
@@ -388,6 +441,8 @@ public sealed class Viewer3DWindow : Window
     public void Open(Window owner, Molecule molecule, string name)
     {
         _optCts?.Cancel();
+        _unpaired = -1;
+        if (_spinAuto is not null) _spinAuto.IsChecked = true;
         _structure = Structure3D.FromMolecule(molecule);
         _structure.Title = MolecularProperties.Of(molecule).Formula;
         _positions = _structure.Positions();
@@ -409,7 +464,7 @@ public sealed class Viewer3DWindow : Window
         Activate();
         UpdateLayout();
         FitView();
-        _ = OptimizeAsync(OptimizationMethod.ForceField);
+        _ = OptimizeAsync(OptimizationMethod.ForceField, new OptimizationOptions());
     }
 
     private void HideViewer()
@@ -745,9 +800,12 @@ public sealed class Viewer3DWindow : Window
 
     private void UpdateToolStatus()
     {
+        _ffOptions.Visibility = _method == OptimizationMethod.ForceField ? Visibility.Visible : Visibility.Collapsed;
+        _qmOptions.Visibility = _method == OptimizationMethod.ForceField ? Visibility.Collapsed : Visibility.Visible;
         if (_method == OptimizationMethod.ForceField)
         {
-            _toolStatus.Text = L.T("Campo de força no estilo UFF, embutido. Leva menos de um segundo.", "UFF-style force field, built in. Takes under a second.");
+            _toolStatus.Text = L.T("Campo de força no estilo UFF, embutido: contas simples, por isso termina em instantes. Boa geometria inicial; para publicar, refine com GFN2-xTB ou PM7.",
+                                   "UFF-style force field, built in: simple math, so it finishes in moments. Good starting geometry; for publication, refine with GFN2-xTB or PM7.");
             return;
         }
         var info = QuantumTools.Info(_method);
@@ -758,9 +816,9 @@ public sealed class Viewer3DWindow : Window
                   $"{info.Name} is not on this computer yet. When you optimize, HexaDraw asks before downloading it ({info.Size / 1e6:0.0} MB, {info.License} license).");
     }
 
-    private Task OptimizeAsync() => OptimizeAsync(_method);
+    private Task OptimizeAsync() => OptimizeAsync(_method, CurrentOptions);
 
-    private async Task OptimizeAsync(OptimizationMethod method)
+    private async Task OptimizeAsync(OptimizationMethod method, OptimizationOptions options)
     {
         if (_structure is null) return;
         _optCts?.Cancel();
@@ -785,13 +843,13 @@ public sealed class Viewer3DWindow : Window
                 {
                     if (cts.IsCancellationRequested || _structure != s) return;
                     _positions = p;
-                    // Até 3000 passos; a escala logarítmica acompanha melhor, porque quase toda a queda de energia vem no começo.
-                    var pct = Math.Min(99, 100 * Math.Log(1 + step) / Math.Log(3001));
+                    // A escala logarítmica acompanha melhor, porque quase toda a queda de energia vem no começo.
+                    var pct = Math.Min(99, 100 * Math.Log(1 + step) / Math.Log(1 + options.ForceFieldSteps));
                     _optProgress.Value = pct;
                     _optStatus.Text = L.T($"Campo de força: {pct:0}% · passo {step} · E = {e:0.0} kcal/mol · {watch.Elapsed.TotalSeconds:0.0} s",
                                           $"Force field: {pct:0}% · step {step} · E = {e:0.0} kcal/mol · {watch.Elapsed.TotalSeconds:0.0} s");
                     RenderQuick();
-                }), cts.Token), cts.Token);
+                }), cts.Token, options), cts.Token);
             }
             else
             {
@@ -807,12 +865,12 @@ public sealed class Viewer3DWindow : Window
                         _positions = p;
                         // O xTB costuma convergir em até ~200 ciclos.
                         cycles++;
-                        var pct = Math.Min(99, cycles * 100.0 / 200);
+                        var pct = Math.Min(99, cycles * 100.0 / (options.MaxSteps > 0 ? Math.Min(200, options.MaxSteps) : 200));
                         _optProgress.Value = pct;
                         _optStatus.Text = L.T($"{info.Name}: {pct:0}% · ciclo {cycles} · {watch.Elapsed.TotalSeconds:0.0} s", $"{info.Name}: {pct:0}% · cycle {cycles} · {watch.Elapsed.TotalSeconds:0.0} s");
                         RenderQuick();
-                    }), null, cts.Token)
-                    : await QuantumTools.RunMopacAsync(start, exe, null, cts.Token);
+                    }), null, cts.Token, options)
+                    : await QuantumTools.RunMopacAsync(start, exe, null, cts.Token, options);
             }
             if (cts.IsCancellationRequested || _structure != s) return;
             _positions = result.Positions;
@@ -822,8 +880,11 @@ public sealed class Viewer3DWindow : Window
                                   $"{result.Method}: {energy} · {(result.Converged ? "converged" : "stopped before converging")} · {watch.Elapsed.TotalSeconds:0.0} s");
             _optProgress.IsIndeterminate = false;
             _optProgress.Value = 100;
-            _optDoneText.Text = L.T($"✓ Otimização concluída em {Elapsed(watch.Elapsed)}: {result.Method}, {energy}{(result.Converged ? "" : " (parou antes de convergir)")}.",
-                                    $"✓ Optimization finished in {Elapsed(watch.Elapsed)}: {result.Method}, {energy}{(result.Converged ? "" : " (stopped before converging)")}.");
+            var detail = L.T($"{result.Steps} passos{(double.IsNaN(result.RmsGradient) ? "" : $", gradiente final {result.RmsGradient:0.000} kcal/mol/Å")}", $"{result.Steps} steps{(double.IsNaN(result.RmsGradient) ? "" : $", final gradient {result.RmsGradient:0.000} kcal/mol/Å")}");
+            _optDoneText.Text = result.Converged
+                ? L.T($"✓ Convergiu em {Elapsed(watch.Elapsed)}: {result.Method}, {energy}. {detail}.", $"✓ Converged in {Elapsed(watch.Elapsed)}: {result.Method}, {energy}. {detail}.")
+                : L.T($"Parou antes de convergir ({Elapsed(watch.Elapsed)}): {result.Method}, {energy}. {detail}. Otimize de novo para continuar daqui, ou aumente os passos.",
+                      $"Stopped before converging ({Elapsed(watch.Elapsed)}): {result.Method}, {energy}. {detail}. Optimize again to continue from here, or raise the steps.");
             _optDone.Visibility = Visibility.Visible;
             RenderQuick(scheduleFinal: true);
         }

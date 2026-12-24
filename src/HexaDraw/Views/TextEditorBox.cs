@@ -1,4 +1,4 @@
-using HexaDraw.Drawing;
+﻿using HexaDraw.Drawing;
 using HexaDraw.Infrastructure;
 using System.Windows;
 using System.Windows.Controls;
@@ -23,7 +23,19 @@ public sealed class TextEditorBox : Border
     private readonly Button _font = new();
     private readonly TextBlock _size = new();
     private readonly double _zoom;
+    private readonly bool _singleLine;
     private bool _closed;
+
+    /// <summary>O usuário pôs ou tirou índices à mão: o texto fica como ele deixou, sem a interpretação por cima.</summary>
+    public bool HandShifts { get; set; }
+
+    internal void ToggleShiftForTest(int start, int length, bool sub)
+    {
+        var p = _box.Document.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+        TextPointer At(int n) { var t = p; for (var i = 0; i < n; i++) t = t.GetNextInsertionPosition(LogicalDirection.Forward) ?? t; return t; }
+        _box.Selection.Select(At(start), At(start + length));
+        ToggleShift(sub ? BaselineAlignment.Subscript : BaselineAlignment.Superscript);
+    }
     private bool _menuOpen;
 
     internal void SetTextForTest(string text) => Load(text);
@@ -42,8 +54,9 @@ public sealed class TextEditorBox : Border
 
     public static readonly string[] Fonts = ["Arial", "Calibri", "Segoe UI", "Times New Roman", "Cambria", "Georgia", "Verdana", "Consolas", "Cambria Math"];
 
-    public TextEditorBox(string? markup, string font, double points, int align, string? color, double zoom, bool interpret = true, bool interpretDocument = true)
+    public TextEditorBox(string? markup, string font, double points, int align, string? color, double zoom, bool interpret = true, bool interpretDocument = true, bool singleLine = false)
     {
+        _singleLine = singleLine;
         Toggles = new InterpretToggles(interpret, interpretDocument);
         Toggles.Changed += Reinterpret;
         _zoom = zoom;
@@ -101,7 +114,7 @@ public sealed class TextEditorBox : Border
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { Close(false); e.Handled = true; }
-        else if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0) { Close(true); e.Handled = true; }
+        else if (e.Key == Key.Enter && (_singleLine || (Keyboard.Modifiers & ModifierKeys.Control) != 0)) { Close(true); e.Handled = true; }
     }
 
     public void Close(bool apply)
@@ -109,12 +122,13 @@ public sealed class TextEditorBox : Border
         if (_closed) return;
         _closed = true;
         _barPopup.IsOpen = false;
-        Done?.Invoke(apply ? Toggles.Active ? ChemText.Interpret(Save()) : Save() : null);
+        Done?.Invoke(apply ? Toggles.Active && !HandShifts ? ChemText.Interpret(Save()) : Save() : null);
     }
 
     /// <summary>Uma das chaves mudou: o texto que já está na caixa ganha ou perde os índices e as cargas na hora.</summary>
     private void Reinterpret()
     {
+        HandShifts = false;
         var was = Save();
         var now = Toggles.Active ? ChemText.Interpret(was) : ChemText.Raw(was);
         if (now == was) return;
@@ -231,10 +245,13 @@ public sealed class TextEditorBox : Border
             .Select(s => ((object)$"{s} pt", (Action)(() => { FontPoints = s; _size.Text = SizeText(); ApplyWholeStyle(); }))));
         row.Children.Add(_size);
         row.Children.Add(Glyph("\uE710", "Aumentar a fonte", "Larger font", () => StepSize(1)));
-        row.Children.Add(Sep());
-        row.Children.Add(Glyph("\uE8E4", "Alinhar à esquerda", "Align left", () => { Align = 0; ApplyWholeStyle(); }));
-        row.Children.Add(Glyph("\uE8E3", "Centralizar", "Center", () => { Align = 1; ApplyWholeStyle(); }));
-        row.Children.Add(Glyph("\uE8E2", "Alinhar à direita", "Align right", () => { Align = 2; ApplyWholeStyle(); }));
+        if (!_singleLine)
+        {
+            row.Children.Add(Sep());
+            row.Children.Add(Glyph("\uE8E4", "Alinhar à esquerda", "Align left", () => { Align = 0; ApplyWholeStyle(); }));
+            row.Children.Add(Glyph("\uE8E3", "Centralizar", "Center", () => { Align = 1; ApplyWholeStyle(); }));
+            row.Children.Add(Glyph("\uE8E2", "Alinhar à direita", "Align right", () => { Align = 2; ApplyWholeStyle(); }));
+        }
         row.Children.Add(Sep());
         row.Children.Add(Glyph("\uE8DD", "Negrito (Ctrl+B)", "Bold (Ctrl+B)", () => EditingCommands.ToggleBold.Execute(null, _box)));
         row.Children.Add(Glyph("\uE8DB", "Itálico (Ctrl+I)", "Italic (Ctrl+I)", () => EditingCommands.ToggleItalic.Execute(null, _box)));
@@ -356,6 +373,7 @@ public sealed class TextEditorBox : Border
 
     private void ToggleShift(BaselineAlignment target)
     {
+        HandShifts = true;
         var sel = _box.Selection;
         var current = sel.GetPropertyValue(Inline.BaselineAlignmentProperty);
         sel.ApplyPropertyValue(Inline.BaselineAlignmentProperty, current is BaselineAlignment b && b == target ? BaselineAlignment.Baseline : target);

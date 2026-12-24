@@ -40,6 +40,8 @@ public sealed class Settings
     /// <summary>Modo de compatibilidade (padrão): CDX de outros editores abrem e voltam como foram feitos, e a cópia para o Word vai em CDX
     /// quando o desenho não tem vidraria. Desligado: tudo segue as regras do HexaDraw e a cópia vai no objeto do HexaDraw.</summary>
     public bool CompatibilityMode { get; set; } = true;
+    /// <summary>Guardar o texto de verdade (e não só o molde) quando o usuário corrige a interpretação de um texto. Desligado de início.</summary>
+    public bool RecordLabelText { get; set; }
     /// <summary>Versão dos termos de uso já aceita no assistente da primeira abertura (0 = ainda não).</summary>
     public int TermsAccepted { get; set; }
 
@@ -58,6 +60,12 @@ public sealed class Settings
     public double View3DOutlineWidth { get; set; } = 1.6;
     public double View3DSpecular { get; set; } = 0.55;
     public bool View3DDepthCue { get; set; }
+    /// <summary>Otimização 3D: passos (0 = automático), maior deslocamento por passo (Å), precisão fina, conformações e pausa por passo (ms).</summary>
+    public int Opt3DSteps { get; set; }
+    public double Opt3DStepSize { get; set; } = 0.3;
+    public bool Opt3DFine { get; set; }
+    public int Opt3DConformers { get; set; } = 1;
+    public int Opt3DDelay { get; set; } = 12;
     public string View3DBackground { get; set; } = "white";
     /// <summary>Qualidade gráfica do 3D: "high", "medium" ou "low" (menos resolução e sem efeitos pesados ao girar).</summary>
     public string View3DQuality { get; set; } = "high";

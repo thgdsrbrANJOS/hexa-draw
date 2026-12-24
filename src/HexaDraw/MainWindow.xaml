@@ -140,6 +140,9 @@
                                 <Button Style="{StaticResource SecondaryButton}" Margin="0,16,0,0" HorizontalAlignment="Left" Click="OnOpenSettings">
                                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE713;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Mais configurações…', 'More settings…'}" /></StackPanel>
                                 </Button>
+                                <Button Style="{StaticResource SecondaryButton}" Margin="0,8,0,0" HorizontalAlignment="Left" Click="OnReportProblem">
+                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xEBE8;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Relatar um problema…', 'Report a problem…'}" /></StackPanel>
+                                </Button>
                             </StackPanel></ScrollViewer>
                         </Border>
                     </Popup>
@@ -161,6 +164,20 @@
                                            Text="{l:T 'A troca de idioma vale depois de reiniciar o programa. Os nomes químicos ficam sempre em inglês.', 'The language change takes effect after restarting the program. Chemical names always stay in English.'}" />
                                 <Button x:Name="LangRestartButton" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,4,0,4" Visibility="Collapsed"
                                         Click="OnLangRestart" Content="{l:T 'Reiniciar agora', 'Restart now'}" />
+                        </StackPanel>
+                        <StackPanel x:Name="SecPrivacy">
+                                <TextBlock Text="{l:T 'As suas moléculas não são registradas e nada é enviado sozinho. Quando algo dá errado, o programa guarda uma anotação técnica neste computador, para melhorar as próximas versões se você decidir relatar.', 'Your molecules are not recorded and nothing is sent on its own. When something goes wrong, the program keeps a technical note on this computer, to improve the next versions if you decide to report it.'}"
+                                           TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,14" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
+                                    <Button x:Name="ReportButton" Style="{StaticResource AccentButton}" Click="OnReportProblem" Content="{l:T 'Relatar um problema…', 'Report a problem…'}" />
+                                    <Button x:Name="PolicyButton" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="OnPrivacyPolicy" Content="{l:T 'Política de privacidade', 'Privacy policy'}" />
+                                </StackPanel>
+                                <CheckBox x:Name="RecordTextSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnRecordTextChanged"
+                                          Content="{l:T 'Guardar o texto dos rótulos que eu corrigir', 'Keep the text of the labels I correct'}" />
+                                <TextBlock Text="{l:T 'Desligado: fica só o formato (CH3 vira AA0). Ligado: o texto do rótulo fica guardado neste computador e entra no relato, se você criar um.', 'Off: only the format is kept (CH3 becomes AA0). On: the label text is kept on this computer and goes into the report, if you create one.'}"
+                                           TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,52,14" />
+                                <Button x:Name="ClearRecordsButton" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="OnClearRecords" Content="{l:T 'Apagar os registros', 'Delete the records'}" />
+                                <TextBlock x:Name="RecordsNote" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,8,0,0" />
                         </StackPanel>
                         <StackPanel x:Name="SecCompat">
                                 <CheckBox x:Name="CompatModeSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnCompatModeChanged"

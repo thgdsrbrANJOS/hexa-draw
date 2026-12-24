@@ -27,22 +27,49 @@ public static class Editing
     /// </summary>
     public static (Atom Anchor, Atom R) AddVariable(Molecule mol, Bond bond, string? label = null)
     {
-        var ring = mol.SmallestRing(bond) ?? throw new ArgumentException("not a ring bond");
+        var dir = CrossDirection(mol, bond) ?? throw new ArgumentException("not a ring bond");
         var mid = new Point((bond.A.X + bond.B.X) / 2, (bond.A.Y + bond.B.Y) / 2);
-        var center = new Point(ring.Average(a => a.X), ring.Average(a => a.Y));
-        var dir = mid - center;
-        dir.Normalize();
         if (label is null)
         {
             var used = mol.Atoms.Select(a => a.Element).Where(e => e.Length > 1 && e[0] == 'R' && e[1..].All(char.IsDigit)).Select(e => int.Parse(e[1..])).DefaultIfEmpty(0).Max();
             label = "R" + (used + 1);
         }
-        var anchor = mol.AddAtom(mid.X - dir.X * 0.4, mid.Y - dir.Y * 0.4, "*");
-        var r = mol.AddAtom(mid.X + dir.X * 1.05, mid.Y + dir.Y * 1.05, label);
-        mol.AddBond(anchor, r).Stereo = BondStereo.Variable;
+        var r = AddCross(mol, bond, mid + dir * CrossOut, label);
+        return (mol.Neighbors(r).Single(), r);
+    }
+
+    /// <summary>Quanto a ligação que cruza o anel entra nele e quanto sai, em comprimentos de ligação.</summary>
+    public const double CrossIn = 0.4, CrossOut = 1.05;
+
+    /// <summary>
+    /// Direção exatamente perpendicular à ligação do anel, para fora dele. Null fora de anel ou quando a ligação é dividida
+    /// por dois anéis (não há lado de fora).
+    /// </summary>
+    public static Vector? CrossDirection(Molecule mol, Bond bond)
+    {
+        if (mol.SmallestRing(bond) is not { } ring) return null;
+        var used = ring.Where(a => !bond.Has(a) && mol.Neighbors(bond.A).Contains(a)).ToHashSet();
+        if (mol.Degree(bond.A) > 2 && mol.Degree(bond.B) > 2 && mol.SmallestRing(bond, 8, used) is not null) return null;
+        var v = bond.B.Position - bond.A.Position;
+        if (v.Length < 1e-6) return null;
+        v.Normalize();
+        var n = new Vector(-v.Y, v.X);
+        var center = new Point(ring.Average(a => a.X), ring.Average(a => a.Y));
+        return (center - bond.A.Position) * n > 0 ? -n : n;
+    }
+
+    /// <summary>Ligação que passa exatamente pelo meio de uma ligação do anel e termina em <paramref name="end"/>. Devolve o átomo da ponta.</summary>
+    public static Atom AddCross(Molecule mol, Bond bond, Point end, string element = "C")
+    {
+        var mid = new Point((bond.A.X + bond.B.X) / 2, (bond.A.Y + bond.B.Y) / 2);
+        var dir = end - mid;
+        dir.Normalize();
+        var anchor = mol.AddAtom(mid.X - dir.X * CrossIn, mid.Y - dir.Y * CrossIn, "*");
+        var tip = mol.AddAtom(end.X, end.Y, element);
+        mol.AddBond(anchor, tip).Stereo = BondStereo.Variable;
         mol.AddBond(anchor, bond.A.Element == "C" ? bond.A : bond.B).Stereo = BondStereo.Hidden;
-        anchor.Group = r.Group = bond.A.Group;
-        return (anchor, r);
+        anchor.Group = tip.Group = bond.A.Group;
+        return tip;
     }
 
     public static Bond? BondNear(Molecule mol, Point p, double radius = 0.16) =>

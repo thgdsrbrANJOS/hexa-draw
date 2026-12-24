@@ -32,6 +32,7 @@ public static partial class SelfTest
         Try(report, "Átomo pelas ligações e ondulado vermelho no errado", () => AtomInterpretationTest());
         Try(report, "Configurações com abas e modo de compatibilidade", () => SettingsAndCompatUiTest(main, folder));
         Run195Tests(main, folder, report);
+        Run196Tests(main, folder, report);
     }
 
 

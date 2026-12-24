@@ -749,6 +749,8 @@ public static partial class SelfTest
         win.Show();
         win.GoToForTest(1, accept: true);
         if (win.Content is FrameworkElement c1) SnapshotVisual(c1, Path.Combine(folder, "instalador-termos.png"));
+        win.GoToForTest(2, accept: true);
+        if (win.Content is FrameworkElement cp) SnapshotVisual(cp, Path.Combine(folder, "instalador-privacidade.png"));
         win.GoToForTest(4, accept: true);
         if (win.Content is FrameworkElement c2) SnapshotVisual(c2, Path.Combine(folder, "instalador-sistema.png"));
         win.GoToForTest(0, accept: true);

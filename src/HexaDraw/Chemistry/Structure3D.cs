@@ -355,6 +355,8 @@ public sealed class Structure3D
         var rnd = new Random(seed);
         foreach (var a in s.Atoms) a.P += new V3((rnd.NextDouble() - 0.5) * 0.05, (rnd.NextDouble() - 0.5) * 0.05, (rnd.NextDouble() - 0.5) * 0.3);
 
+        HaptoGeometry.Place(s, i => s.Atoms[i].Source is { } metal && mol.BondsOf(metal).Any(b => b.Stereo is BondStereo.Wedge or BondStereo.Hash));
+
         // Hidrogênios implícitos.
         foreach (var a in mol.Atoms)
         {

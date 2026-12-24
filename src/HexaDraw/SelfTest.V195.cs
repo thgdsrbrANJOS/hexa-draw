@@ -205,8 +205,23 @@ public static partial class SelfTest
             Editing.CenterAt(m, new Point(i % 9 * 4.4, i / 9 * 4.2));
             all.Merge(m);
         }
+        // Todas as combinações de ligação num vértice, com dois e três vizinhos.
+        BondStereo[] kinds = [BondStereo.None, BondStereo.Bold, BondStereo.Wedge, BondStereo.Hash, BondStereo.Dashed, BondStereo.Wavy];
+        var joins = new Molecule();
+        for (var r = 0; r < kinds.Length; r++)
+            for (var q = 0; q < kinds.Length; q++)
+                for (var third = 0; third < 3; third++)
+                {
+                    var o = new Point(q * 2.6 + third * 16.5, r * 2.2);
+                    var ang = third == 2 ? 55.0 : 0;
+                    var mid = joins.AddAtom(o.X, o.Y);
+                    void Arm(double deg, BondStereo st) { var d = Editing.FromAngle(deg); joins.AddBond(joins.AddAtom(o.X + d.X, o.Y + d.Y), mid).Stereo = st; }
+                    Arm(150 - ang / 2, kinds[r]); Arm(30 + ang / 2, kinds[q]);
+                    if (third == 1) Arm(-90, BondStereo.None);
+                }
+        File.WriteAllBytes(Path.Combine(folder, "juncoes.png"), Services.ClipboardService.EncodePng(Services.ClipboardService.RenderBitmap(joins, DrawingStyle.Acs1996, 250, whiteBackground: true)));
         File.WriteAllBytes(Path.Combine(folder, "biciclicos.png"), Services.ClipboardService.EncodePng(Services.ClipboardService.RenderBitmap(all, DrawingStyle.Acs1996, 200, whiteBackground: true)));
-        return (bad.Count == 0 && items.Count >= 54, $"{items.Count} modelos, {perspective.Count} em perspectiva (eram 18). {string.Join("; ", bad.Distinct())}");
+        return (bad.Count == 0 && items.Count == 26, $"{items.Count} modelos, {perspective.Count} em perspectiva. {string.Join("; ", bad.Distinct())}");
     }
 
     private static (bool Ok, string Note) StackTest(MainWindow main) => Checked(check =>

@@ -1,4 +1,4 @@
-using HexaDraw.Chemistry;
+﻿using HexaDraw.Chemistry;
 using HexaDraw.Infrastructure;
 using System.Globalization;
 using System.Windows;
@@ -60,10 +60,6 @@ public sealed partial class MoleculeCanvas : Canvas
     private Atom? _downAtom;
     private Bond? _downBond;
     private Arrow? _downArrow;
-    private TextBox? _labelEditor;
-    private Border? _labelHost;
-    private Atom? _labelAtom;
-    private Point _labelPoint;
 
     public MoleculeCanvas()
     {
@@ -101,6 +97,7 @@ public sealed partial class MoleculeCanvas : Canvas
         set
         {
             _tool = value;
+            Services.Diagnostics.Action("tool " + value);
             CloseLabelEditor(apply: true);
             Cursor = ToolCursor;
             InvalidateVisual();
@@ -328,6 +325,7 @@ public sealed partial class MoleculeCanvas : Canvas
         _down = _current = _last = p;
         (_downAtom, _downNote) = EasyTarget ? TextTarget(_down) : (Editing.AtomNear(Molecule, _down, 0.3), null);
         _downBond = _downAtom is null ? Editing.BondNear(Molecule, _down) : null;
+        _crossDown = _downAtom is null && _downBond is null ? CrossTarget(_down) : null;
         _downArrow = _downAtom is null && _downBond is null ? Editing.ArrowNear(Molecule, _down) : null;
         _downShape = _downAtom is null && _downBond is null && _downArrow is null ? Editing.ShapeNear(Molecule, _down) : null;
         _downHapto = _downAtom is null && _downBond is null && _downArrow is null && _tool is Tool.Select or Tool.Lasso ? Editing.HaptoNear(Molecule, _down, 0.25) : null;
@@ -523,6 +521,7 @@ public sealed partial class MoleculeCanvas : Canvas
         if (_pressed) return;
         _hoverAtom = null;
         _hoverBond = null;
+        _crossHover = null;
         _ghostAt = null;
         _eraseTarget = null;
         InvalidateOverlay();
@@ -606,7 +605,9 @@ public sealed partial class MoleculeCanvas : Canvas
         var (atom, note) = EasyTarget ? TextTarget(p) : (Editing.AtomNear(Molecule, p, 0.3), null);
         // As ferramentas de texto e carga não agem em ligações: só acende o que o clique vai pegar.
         var bond = atom is null && !EasyTarget ? Editing.BondNear(Molecule, p) : null;
-        if (atom == _hoverAtom && bond == _hoverBond && note == _hoverNote) return;
+        var cross = atom is null && bond is null ? CrossTarget(p) : null;
+        if (atom == _hoverAtom && bond == _hoverBond && note == _hoverNote && cross == _crossHover) return;
+        _crossHover = cross;
         _hoverNote = note;
         _hoverAtom = atom;
         _hoverBond = bond;
@@ -662,7 +663,7 @@ public sealed partial class MoleculeCanvas : Canvas
                 return;
 
             case Tool.Single or Tool.Double or Tool.Triple or Tool.Wedge or Tool.Hash or Tool.Wavy or Tool.Dashed or Tool.Bold or Tool.Dative:
-                ApplyBondTool();
+                if (!ApplyCross(_dragging && FreeAngle)) ApplyBondTool();
                 return;
 
             case Tool.Hapto:
@@ -987,64 +988,6 @@ public sealed partial class MoleculeCanvas : Canvas
         Focus();
     }
 
-    /// <summary>
-    /// Rótulo livre num átomo: símbolo (N, Cl), grupo com hidrogênio (OH, NH2) ou abreviação (Bn, OMe, CO2Et, Ts…).
-    /// A abreviação fica escrita no desenho; o 3D, o nome e a fórmula a expandem na estrutura completa.
-    /// </summary>
-    internal void OpenLabelEditor(Atom? atom, Point at)
-    {
-        CloseLabelEditor(apply: true);
-        _labelAtom = atom;
-        _labelPoint = atom?.Position ?? at;
-        var editor = new TextBox
-        {
-            MinWidth = 54,
-            FontFamily = new FontFamily(_document.Style.FontFamily),
-            FontSize = Math.Max(13, _document.Style.FontSize * _zoom),
-            Text = atom is null ? "" : WrittenLabel(atom, out _),
-            BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent,
-            Foreground = Brushes.Black,
-            Padding = new Thickness(2, 0, 2, 0),
-            VerticalContentAlignment = VerticalAlignment.Center,
-        };
-        var host = new Border
-        {
-            Child = editor, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1.5), Padding = new Thickness(6, 2, 6, 2),
-            Background = Brushes.White, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.22, Direction = 270 },
-        };
-        host.SetResourceReference(Border.BorderBrushProperty, "B.Accent");
-        var s = ToScreen(_labelPoint);
-        SetLeft(host, s.X - 20);
-        SetTop(host, s.Y - editor.FontSize * 0.95);
-        editor.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter) { CloseLabelEditor(apply: true); e.Handled = true; }
-            else if (e.Key == Key.Escape) { CloseLabelEditor(apply: false); e.Handled = true; }
-        };
-        editor.LostKeyboardFocus += (_, _) => CloseLabelEditor(apply: true);
-        ShowLabelToggles(host, atom);
-        Children.Add(host);
-        _labelEditor = editor;
-        _labelHost = host;
-        editor.Loaded += (_, _) => { editor.Focus(); editor.SelectAll(); };
-        Hint?.Invoke(L.T("Digite o símbolo (N, Cl), um grupo (CH3, OH-, NH3+) ou uma abreviação (Bn, OMe, CO2Et, Ts, Boc…) e Enter.",
-                         "Type a symbol (N, Cl), a group (CH3, OH-, NH3+) or an abbreviation (Bn, OMe, CO2Et, Ts, Boc…) and press Enter."));
-    }
-
-    private void CloseLabelEditor(bool apply)
-    {
-        if (_labelEditor is not { } editor) return;
-        _labelEditor = null;
-        var text = editor.Text.Trim();
-        if (_labelHost is not null) Children.Remove(_labelHost);
-        _labelHost = null;
-        var interpret = HideLabelToggles();
-        if (!apply || text.Length == 0) return;
-        WriteLabel(_labelAtom, _labelPoint, text, interpret);
-        Focus();
-    }
-
     // ------------------------------------------------------------------ caixas de texto
 
     private Views.TextEditorBox? _noteEditor;
@@ -1072,6 +1015,12 @@ public sealed partial class MoleculeCanvas : Canvas
             Children.Remove(editor);
             _noteEditor = null;
             _editingNote = null;
+            if (markup is not null && editor.HandShifts && editor.Toggles.Active)
+            {
+                var plain = RichText.Plain(markup).Replace('−', '-');
+                var automatic = ChemText.Interpret(RichText.Write(plain.Split('\n').Select(l => new[] { new TextPiece(l) })));
+                if (ChemText.Interpret(markup) != RichText.Write(RichText.Parse(markup)) || automatic.Replace('−', '-') != markup.Replace('−', '-')) Services.Diagnostics.Preference("text-format", plain, automatic, markup);
+            }
             if (markup is not null) ApplyNote(existing, origin, markup, editor.FontName, editor.FontPoints, editor.Align, editor.Color, editor.Toggles.ThisText);
             else InvalidateVisual();
             Focus();
@@ -1235,7 +1184,8 @@ public sealed partial class MoleculeCanvas : Canvas
         dc.Pop();
         DrawArrowHandles(dc, accentColor, ppd);
         DrawAdjustHandle(dc, accentColor, ppd);
-        if (_pressed && _dragging) DrawPreview(dc, accentColor, ppd);
+        DrawCrossPreview(dc, accentColor, ppd);
+        if (_pressed && _dragging && _crossDown is null) DrawPreview(dc, accentColor, ppd);
         if (_snapAt is { } snapAt && (_pressed || _tool == Tool.Apparatus || _tool == Tool.Hose)) DrawSnapMark(dc, snapAt, accentColor);
     }
 

@@ -65,6 +65,20 @@ public sealed class Atom
     /// <summary>Elemento e carga para os quais o rótulo original vale ("N|0").</summary>
     public string? LabelFor { get; set; }
 
+    /// <summary>
+    /// Rótulo formatado à mão pelo usuário: vale acima da interpretação enquanto o elemento for o mesmo, mesmo que o átomo
+    /// ganhe ligações ou carga.
+    /// </summary>
+    public bool HasUserLabel => Label is not null && LabelFor == "user|" + Element;
+
+    public void SetUserLabel(string? markup)
+    {
+        if (markup is null) { if (HasUserLabel) { Label = null; LabelFor = null; LabelBox = null; } return; }
+        Label = markup;
+        LabelFor = "user|" + Element;
+        LabelBox = null;
+    }
+
     /// <summary>O rótulo original ainda vale (elemento e carga não mudaram).</summary>
 
 
@@ -399,7 +413,7 @@ public sealed class Molecule
     public string LabelKey(Atom a) => $"{a.Element}|{a.Charge}|{BondOrderSum(a)}";
 
     /// <summary>Rótulo vindo de um arquivo CDX que ainda vale (o átomo não foi alterado desde a leitura).</summary>
-    public bool HasVerbatimLabel(Atom a) => a.Interpret is null && !a.ShowLabel && a.Label is not null && a.LabelFor == LabelKey(a);
+    public bool HasVerbatimLabel(Atom a) => a.HasUserLabel || (a.Interpret is null && !a.ShowLabel && a.Label is not null && a.LabelFor == LabelKey(a));
 
     /// <summary>
     /// Ligação de coordenação: com um metal ou desenhada como dativa. A dativa não gasta valência (aqua, amin,

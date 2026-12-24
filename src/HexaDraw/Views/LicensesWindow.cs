@@ -11,7 +11,11 @@ namespace HexaDraw.Views;
 
 /// <summary>Um componente de terceiros e onde está o texto completo da licença dele (pasta licenses do programa).</summary>
 public sealed record ThirdPartyComponent(string Name, string Version, string License, string StatusPt, string StatusEn, string File,
-    string? NameEn = null, string? LicenseEn = null);
+    string? NameEn = null, string? LicenseEn = null)
+{
+    /// <summary>A política de privacidade fica na mesma lista, mas não é uma licença.</summary>
+    public bool IsPrivacy => File.StartsWith("PRIVACY", StringComparison.Ordinal);
+}
 
 /// <summary>
 /// Lista única das licenças: a mesma usada pela janela, pelo autoteste (que confere se os arquivos foram para a pasta do
@@ -23,6 +27,8 @@ public static class ThirdParty
     [
         new("HexaDraw", typeof(ThirdParty).Assembly.GetName().Version?.ToString(3) ?? "", "MIT",
             "O próprio programa, código aberto.", "The program itself, open source.", "LICENSE.txt"),
+        new("Política de privacidade", "", "—",
+            "O que fica no seu computador e o que nunca sai dele.", "What stays on your computer and what never leaves it.", "PRIVACY.pt.txt", "Privacy policy"),
         new("Avisos de terceiros", "", "—",
             "Resumo de tudo o que o HexaDraw usa, com citações.", "Summary of everything HexaDraw uses, with citations.", "THIRD-PARTY-NOTICES.txt", "Third-party notices"),
         new(".NET 10 e WPF", "10.0", "MIT",
@@ -48,6 +54,7 @@ public static class ThirdParty
 
     public static string Read(ThirdPartyComponent c)
     {
+        if (c.IsPrivacy) return PrivacyPolicy.Plain(L.IsEnglish);
         var path = Path.Combine(Folder, c.File);
         return File.Exists(path) ? File.ReadAllText(path) : L.T($"Arquivo não encontrado: {path}", $"File not found: {path}");
     }
@@ -257,8 +264,8 @@ public sealed class LicensesWindow : Window
             ("Desenvolvimento", "Development", "Thiago Anjos", "Thiago Anjos"),
             ("Colaboração", "Collaboration", "Elba Lixinski", "Elba Lixinski"),
             ("Licença", "License", "MIT: uso livre, inclusive comercial, com o aviso de direitos mantido.", "MIT: free use, including commercial, keeping the copyright notice."),
-            ("Privacidade", "Privacy", "O programa não coleta dados. Só acessa a internet quando você busca no PubChem e para verificar atualizações (dá para desligar em Configurações).",
-                                       "The program collects no data. It only goes online when you search PubChem and to check for updates (can be turned off in Settings)."),
+            ("Privacidade", "Privacy", "O programa não coleta dados e as suas moléculas não são registradas. Erros ficam só neste computador e só saem dele se você os relatar.",
+                                       "The program collects no data and your molecules are not recorded. Errors stay on this computer and only leave it if you report them."),
             ("Nomenclatura", "Nomenclature", "Nomes químicos sempre em inglês (IUPAC/CAS), mesmo com a interface em português.", "Chemical names always in English (IUPAC/CAS), even with the interface in Portuguese."),
         };
         for (var i = 0; i < rows.Length; i++)
@@ -346,6 +353,13 @@ public sealed class LicensesWindow : Window
     {
         foreach (var c in ThirdParty.All) _ = Text(c);
         WindowFit.WarmHidden(this);
+    }
+
+    /// <summary>Abre direto na política de privacidade.</summary>
+    public void OpenPrivacy(Window owner)
+    {
+        Open(owner);
+        ShowItem(1 + ThirdParty.All.ToList().FindIndex(c => c.IsPrivacy));
     }
 
     public void Open(Window owner)

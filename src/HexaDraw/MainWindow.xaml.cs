@@ -260,7 +260,7 @@ public partial class MainWindow : Window
         catch { }
         try { Dialog.Warm(); } catch { }
         try { Views.PeriodicTablePopup.Shared.Warm(); } catch { }
-        try { SettingsWin.Warm(); CompatWin.Warm(); } catch { }   // janela de Configurações e explicação do modo de compatibilidade
+        try { SettingsWin.Warm(); CompatWin.Warm(); ReportWin.Warm(); } catch { }   // janela de Configurações e explicação do modo de compatibilidade
     }
 
     // ================================================================== janelas de documento
@@ -2062,7 +2062,9 @@ public partial class MainWindow : Window
         s.Maximized = WindowState == WindowState.Maximized;
         Settings.Save();
         foreach (var w in Workspace.Windows) RecentDrawings.Save(w.Document);
+        Chemistry.QuantumTools.StopAll();
         _licenses.CloseForGood();
+        _reportWindow?.CloseForGood();
         _properties.CloseForGood();
         _setup?.CloseForGood();
         _viewer3D.CloseForGood();

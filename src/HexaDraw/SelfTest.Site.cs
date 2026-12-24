@@ -11,10 +11,9 @@ public static partial class SelfTest
 {
     private static async Task SiteShots(MainWindow main, string folder)
     {
-        var bicyclic = Templates.All.Single(c => c.NamePt.StartsWith("Bic"));
-        Molecule Model(string name, double x, double y)
+        Molecule Model(string smiles, double x, double y)
         {
-            var m = bicyclic.Items.Single(i => i.Name == name).Molecule.Clone();
+            var m = SmilesReader.Read(smiles);
             Editing.CenterAt(m, new Point(x, y));
             return m;
         }
@@ -22,8 +21,8 @@ public static partial class SelfTest
         w.Document.Replace(new Molecule(), null);
         var c = w.Canvas;
         var mol = c.Molecule;
-        mol.Merge(Model("camphor", 13, 5));
-        mol.Merge(Model("isoborneol", 22, 5));
+        mol.Merge(Model("CC(=O)c1ccccc1", 13, 5));
+        mol.Merge(Model("CC(O)c1ccccc1", 22, 5));
         mol.Arrows.Add(new Arrow { X1 = 15.6, Y1 = 5, X2 = 19.4, Y2 = 5 });
         foreach (var (x, y, text) in new[] { (16.6, 4.0, "NaBH4"), (15.9, 5.3, "MeOH, 0 °C") })
         {
@@ -53,7 +52,7 @@ public static partial class SelfTest
         {
             ThemeManager.Apply(mode);
             L.SetEnglish(english);
-            w.Document.CustomName = L.T("Cânfora", "Camphor");
+            w.Document.CustomName = L.T("Acetofenona", "Acetophenone");
             w.Document.RaiseChanged();
             await Settle();
             await Settle();
@@ -63,6 +62,6 @@ public static partial class SelfTest
         }
         L.SetEnglish(false);
         ThemeManager.Apply("light");
-        await SnapFlyout(main.TemplatesFlyout, () => main.TemplatesFlyout.ShowCategory(Templates.All.ToList().IndexOf(bicyclic)), Path.Combine(folder, "modelos-light.png"));
+        await SnapFlyout(main.TemplatesFlyout, () => main.TemplatesFlyout.ShowCategory(Templates.All.ToList().IndexOf(Templates.All.Single(k => k.NamePt.StartsWith("Bic")))), Path.Combine(folder, "modelos-light.png"));
     }
 }

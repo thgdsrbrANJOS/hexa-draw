@@ -1,6 +1,17 @@
 namespace HexaDraw.Chemistry;
 
 /// <summary>Resultado de uma otimização de geometria.</summary>
+/// <summary>
+/// Opções da otimização. <see cref="MaxSteps"/> 0 = automático. <see cref="StepSize"/> é o maior deslocamento de um átomo por
+/// passo (Å, campo de força). <see cref="Conformers"/> testa outras rotações das ligações simples e fica com a de menor energia.
+/// <see cref="FrameDelay"/> (ms) deixa ver cada passo. <see cref="Unpaired"/> -1 = pelo número de elétrons.
+/// </summary>
+public sealed record OptimizationOptions(int MaxSteps = 0, double StepSize = 0.3, bool Fine = false, int Conformers = 1, int FrameDelay = 0, int Unpaired = -1)
+{
+    public int ForceFieldSteps => MaxSteps > 0 ? MaxSteps : 5000;
+    public double Tolerance => Fine ? 0.0005 : 0.01;
+}
+
 public sealed record OptimizationResult(V3[] Positions, double Energy, string Unit, int Steps, double RmsGradient, bool Converged, string Method);
 
 /// <summary>
@@ -18,22 +29,27 @@ public sealed class ForceField
     private readonly record struct TorsionTerm(int I, int J, int K, int L, double V, int N, double D);
     private readonly record struct PairTerm(int I, int J, double Rm, double Eps);
 
+    /// <summary>Ângulo num metal entre ligantes que contam pelo centro (um anel inteiro) ou por um átomo.</summary>
+    private readonly record struct CenterTerm(int[] A, int M, int[] B, double C0, double Kc);
+
+    private readonly CenterTerm[] _centers;
     private readonly BondTerm[] _bonds;
     private readonly AngleTerm[] _angles;
     private readonly TorsionTerm[] _torsions;
     private readonly PairTerm[] _pairs;
     public int AtomCount { get; }
 
-    private ForceField(int n, BondTerm[] b, AngleTerm[] a, TorsionTerm[] t, PairTerm[] p)
+    private ForceField(int n, BondTerm[] b, AngleTerm[] a, TorsionTerm[] t, PairTerm[] p, CenterTerm[] c)
     {
         AtomCount = n;
         _bonds = b;
         _angles = a;
         _torsions = t;
         _pairs = p;
+        _centers = c;
     }
 
-    public int TermCount => _bonds.Length + _angles.Length + _torsions.Length + _pairs.Length;
+    public int TermCount => _bonds.Length + _angles.Length + _torsions.Length + _pairs.Length + _centers.Length;
 
     private static readonly HashSet<string> SquarePlanar = new(StringComparer.Ordinal) { "Pt", "Pd", "Au", "Rh", "Ir", "Ni" };
 
@@ -44,12 +60,14 @@ public sealed class ForceField
         var angles = new List<AngleTerm>();
         var torsions = new List<TorsionTerm>();
         var pairs = new List<PairTerm>();
+        var centers = new List<CenterTerm>();
         var pos = s.Positions();
 
+        if (n > 0) s.Hybridization(0);   // marca as ligações aromáticas antes de escolher os comprimentos
         foreach (var b in s.Bonds)
         {
             double order = b.Hapto ? 1 : b.Aromatic ? 1.5 : b.Order;
-            var r0 = Elements3D.BondLength(s.Atoms[b.I].Element, s.Atoms[b.J].Element, order);
+            var r0 = Elements3D.BondLength(s.Atoms[b.I].Element, s.Atoms[b.J].Element, order) + Conjugation(s, b);
             if (!b.Hapto && (s.Atoms[b.I].IsMetal ^ s.Atoms[b.J].IsMetal))
             {
                 // Ligações M–P, M–S e M–C(sp) são mais curtas que a soma dos raios (retrodoação).
@@ -57,7 +75,8 @@ public sealed class ForceField
                 if (s.Atoms[lig].Element is "P" or "As" or "S" or "Se") r0 -= 0.25;
                 else if (s.Atoms[lig].Element == "C" && s.BondsOf(lig).Any(x => x.Order >= 3)) r0 -= 0.25;
             }
-            var k = b.Hapto ? 120 : s.Atoms[b.I].IsMetal || s.Atoms[b.J].IsMetal ? 200 : 350;
+            if (b.Hapto) r0 = HaptoGeometry.Distance(s.Atoms[s.Atoms[b.I].IsMetal ? b.I : b.J].Element);
+            var k = b.Hapto ? 150 : s.Atoms[b.I].IsMetal || s.Atoms[b.J].IsMetal ? 200 : 350;
             bonds.Add(new BondTerm(b.I, b.J, r0, k));
         }
 
@@ -66,13 +85,14 @@ public sealed class ForceField
         for (var j = 0; j < n; j++)
         {
             var nb = sigma[j];
+            if (s.Atoms[j].IsMetal && s.BondsOf(j).Any(b => b.Hapto)) { CenterAngles(s, j, nb, pos, centers, metalAnglePairs); continue; }
             if (nb.Length < 2) continue;
             var hyb = s.Hybridization(j);
             var atom = s.Atoms[j];
             if (hyb == -1 && atom.IsMetal)
             {
-                // Metal: ângulo ideal mais próximo do que está desenhado, só com ligantes σ e sem anel háptico.
-                if (s.BondsOf(j).Any(b => b.Hapto) || nb.Length > 6) continue;
+                // Metal só com ligantes σ: ângulo ideal mais próximo do que está desenhado.
+                if (nb.Length > 6) continue;
                 double[] ideal = nb.Length switch
                 {
                     2 => [180],
@@ -160,7 +180,63 @@ public sealed class ForceField
                 pairs.Add(new PairTerm(i, j, rm, eps));
             }
         }
-        return new ForceField(n, bonds.ToArray(), angles.ToArray(), torsions.ToArray(), pairs.ToArray());
+        return new ForceField(n, bonds.ToArray(), angles.ToArray(), torsions.ToArray(), pairs.ToArray(), centers.ToArray());
+    }
+
+    /// <summary>
+    /// Metal com anel, alila ou alceno: cada ligante háptico conta como um só, pelo centro. Sanduíche: anéis paralelos (180°).
+    /// Metaloceno dobrado e banquinho de duas, três ou quatro pernas: ângulos típicos das estruturas cristalinas.
+    /// </summary>
+    private static void CenterAngles(Structure3D s, int m, int[] sigma, V3[] pos, List<CenterTerm> centers, HashSet<(int, int)> fixedPairs)
+    {
+        var ligands = HaptoGeometry.Groups(s, m);
+        var rings = ligands.Count(g => g.Length >= 3);
+        ligands.AddRange(sigma.Select(i => new[] { i }));
+        var legs = ligands.Count - rings;
+        if (rings > 2 || ligands.Count > 6) return;
+        V3 Center(int[] g) => g.Aggregate(V3.Zero, (a, i) => a + pos[i]) / g.Length;
+        for (var x = 0; x < ligands.Count; x++)
+            for (var y = x + 1; y < ligands.Count; y++)
+            {
+                var now = Angle(Center(ligands[x]), pos[m], Center(ligands[y]));
+                bool rx = ligands[x].Length >= 3, ry = ligands[y].Length >= 3;
+                double[] ideal = (rings, legs) switch
+                {
+                    (2, 0) => [180],
+                    (2, _) when rx && ry => [132],
+                    (2, 1) => [114],
+                    (2, 2) => rx || ry ? [107] : [94],
+                    (1, 1) => [180],
+                    (1, 2) => rx || ry ? [130] : [90],
+                    (1, 3) => rx || ry ? [125] : [90],
+                    (1, 4) => rx || ry ? [113] : [80, 134],
+                    (0, 2) => [90, 180],
+                    (0, 4) => SquarePlanar.Contains(s.Atoms[m].Element) ? [90, 180] : [109.47],
+                    (0, 5) => [90, 120, 180],
+                    (0, _) => [90, 120, 180],
+                    _ => [],
+                };
+                if (ideal.Length == 0) continue;
+                centers.Add(new CenterTerm(ligands[x], m, ligands[y], Math.Cos(ideal.MinBy(t => Math.Abs(t - now)) * Math.PI / 180), rx || ry ? 80 : 40));
+                if (ligands[x].Length == 1 && ligands[y].Length == 1) fixedPairs.Add((Math.Min(ligands[x][0], ligands[y][0]), Math.Max(ligands[x][0], ligands[y][0])));
+            }
+    }
+
+    /// <summary>
+    /// Correção do comprimento pela vizinhança: ligação simples ao lado de C sp² ou sp é mais curta (C–C 1,50 e 1,47; C–N de
+    /// amida e C–O de éster 1,37), e a carbonila tem 1,21 Å. Valores médios de Allen et al., J. Chem. Soc., Perkin Trans. 2, 1987, S1.
+    /// </summary>
+    private static double Conjugation(Structure3D s, Bond3D b)
+    {
+        if (b.Hapto || b.Aromatic) return 0;
+        string a = s.Atoms[b.I].Element, c = s.Atoms[b.J].Element;
+        if (b.Order == 2) return (a, c) is ("C", "O") or ("O", "C") ? -0.03 : 0;
+        if (b.Order != 1 || a != "C" && c != "C") return 0;
+        double Shorter(int i) => s.Atoms[i].Element != "C" ? 0 : s.Hybridization(i) switch { 1 => 0.07, 2 => 0.03, _ => 0 };
+        if (a == "C" && c == "C") return -Shorter(b.I) - Shorter(b.J);
+        var (carbon, other) = a == "C" ? (b.I, c) : (b.J, a);
+        if (s.Hybridization(carbon) is not (1 or 2)) return 0;
+        return other switch { "O" => -0.07, "N" => s.Hybridization(a == "C" ? b.J : b.I) == 2 ? -0.10 : -0.06, "S" => -0.03, _ => 0 };
     }
 
     private static bool SharesMetal(Structure3D s, int i, int j)
@@ -289,6 +365,22 @@ public sealed class ForceField
             g[k] += gkx; g[k + 1] += gky; g[k + 2] += gkz;
             g[j] -= gix + gkx; g[j + 1] -= giy + gky; g[j + 2] -= giz + gkz;
         }
+        foreach (var t in _centers)
+        {
+            V3 C(int[] ids) { var v = V3.Zero; foreach (var i in ids) v += new V3(x[3 * i], x[3 * i + 1], x[3 * i + 2]); return v / ids.Length; }
+            var o = new V3(x[3 * t.M], x[3 * t.M + 1], x[3 * t.M + 2]);
+            V3 a = C(t.A) - o, b = C(t.B) - o;
+            double la = a.Length, lb = b.Length;
+            if (la < 1e-9 || lb < 1e-9) continue;
+            var c = a.Dot(b) / (la * lb);
+            e += t.Kc * (c - t.C0) * (c - t.C0);
+            if (g is null) continue;
+            var f = 2 * t.Kc * (c - t.C0);
+            V3 ga = (b / (la * lb) - a * (c / (la * la))) * f, gb = (a / (la * lb) - b * (c / (lb * lb))) * f;
+            foreach (var i in t.A) Add(g, i, ga / t.A.Length);
+            foreach (var i in t.B) Add(g, i, gb / t.B.Length);
+            Add(g, t.M, -(ga + gb));
+        }
         foreach (var t in _torsions)
         {
             var ri = new V3(x[3 * t.I], x[3 * t.I + 1], x[3 * t.I + 2]);
@@ -387,11 +479,11 @@ public sealed class ForceField
     // ------------------------------------------------------------------ L-BFGS
 
     /// <summary>
-    /// Minimiza com L-BFGS (memória de 10 passos, busca em linha com recuo de Armijo e passo máximo de 0,3 Å por átomo).
+    /// Minimiza com L-BFGS (memória de 10 passos, busca em linha com recuo de Armijo e passo máximo por átomo ajustável).
     /// <paramref name="progress"/> recebe as posições de tempos em tempos, para a janela 3D animar a otimização.
     /// </summary>
     public OptimizationResult Minimize(V3[] start, int maxSteps = 3000, double rmsTolerance = 0.01,
-        Action<V3[], int, double>? progress = null, CancellationToken cancel = default)
+        Action<V3[], int, double>? progress = null, CancellationToken cancel = default, double maxMove = 0.3, int frameDelay = 0)
     {
         var n = start.Length * 3;
         var x = Flatten(start);
@@ -447,10 +539,10 @@ public sealed class ForceField
                 for (var i = 0; i < n; i++) d[i] = -g[i] * 0.05 / Math.Max(1e-12, gmax);
                 slope = Dot(g, d);
             }
-            // Passo máximo de 0,3 Å por átomo.
+            // Passo máximo por átomo.
             double maxDisp = 0;
             for (var a = 0; a < n; a += 3) maxDisp = Math.Max(maxDisp, Math.Sqrt(d[a] * d[a] + d[a + 1] * d[a + 1] + d[a + 2] * d[a + 2]));
-            if (maxDisp > 0.3) { var sc = 0.3 / maxDisp; for (var i = 0; i < n; i++) d[i] *= sc; slope *= sc; }
+            if (maxDisp > maxMove) { var sc = maxMove / maxDisp; for (var i = 0; i < n; i++) d[i] *= sc; slope *= sc; }
 
             double t = 1, fNew = f;
             var accepted = false;
@@ -463,7 +555,7 @@ public sealed class ForceField
             }
             if (!accepted)
             {
-                if (sHist.Count == 0) { converged = Math.Sqrt(g.Sum(v => v * v) / n) < rmsTolerance * 10; break; }
+                if (sHist.Count == 0) break;
                 sHist.Clear(); yHist.Clear(); rho.Clear();
                 continue;
             }
@@ -480,15 +572,16 @@ public sealed class ForceField
             Array.Copy(gNew, g, n);
             var df = f - fNew;
             f = fNew;
+            if (frameDelay > 0) Thread.Sleep(frameDelay);   // devagar, para ver cada passo
             if (progress is not null && Environment.TickCount64 - lastReport > 33)
             {
                 lastReport = Environment.TickCount64;
                 progress(Unflatten(x), step, f);
             }
-            if (df >= 0 && df < 1e-9 && step > 50) { converged = true; break; }
+            if (df >= 0 && df < 1e-11 && step > 50) break;   // a energia não cai mais: só conta como convergido se o gradiente estiver baixo
         }
         var final = Math.Sqrt(g.Sum(v => v * v) / Math.Max(1, n));
-        return new OptimizationResult(Unflatten(x), f, "kcal/mol", step, final, converged || final < rmsTolerance, "UFF");
+        return new OptimizationResult(Unflatten(x), f, "kcal/mol", step, final, converged || final < rmsTolerance * 2, "UFF");
     }
 
     private static double Dot(double[] a, double[] b)
@@ -503,11 +596,51 @@ public sealed class ForceField
         for (var i = 0; i < y.Length; i++) y[i] += a * x[i];
     }
 
-    /// <summary>Monta o campo de força e otimiza a estrutura no lugar.</summary>
-    public static OptimizationResult Optimize(Structure3D s, Action<V3[], int, double>? progress = null, CancellationToken cancel = default)
+    /// <summary>Ligações simples fora de anel com alguma coisa dos dois lados, e os átomos do lado menor.</summary>
+    private static List<(int A, int B, int[] Side)> Rotatable(Structure3D s)
     {
+        var list = new List<(int, int, int[])>();
+        foreach (var b in s.Bonds)
+        {
+            if (b.Hapto || b.Aromatic || b.Order != 1 || s.Atoms[b.I].IsMetal || s.Atoms[b.J].IsMetal) continue;
+            bool Heavy(int i, int other) => s.SigmaNeighbors(i).Any(x => x != other && !s.Atoms[x].IsHydrogen);
+            if (!Heavy(b.I, b.J) || !Heavy(b.J, b.I) || s.Hybridization(b.I) == 1 || s.Hybridization(b.J) == 1) continue;
+            if (s.Branch(b.J, b.I) is not { } side) continue;
+            if (side.Count * 2 <= s.Atoms.Count) list.Add((b.I, b.J, side.ToArray()));
+            else if (s.Branch(b.I, b.J) is { } small) list.Add((b.J, b.I, small.ToArray()));
+        }
+        return list;
+    }
+
+    private static void Spin(V3[] p, int a, int b, int[] side, double angle)
+    {
+        V3 o = p[b], u = (p[b] - p[a]).Normalized();
+        double c = Math.Cos(angle), sn = Math.Sin(angle);
+        foreach (var i in side)
+        {
+            var r = p[i] - o;
+            p[i] = o + r * c + u.Cross(r) * sn + u * (u.Dot(r) * (1 - c));
+        }
+    }
+
+    /// <summary>Monta o campo de força e otimiza a estrutura no lugar.</summary>
+    public static OptimizationResult Optimize(Structure3D s, Action<V3[], int, double>? progress = null, CancellationToken cancel = default, OptimizationOptions? options = null)
+    {
+        options ??= new OptimizationOptions();
         var ff = For(s);
-        var result = ff.Minimize(s.Positions(), progress: progress, cancel: cancel);
+        OptimizationResult Run(V3[] from) => ff.Minimize(from, options.ForceFieldSteps, options.Tolerance, progress, cancel, options.StepSize, options.FrameDelay);
+        var result = Run(s.Positions());
+        var turns = options.Conformers > 1 ? Rotatable(s) : [];
+        var random = new Random(11);
+        for (var k = 1; k < options.Conformers && turns.Count > 0 && !cancel.IsCancellationRequested; k++)
+        {
+            // Parte da melhor até agora e gira algumas ligações simples. Girar não mexe nos estereocentros.
+            var p = (V3[])result.Positions.Clone();
+            foreach (var (a, b, side) in turns)
+                if (random.NextDouble() < Math.Max(0.35, 1.5 / turns.Count)) Spin(p, a, b, side, (1 + random.Next(5)) * Math.PI / 3 + (random.NextDouble() - 0.5) * 0.4);
+            var other = Run(p);
+            if (other.Energy < result.Energy - 1e-4 && other.Converged) result = other with { Steps = other.Steps + result.Steps };
+        }
         s.SetPositions(result.Positions);
         return result;
     }

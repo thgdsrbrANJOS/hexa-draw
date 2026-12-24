@@ -69,25 +69,7 @@ public static partial class Templates
         ]),
         new("Bicíclicos", "Bicyclics", "",
         [
-            .. PerspectiveBicyclics(),   // primeiro: é o que se procura nesta categoria
-            new("norbornane (bicyclo[2.2.1]heptane)", Norbornane()),
-            new("bicyclo[2.2.2]octane", Bicyclooctane()),
-            new("decalin", Fused(2, aromatic: false)),
-            new("bicyclo[1.1.0]butane", FusedPair(3, 3)),
-            new("bicyclo[3.1.0]hexane", FusedPair(5, 3)),
-            new("norcarane (bicyclo[4.1.0]heptane)", FusedPair(6, 3)),
-            new("bicyclo[4.2.0]octane", FusedPair(6, 4)),
-            new("pentalane (bicyclo[3.3.0]octane)", FusedPair(5, 5)),
-            new("hydrindane (bicyclo[4.3.0]nonane)", FusedPair(6, 5)),
-            new("indane", FusedPair(6, 5, aromatic: true)),
-            new("tetralin", FusedPair(6, 6, aromatic: true)),
-            new("bicyclo[1.1.1]pentane", Bridged([(0, -0.8), (0, 0.8), (-0.85, 0), (0.85, 0), (0.3, 0.05)], [(0, 2), (2, 1), (0, 3), (3, 1), (0, 4), (4, 1)])),
-            new("bicyclo[3.2.1]octane", Bridged([(0, 0), (2.1, 0), (0.35, 0.85), (1.05, 1.3), (1.75, 0.85), (0.55, -0.4), (1.55, -0.4), (1.05, -1.1)],
-                [(0, 2), (2, 3), (3, 4), (4, 1), (0, 5), (5, 6), (6, 1), (0, 7), (7, 1)])),
-            new("bicyclo[3.3.1]nonane", Bridged([(0, 0), (2.1, 0), (0.35, 0.85), (1.05, 1.3), (1.75, 0.85), (0.35, -0.85), (1.05, -1.3), (1.75, -0.85), (1.05, -0.15)],
-                [(0, 2), (2, 3), (3, 4), (4, 1), (0, 5), (5, 6), (6, 7), (7, 1), (0, 8), (8, 1)])),
-            new("spiro[4.5]decane", Spiro(5, 6)),
-            new("spiro[2.5]octane", Spiro(3, 6)),
+            .. PerspectiveBicyclics(),
         ]),
         new("Hexoses e açúcares", "Hexoses and sugars", "",
         [
@@ -236,76 +218,6 @@ public static partial class Templates
     {
         var m = new Molecule();
         RingAt(m, new Point(0, 0), n, n % 2 == 0 ? 0 : 270);
-        return m;
-    }
-
-    /// <summary>Dois anéis regulares que dividem uma ligação (bicíclicos fundidos); o primeiro pode ser aromático.</summary>
-    private static Molecule FusedPair(int n1, int n2, bool aromatic = false)
-    {
-        var m = new Molecule();
-        // Ligação comum vertical no meio; o primeiro anel à esquerda, o segundo à direita.
-        var top = m.AddAtom(0, -0.5);
-        var bottom = m.AddAtom(0, 0.5);
-        m.AddBond(top, bottom);
-        List<Atom> Side(int n, int sign)
-        {
-            var r = 0.5 / Math.Sin(Math.PI / n);
-            var apothem = 0.5 / Math.Tan(Math.PI / n);
-            var center = new Point(sign * apothem, 0);
-            var start = Math.Atan2(0.5, -sign * apothem);
-            var list = new List<Atom> { bottom };
-            var prev = bottom;
-            for (var i = 1; i < n - 1; i++)
-            {
-                var t = start + sign * -2 * Math.PI * i / n;
-                var a = m.AddAtom(center.X + r * Math.Cos(t), center.Y + r * Math.Sin(t));
-                m.AddBond(prev, a);
-                list.Add(a);
-                prev = a;
-            }
-            m.AddBond(prev, top);
-            list.Add(top);
-            return list;
-        }
-        var left = Side(n1, -1);
-        Side(n2, 1);
-        if (aromatic && n1 == 6)
-        {
-            // Kekulé com a dupla na ligação comum: benzeno fundido (indano, tetralina).
-            m.FindBond(top, bottom)!.Order = 2;
-            m.FindBond(left[1], left[2])!.Order = 2;
-            m.FindBond(left[3], left[4])!.Order = 2;
-        }
-        return m;
-    }
-
-    /// <summary>Bicíclico em ponte desenhado à mão (coordenadas e ligações), com ligações de comprimento médio 1.</summary>
-    private static Molecule Bridged((double X, double Y)[] points, (int A, int B)[] bonds)
-    {
-        var m = new Molecule();
-        var atoms = points.Select(p => m.AddAtom(p.X, p.Y)).ToList();
-        foreach (var (a, b) in bonds) m.AddBond(atoms[a], atoms[b]);
-        Scale(m);
-        return m;
-    }
-
-    /// <summary>Espiro: dois anéis regulares que dividem um átomo.</summary>
-    private static Molecule Spiro(int n1, int n2)
-    {
-        var m = new Molecule();
-        var r1 = RingAt(m, new Point(-0.5 / Math.Sin(Math.PI / n1), 0), n1, 0);
-        var spiro = r1[0];
-        var r2 = 0.5 / Math.Sin(Math.PI / n2);
-        var center = spiro.Position + new Vector(r2, 0);
-        var prev = spiro;
-        for (var i = 1; i < n2; i++)
-        {
-            var t = Math.PI + 2 * Math.PI * i / n2;
-            var a = m.AddAtom(center.X + r2 * Math.Cos(t), center.Y + r2 * Math.Sin(t));
-            m.AddBond(prev, a);
-            prev = a;
-        }
-        m.AddBond(prev, spiro);
         return m;
     }
 
@@ -569,24 +481,6 @@ public static partial class Templates
     {
         var mean = m.Bonds.Average(b => (b.A.Position - b.B.Position).Length);
         foreach (var a in m.Atoms) { a.X /= mean; a.Y /= mean; }
-    }
-
-    private static Molecule Norbornane()
-    {
-        var m = new Molecule();
-        var c = new[] { (0.0, 0.0), (0.55, 0.75), (1.55, 0.75), (2.1, 0.0), (1.55, -0.35), (0.55, -0.35), (1.05, -1.0) }
-            .Select(p => m.AddAtom(p.Item1, p.Item2)).ToList();
-        foreach (var (a, b) in new[] { (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0), (0, 6), (6, 3) }) m.AddBond(c[a], c[b]);
-        return m;
-    }
-
-    private static Molecule Bicyclooctane()
-    {
-        var m = new Molecule();
-        var c = new[] { (0.0, 0.0), (0.65, -0.75), (1.65, -0.75), (2.3, 0.0), (1.65, 0.75), (0.65, 0.75), (0.85, 0.1), (1.85, 0.1) }
-            .Select(p => m.AddAtom(p.Item1, p.Item2)).ToList();
-        foreach (var (a, b) in new[] { (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0), (0, 6), (6, 7), (7, 3) }) m.AddBond(c[a], c[b]);
-        return m;
     }
 
     // ================================================================== açúcares

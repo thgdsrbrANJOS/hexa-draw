@@ -35,7 +35,7 @@ public sealed class DrawOptions
 /// comprimentos de ligação; aqui viram DIP multiplicando por <see cref="DrawingStyle.BondLength"/>. As cores vêm da
 /// <see cref="DrawingPalette"/>: preto no branco por padrão (o que vai para a revista).
 /// </summary>
-public static class MoleculeRenderer
+public static partial class MoleculeRenderer
 {
     [ThreadStatic] private static Brush? _ink;
     [ThreadStatic] private static DrawingPalette? _palette;
@@ -72,7 +72,9 @@ public static class MoleculeRenderer
         Dictionary<Atom, Chemistry.CdxCompat.LabelLayout>? result = null;
         foreach (var a in mol.Atoms)
         {
-            if (a.Element == Anchor || _verbatim?.Contains(a) == true || mol.HasVerbatimLabel(a) || !IsLabeled(mol, a)) continue;
+            if (a.Element == Anchor) continue;
+            if (a.HasUserLabel) { (result ??= [])[a] = Chemistry.CdxCompat.UserLabel(mol, a, style); continue; }
+            if (_verbatim?.Contains(a) == true || mol.HasVerbatimLabel(a) || !IsLabeled(mol, a)) continue;
             if (Chemistry.CdxCompat.StandardLabel(mol, a, style) is { } layout) (result ??= [])[a] = layout;
         }
         return result;
@@ -172,7 +174,9 @@ public static class MoleculeRenderer
                     if (Intersect(front.A, front.B, back.A, back.B) is not { } at) continue;
                     var v = front.B - front.A;
                     var u = v / v.Length;
-                    var n = new Vector(-u.Y, u.X) * half;
+                    // A ligação larga da frente abre um vão maior: a folga conta a partir da borda dela.
+                    var wide = front.Bond?.Stereo is BondStereo.Bold or BondStereo.Wedge ? style.BoldWidth / 2 + style.MarginWidth : half;
+                    var n = new Vector(-u.Y, u.X) * wide;
                     var s = at - u * reach;
                     var e = at + u * reach;
                     if (!cuts.TryGetValue(behind, out var g)) cuts[behind] = g = new GeometryGroup();
@@ -468,19 +472,8 @@ public static class MoleculeRenderer
             switch (bond.Stereo)
             {
                 case BondStereo.Wedge:
-                    {
-                        var half = style.BoldWidth * 0.75;
-                        var g = new StreamGeometry();
-                        using (var c = g.Open())
-                        {
-                            c.BeginFigure(q1, true, true);
-                            c.LineTo(q2 + n * half, true, false);
-                            c.LineTo(q2 - n * half, true, false);
-                        }
-                        g.Freeze();
-                        dc.DrawGeometry(Ink, new Pen(Ink, style.LineWidth * 0.5) { LineJoin = PenLineJoin.Round }, g);
-                        return;
-                    }
+                    DrawWedge(dc, mol, bond, style, q1, q2, P);
+                    return;
                 case BondStereo.Hash:
                     {
                         // Como no formato CDX: a primeira barra encosta no átomo da ponta fina e a última termina no da ponta larga,
@@ -490,12 +483,14 @@ public static class MoleculeRenderer
                         var line = Math.Min(style.LineWidth, length);
                         var gaps = Math.Max(1, (int)Math.Floor((length - line) / style.HashSpacing + 1e-6));
                         var step = (length - line) / gaps;
+                        // Se quem chega na ponta larga também é largo, a última barra sairia por cima dele: fica de fora.
+                        var last = !labeledB && mol.BondsOf(bond.B).Any(o => o != bond && (o.Stereo is BondStereo.Bold or BondStereo.Wedge or BondStereo.Hash) && (o.Stereo == BondStereo.Bold || o.B == bond.B)) ? gaps - 1 : gaps;
                         var end = style.BoldWidth * 0.75;
                         var dir = (q2 - q1) / length;
                         double Half(double at) => style.LineWidth / 2 + (end - style.LineWidth / 2) * at / length;
                         var g = new StreamGeometry();
                         using (var c = g.Open())
-                            for (var i = 0; i <= gaps; i++)
+                            for (var i = 0; i <= last; i++)
                             {
                                 double from = i * step, to = from + line;
                                 c.BeginFigure(q1 + dir * from + n * Half(from), true, true);
@@ -547,7 +542,7 @@ public static class MoleculeRenderer
                         return;
                     }
                 case BondStereo.Bold:
-                    dc.DrawLine(new Pen(Ink, style.BoldWidth) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat }, q1, q2);
+                    DrawBold(dc, mol, bond, style, q1, q2, P);
                     return;
                 case BondStereo.Dative:
                     {
@@ -596,7 +591,8 @@ public static class MoleculeRenderer
             return;
         }
 
-        dc.DrawLine(Main(), q1, q2);
+        if (bond.Stereo == BondStereo.Bold) DrawBold(dc, mol, bond, style, q1, q2, P);
+        else dc.DrawLine(Line(1), q1, q2);
         // A linha de dentro termina na bissetriz do ângulo com a ligação vizinha do mesmo lado; sem vizinha desse lado, vai até o fim.
         double Inset(Atom at, Atom other, Vector along)
         {

@@ -106,6 +106,7 @@ Covalent radii: Pyykkö P., Atsumi M. Chem. Eur. J. 2009, 15, 186-197 (single), 
   Pyykkö P. et al. Chem. Eur. J. 2005, 11, 3511-3520 (triple); Cordero B. et al. Dalton Trans. 2008, 2832-2838 (metals).
 Van der Waals radii: Bondi A. J. Phys. Chem. 1964, 68, 441-451.
 Torsion gradient: Blondel A., Karplus M. J. Comput. Chem. 1996, 17, 1132-1141.
+Bond lengths in conjugated systems (force field): average values from Allen F. H. et al. J. Chem. Soc., Perkin Trans. 2 1987, S1-S19, used as data.
 L-BFGS minimizer: Nocedal J. Math. Comput. 1980, 35, 773-782; Liu D. C., Nocedal J. Math. Program. 1989, 45, 503-528.
 Element colors in 3D: the CPK color table popularized by Jmol (https://jmol.sourceforge.net/jscolors/), used as data.
 Screen-space ambient occlusion and depth-edge outlines: general rendering techniques (Mittring 2007; Tarini, Cignoni, Montani,

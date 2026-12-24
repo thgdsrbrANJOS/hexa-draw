@@ -1,7 +1,6 @@
-using HexaDraw.Chemistry;
+﻿using HexaDraw.Chemistry;
 using HexaDraw.Infrastructure;
 using System.Windows;
-using System.Windows.Controls.Primitives;
 
 namespace HexaDraw.Drawing;
 
@@ -54,15 +53,15 @@ public sealed partial class MoleculeCanvas
     }
 
     /// <summary>Escreve o rótulo num átomo (ou num átomo novo), interpretado ou exatamente como foi digitado.</summary>
-    internal void WriteLabel(Atom? atom, Point at, string text, bool interpret)
+    internal Atom? WriteLabel(Atom? atom, Point at, string text, bool interpret, bool checkpoint = true)
     {
         text = text.Trim();
-        if (text.Length == 0) return;
+        if (text.Length == 0) return null;
         var target = atom is not null && Molecule.Atoms.Contains(atom) ? atom : null;
         var chargeWritten = false;
         // Confirmou sem mudar nada: o átomo fica como está.
-        if (target is not null && (target.Interpret != false) == interpret && text == WrittenLabel(target, out chargeWritten)) return;
-        _document.Checkpoint();
+        if (target is not null && (target.Interpret != false) == interpret && text == WrittenLabel(target, out chargeWritten)) return target;
+        if (checkpoint) _document.Checkpoint();
         target ??= Molecule.AddAtom(at.X, at.Y);
         if (!interpret)
         {
@@ -71,7 +70,7 @@ public sealed partial class MoleculeCanvas
             target.ShowLabel = text == "C";
             target.Interpret = false;
             _document.RaiseChanged();
-            return;
+            return target;
         }
         if (target.Interpret == false) { target.Interpret = null; target.Charge = 0; }
         var (element, charge, showCarbon) = ChemText.Label(text);
@@ -85,6 +84,7 @@ public sealed partial class MoleculeCanvas
         if (!Elements.IsElement(element) && !Abbreviations.IsKnown(element))
             Hint?.Invoke(L.T($"\"{element}\" ficou como rótulo livre. Para o 3D e o nome, use um elemento ou uma abreviação conhecida.",
                              $"\"{element}\" was kept as a free label. For 3D and naming, use an element or a known abbreviation."));
+        return target;
     }
 
     /// <summary>Interpretar ou não o que for escrito neste documento daqui em diante (fica guardado no arquivo).</summary>
@@ -97,31 +97,68 @@ public sealed partial class MoleculeCanvas
                         : L.T("O que for escrito neste documento fica como digitado. O que já estava escrito não muda.", "What is typed in this document stays as typed. What was already written does not change."));
     }
 
-    private Views.InterpretToggles? _labelToggles;
-    private Popup? _labelPopup;
+    private Views.TextEditorBox? _labelEditor;
 
-    /// <summary>As chaves de interpretar, num cartão embaixo do editor de rótulo.</summary>
-    private void ShowLabelToggles(FrameworkElement host, Atom? atom)
+    /// <summary>
+    /// Rótulo de um átomo, com a mesma barra de formatação das caixas de texto: símbolo (N, Cl), grupo (CH3, OH-) ou
+    /// abreviação (Bn, CO2Et, Boc). O que for formatado à mão vale acima da interpretação.
+    /// </summary>
+    internal void OpenLabelEditor(Atom? atom, Point at)
     {
-        var toggles = new Views.InterpretToggles(atom?.Interpret != false, !Molecule.KeepTextRaw);
-        toggles.Changed += () => SetInterpretDocument(toggles.Document);
-        _labelToggles = toggles;
-        _labelPopup = new Popup
+        CloseLabelEditor(apply: true);
+        var point = atom?.Position ?? at;
+        var style = _document.Style;
+        var start = atom is null ? "" : atom.HasUserLabel ? atom.Label! : RichText.Write([[new TextPiece(WrittenLabel(atom, out _))]]);
+        if (atom is { HasUserLabel: false } && atom.Interpret != false && !Molecule.KeepTextRaw) start = ChemText.Interpret(start);
+        var editor = new Views.TextEditorBox(start, atom?.Font ?? style.FontFamily, atom?.FontSize ?? style.FontSize * 72 / 96, 0, atom?.Color, _zoom,
+            atom?.Interpret != false, !Molecule.KeepTextRaw, singleLine: true) { HandShifts = atom?.HasUserLabel == true };
+        editor.Toggles.Changed += () => SetInterpretDocument(editor.Toggles.Document);
+        var s = ToScreen(point);
+        SetLeft(editor, s.X - 14);
+        SetTop(editor, s.Y - style.FontSize * _zoom * 0.75 - 5);
+        _labelEditor = editor;
+        editor.Done += markup =>
         {
-            AllowsTransparency = true, StaysOpen = true, Placement = PlacementMode.Bottom, PlacementTarget = host, VerticalOffset = 2,
-            Child = Views.TextEditorBox.Card(toggles),
+            Children.Remove(editor);
+            if (_labelEditor == editor) _labelEditor = null;
+            if (markup is not null) ApplyLabelText(atom, point, markup, editor);
+            Focus();
         };
-        host.Loaded += (_, _) => { if (_labelPopup is { } p) p.IsOpen = true; };
+        Children.Add(editor);
+        Hint?.Invoke(L.T("Digite o símbolo (N, Cl), um grupo (CH3, OH-, NH3+) ou uma abreviação (Bn, OMe, CO2Et, Ts, Boc…) e Enter. A barra em cima formata.",
+                         "Type a symbol (N, Cl), a group (CH3, OH-, NH3+) or an abbreviation (Bn, OMe, CO2Et, Ts, Boc…) and press Enter. The bar above formats it."));
     }
 
-    /// <summary>Fecha o cartão e devolve se o rótulo deve ser interpretado.</summary>
-    private bool HideLabelToggles()
+    private void CloseLabelEditor(bool apply) => _labelEditor?.Close(apply);
+
+    /// <summary>Guarda o texto, a fonte, o tamanho e a cor; o formato só fica preso no átomo quando não é o que o programa poria.</summary>
+    private void ApplyLabelText(Atom? atom, Point at, string markup, Views.TextEditorBox editor)
     {
-        if (_labelPopup is { } p) p.IsOpen = false;
-        _labelPopup = null;
-        var active = _labelToggles?.Active ?? !Molecule.KeepTextRaw;
-        _labelToggles = null;
-        return active;
+        var plain = RichText.Plain(markup).Replace("\n", "").Trim().Replace('−', '-');
+        if (plain.Length == 0) return;
+        var interpret = editor.Toggles.Active;
+        var automatic = RichText.Write([[new TextPiece(plain)]]);
+        if (interpret) automatic = ChemText.Interpret(automatic);
+        var byHand = markup.Replace('−', '-') != automatic.Replace('−', '-') && (editor.HandShifts || RichText.Parse(markup).Any(l => l.Any(p => p.Bold || p.Italic || p.Underline)));
+        var label = byHand ? markup : null;
+        var font = editor.FontName == _document.Style.FontFamily ? null : editor.FontName;
+        double? size = Math.Abs(editor.FontPoints - _document.Style.FontSize * 72 / 96) < 0.01 ? null : editor.FontPoints;
+        var wasInterpreted = atom?.Interpret != false;
+        var look = atom is null ? font is not null || size is not null || editor.Color is not null || byHand
+                                : atom.Font != font || atom.FontSize != size || atom.Color != editor.Color || (atom.HasUserLabel ? atom.Label : null) != label;
+        if (look) _document.Checkpoint();
+        if (WriteLabel(atom, at, plain, interpret, checkpoint: !look) is not { } target) return;
+        if (look)
+        {
+            target.Font = font;
+            target.FontSize = size;
+            target.Color = editor.Color;
+            target.SetUserLabel(label);
+            _document.RaiseChanged();
+        }
+        // O usuário quis diferente do que o programa faria: fica anotado, para melhorar a interpretação.
+        if (byHand && editor.HandShifts && interpret) Services.Diagnostics.Preference("label-format", plain, automatic, markup);
+        else if (!interpret && wasInterpreted && editor.Toggles.Document) Services.Diagnostics.Preference("label-raw", plain, ChemText.Interpret(automatic), markup);
     }
 
     // ------------------------------------------------------------------ vidraria: a mesma peça, só uma por lugar

@@ -445,6 +445,26 @@ public static class CdxCompat
         return best switch { >= 67.5 and <= 112.5 => 4, >= 247.5 and <= 292.5 => 5, > 112.5 and < 247.5 => 3, _ => 1 };
     }
 
+    /// <summary>
+    /// Rótulo formatado à mão: o texto do usuário, sem inverter grupos. O átomo fica na primeira letra ou, com as ligações
+    /// à direita, na última (os índices do fim ficam depois dela).
+    /// </summary>
+    public static LabelLayout UserLabel(Molecule mol, Atom a, Drawing.DrawingStyle style)
+    {
+        var font = a.Font ?? style.FontFamily;
+        var sizePt = (a.FontSize is { } fs ? fs * 96 / 72 : style.FontSize) / style.BondLength * HexaPointsPerBond;
+        var st = new Drawing.TextStyle(font, sizePt, 0, null, style.TextGrid / style.BondLength * HexaPointsPerBond);
+        var pieces = RichText.Parse(a.Label).SelectMany(l => l).Where(p => p.Text.Length > 0).ToList();
+        if (pieces.Count == 0) return new LabelLayout("", Rect.Empty, font, sizePt);
+        double Width(IEnumerable<TextPiece> p) { var list = p.Where(x => x.Text.Length > 0).ToList(); return list.Count == 0 ? 0 : Drawing.RichText.Measure(st, RichText.Write([list])).Width; }
+        var side = mol.Neighbors(a).Any() ? LabelSide(mol, a) : 1;
+        var k = side == 3 ? Math.Max(0, pieces.FindLastIndex(p => p.Shift == 0)) : 0;
+        var anchor = pieces[k];
+        var at = side == 3 ? anchor.Text.Length - 1 : 0;
+        var left = -Width(pieces.Take(k).Append(anchor with { Text = anchor.Text[..at] })) - Width([anchor with { Text = anchor.Text[at..(at + 1)] }]) / 2;
+        return new LabelLayout(RichText.Write([pieces]), new Rect(left / HexaPointsPerBond, sizePt * (0.39 - 0.92) / HexaPointsPerBond, Width(pieces) / HexaPointsPerBond, sizePt * 0.93 / HexaPointsPerBond), font, sizePt);
+    }
+
     private static LabelLayout? BuildLabel(Molecule mol, Atom a, string font, double sizePt, double grid)
     {
         // O mesmo nó que o gravador monta, lido pelo mesmo caminho dos arquivos dos outros editores.
@@ -1215,7 +1235,7 @@ public static class CdxCompat
             var was = ctx.Model(Pos2(node.Get(PPos)) ?? new Point());
             var d = new Vector(a.X - was.X, a.Y - was.Y);
             if (d.Length > 1e-4) Shift(node, d.X * ppb, d.Y * ppb);
-            if (!mol.HasVerbatimLabel(a)) { RewriteNode(node, a, mol, ppb, AtomStyle(a), ref nextId); NodeLook(node, a, doc); }
+            if (!mol.HasVerbatimLabel(a) || a.HasUserLabel) { RewriteNode(node, a, mol, ppb, AtomStyle(a), ref nextId); NodeLook(node, a, mol, doc); }
             else
             {
                 var label = node.Children.FirstOrDefault(c => c.Tag == ObjText);
@@ -1257,7 +1277,7 @@ public static class CdxCompat
             }
             groups[a] = frag;
             var node = NewNode(a, mol, ppb, AtomStyle(a), ref nextId);
-            NodeLook(node, a, doc);
+            NodeLook(node, a, mol, doc);
             frag.Add(node);
             nodeOf[a] = node;
             a.CdxId = node.Id;
@@ -1764,10 +1784,18 @@ public static class CdxCompat
     }
 
     /// <summary>Cor e radical do átomo gravados no nó (e nos trechos do rótulo).</summary>
-    private static void NodeLook(CdxObject node, Atom a, CdxObject doc)
+    private static void NodeLook(CdxObject node, Atom a, Molecule mol, CdxObject doc)
     {
         if (a.Color is not null && !a.Color.Equals("#000000", StringComparison.OrdinalIgnoreCase)) SetNodeColor(node, a.Color, doc);
         SetRadical(node, a.Radicals);
+        // Rótulo formatado à mão: vai com a formatação do usuário, no lugar em que aparece e sem o outro editor inverter os grupos.
+        if (!a.HasUserLabel || node.Children.FirstOrDefault(c => c.Tag == ObjText) is not { } text || text.Get(PText) is not { Length: >= 10 } old) return;
+        var size = BitConverter.ToUInt16(old, 8) / 20.0;
+        var layout = UserLabel(mol, a, Drawing.DrawingStyle.Acs1996);
+        var scale = size / layout.SizePt;
+        SetText(text, a.Label, a.Font ?? Drawing.DrawingStyle.Acs1996.FontFamily, size, a.Color, doc);
+        text.Set(PLabelAlign, [1]);
+        if (Pos2(node.Get(PPos)) is { } at) text.Set(PPos, P2Bytes(new Point(at.X + layout.Box.Left * HexaPointsPerBond * scale, at.Y + size * 0.39)));
     }
 
     /// <summary>Elemento ou carga mudados no HexaDraw: o nó ganha o elemento novo e um rótulo montado pelas regras de costume.</summary>
