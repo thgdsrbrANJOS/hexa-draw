@@ -77,7 +77,8 @@ tools\Testar.ps1
 ```
 
 Compila em `artifacts\dev5` e roda todos os modos com as janelas escondidas: os leves em paralelo e os pesados (19, 198
-e 198n) um por vez. Para um modo só, `tools\Testar.ps1 -Modos 1122`; para pular os pesados, `-Rapidos`. Relatório e
+e 198n) um por vez. Para um modo só, `tools\Testar.ps1 -Modos 1122`
+(vários, sempre entre aspas: `-Modos '17,198n'`); para pular os pesados, `-Rapidos`. Relatório e
 prints de cada modo ficam em `tests\p\b<modo>`.
 
 Contagem de testes certos na 1.12.4, com zero falhas:

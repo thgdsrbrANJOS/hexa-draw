@@ -1,6 +1,6 @@
 # Compila e roda a bateria do autoteste, com as janelas escondidas. Use o PowerShell 7 (pwsh).
 #   tools\Testar.ps1                      -> compila e roda a bateria completa
-#   tools\Testar.ps1 -Modos 1122          -> só um modo (vários: -Modos base1,17,112)
+#   tools\Testar.ps1 -Modos 1122          -> só um modo (vários, com aspas: -Modos 'base1,17,198n')
 #   tools\Testar.ps1 -Rapidos             -> sem os três modos pesados
 #   tools\Testar.ps1 -SemCompilar         -> usa o que já está em artifacts\dev5
 # Cada modo é um processo com HEXADRAW_SELFTEST=<modo>; relatório e prints ficam em tests\p\b<modo> (fora do git).
@@ -9,7 +9,12 @@ $root = Split-Path $PSScriptRoot -Parent
 $app = "$root\artifacts\dev5"
 $leves = 'base1', 'base2', '17', '18', '195', '196', '197', '112', '1122'
 $pesados = '19', '198', '198n'   # um por vez: juntos disputam a máquina e estouram o tempo
-if ($Modos) { $Modos = $Modos -split ','; $a = @($Modos | Where-Object { $_ -notin $pesados }); $b = @($Modos | Where-Object { $_ -in $pesados }) }
+if ($Modos) {
+    $Modos = @($Modos -split ',' | ForEach-Object { $_.Trim() })
+    # Sem aspas, o PowerShell lê 198n numa lista como o número 198 (n é sufixo de inteiro grande).
+    if (@($Modos | Select-Object -Unique).Count -ne $Modos.Count) { throw "modo repetido: escreva a lista entre aspas, como -Modos '19,198,198n'" }
+    $a = @($Modos | Where-Object { $_ -notin $pesados }); $b = @($Modos | Where-Object { $_ -in $pesados })
+}
 else { $a = $leves; $b = $Rapidos ? @() : $pesados }
 
 if (-not $SemCompilar) {
