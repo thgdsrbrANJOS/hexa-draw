@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace HexaDraw.Views;
 
@@ -29,6 +30,12 @@ public sealed class DocumentSetPanel : Border, IPreloadable
     private DrawingDocument? _loose;
     private DrawingDocument? _dragging;
     private bool _open = true;
+    // Linha de inserção (como no painel de slides) e a prévia que acompanha o mouse enquanto se arrasta.
+    private readonly Canvas _overlay = new() { IsHitTestVisible = false };
+    private readonly Border _line = new() { Height = 3, CornerRadius = new CornerRadius(2), Opacity = 0, IsHitTestVisible = false };
+    private readonly Border _lineCap = new() { Width = 9, Height = 9, CornerRadius = new CornerRadius(5), Opacity = 0, IsHitTestVisible = false };
+    private ScrollViewer _scroll = new();
+    private int _lineAt = -1;
 
     public const double ColumnWidth = 186;
     public const double RailWidth = 30;
@@ -57,6 +64,8 @@ public sealed class DocumentSetPanel : Border, IPreloadable
     public event Action<DrawingDocument>? DetachRequested;
     /// <summary>A pessoa arrastou um documento para outra posição (de, para).</summary>
     public event Action<int, int>? Reordered;
+    /// <summary>Soltaram na coluna um documento de fora (a aba de um desenho solto, ou outro conjunto), na posição dada.</summary>
+    public event Action<DrawingDocument, int>? JoinRequested;
     /// <summary>Última chance de acrescentar itens ao menu do cartão (a cor da aba, por exemplo).</summary>
     public event Action<DrawingDocument, ContextMenu>? CardMenuOpening;
 
@@ -96,7 +105,19 @@ public sealed class DocumentSetPanel : Border, IPreloadable
         add.Content = Row("\uE710", "Novo documento", "New document");
         add.Click += (_, _) => AddRequested?.Invoke();
 
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _items, Focusable = false };
+        // A linha de inserção fica num véu por cima dos cartões, que rola junto com eles.
+        _line.SetResourceReference(BackgroundProperty, "B.Accent");
+        _lineCap.SetResourceReference(BackgroundProperty, "B.Accent");
+        _line.Width = ColumnWidth - 28;
+        Canvas.SetLeft(_line, 14);
+        Canvas.SetLeft(_lineCap, 9);
+        _overlay.Children.Add(_line);
+        _overlay.Children.Add(_lineCap);
+        var host = new Grid();
+        host.Children.Add(_items);
+        host.Children.Add(_overlay);
+        _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = host, Focusable = false };
+        var scroll = _scroll;
         Grid.SetRow(add, 1);
         Grid.SetRow(scroll, 2);
         _full.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -120,6 +141,11 @@ public sealed class DocumentSetPanel : Border, IPreloadable
         _rail = new Border { Child = open };
         Child = _rail;
         AllowDrop = true;
+        // Soltar é tratado pela coluna inteira, não por cada cartão: assim dá para pôr o documento antes do primeiro,
+        // entre dois quaisquer ou no fim, com a linha mostrando onde ele vai entrar.
+        DragOver += OnPanelDragOver;
+        DragLeave += (_, _) => HideLine();
+        Drop += OnPanelDrop;
         L.Changed += () => Show(_set, _active, _loose);
     }
 
@@ -187,8 +213,11 @@ public sealed class DocumentSetPanel : Border, IPreloadable
         var full = _open && docs.Count > 0;
         Width = full ? ColumnWidth : RailWidth;
         Child = full ? _full : _rail;
+        // Onde cada cartão estava: no fim, os que mudaram de lugar deslizam até a posição nova em vez de pular.
+        var before = Positions();
         _items.Children.Clear();
         _cards.Clear();
+        _lineAt = -1;
         if (!full) return;
         if (set is not null)
         {
@@ -214,7 +243,52 @@ public sealed class DocumentSetPanel : Border, IPreloadable
             _items.Children.Add(card);
         }
         RefreshPreviews();
+        Settle(before);
     }
+
+    /// <summary>Onde cada cartão está agora, medido na coluna, antes de a lista ser refeita.</summary>
+    private Dictionary<DrawingDocument, double> Positions()
+    {
+        var map = new Dictionary<DrawingDocument, double>();
+        foreach (var (doc, card) in _cards)
+        {
+            if (!card.Card.IsArrangeValid) continue;
+            try { map[doc] = card.Card.TranslatePoint(new Point(0, 0), _items).Y; } catch { }
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// O movimento da coluna depois de uma mudança: quem trocou de lugar desliza do lugar antigo para o novo, e quem
+    /// acabou de entrar aparece subindo um pouquinho. Nada pisca nem salta.
+    /// </summary>
+    private void Settle(Dictionary<DrawingDocument, double> before)
+    {
+        if (_cards.Count == 0) return;
+        try { _items.UpdateLayout(); } catch { return; }
+        foreach (var (doc, card) in _cards)
+        {
+            double now;
+            try { now = card.Card.TranslatePoint(new Point(0, 0), _items).Y; } catch { continue; }
+            var move = new TranslateTransform();
+            card.Card.RenderTransform = move;
+            if (before.TryGetValue(doc, out var old))
+            {
+                var step = old - now;
+                if (Math.Abs(step) < 0.5) continue;
+                move.BeginAnimation(TranslateTransform.YProperty, Slide(step, 0, 280));
+            }
+            else
+            {
+                move.BeginAnimation(TranslateTransform.YProperty, Slide(10, 0, 240));
+                card.Card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
+            }
+        }
+    }
+
+    /// <summary>Um deslizar sem solavanco: começa rápido e vai parando (a mesma curva em toda a coluna).</summary>
+    private static DoubleAnimation Slide(double from, double to, double ms) =>
+        new(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
 
     /// <summary>Redesenha as prévias dos documentos que mudaram desde a última vez.</summary>
     public void RefreshPreviews()
@@ -254,6 +328,9 @@ public sealed class DocumentSetPanel : Border, IPreloadable
         card.BorderThickness = new Thickness(active ? 2 : 1);
     }
 
+    /// <summary>A prévia do documento, para quem precisa dela fora da coluna (a que acompanha o mouse, por exemplo).</summary>
+    internal static System.Windows.Media.ImageSource? PreviewOf(DrawingDocument doc) => Preview(doc);
+
     private static System.Windows.Media.ImageSource? Preview(DrawingDocument doc)
     {
         try
@@ -285,9 +362,15 @@ public sealed class DocumentSetPanel : Border, IPreloadable
         var card = new Border
         {
             Child = stack, Margin = new Thickness(12, 0, 12, 8), Padding = new Thickness(6), CornerRadius = new CornerRadius(6),
-            BorderThickness = new Thickness(1), Cursor = Cursors.Hand, AllowDrop = true, Focusable = true,
+            BorderThickness = new Thickness(1), Cursor = Cursors.Hand, Focusable = true,
         };
         Paint(card, doc, doc == _active);
+        // O cartão cresce um tiquinho quando o mouse passa por cima: dá o toque de "dá para pegar".
+        var lift = new ScaleTransform(1, 1);
+        paper.RenderTransform = lift;
+        paper.RenderTransformOrigin = new Point(0.5, 0.5);
+        card.MouseEnter += (_, _) => Lift(lift, 1.035);
+        card.MouseLeave += (_, _) => Lift(lift, 1);
         // Um clique seleciona o documento inteiro (como um slide), sem mexer no que está desenhado dentro dele.
         Point? press = null;
         card.MouseLeftButtonDown += (_, e) => press = e.GetPosition(this);
@@ -299,18 +382,7 @@ public sealed class DocumentSetPanel : Border, IPreloadable
             var now = e.GetPosition(this);
             if (Math.Abs(now.X - from.X) < 8 && Math.Abs(now.Y - from.Y) < 8) return;
             press = null;
-            _dragging = doc;
-            try { DragDrop.DoDragDrop(card, doc, DragDropEffects.Move); }
-            finally { _dragging = null; }
-        };
-        card.DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(typeof(DrawingDocument)) ? DragDropEffects.Move : DragDropEffects.None; e.Handled = true; };
-        card.Drop += (_, e) =>
-        {
-            if (e.Data.GetData(typeof(DrawingDocument)) is not DrawingDocument moved || _set is null) return;
-            e.Handled = true;
-            var from = _set.Documents.IndexOf(moved);
-            var to = _set.Documents.IndexOf(doc);
-            if (from >= 0 && to >= 0 && from != to) Reordered?.Invoke(from, to);
+            BeginDrag(card, doc);
         };
 
         var menu = new ContextMenu();
@@ -347,6 +419,176 @@ public sealed class DocumentSetPanel : Border, IPreloadable
         };
         return (card, image, name);
     }
+
+    /// <summary>O cartão cresce (ou volta ao tamanho) devagarinho, sem pulo.</summary>
+    private static void Lift(ScaleTransform scale, double to)
+    {
+        var grow = new DoubleAnimation(to, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+    }
+
+    /// <summary>
+    /// Começa a arrastar um documento: a prévia dele passa a acompanhar o mouse e o cartão fica apagado no lugar de
+    /// origem, como a folha que saiu da pilha.
+    /// </summary>
+    private void BeginDrag(Border card, DrawingDocument doc)
+    {
+        _dragging = doc;
+        var name = _set is { } s ? DocumentSet.NameOf(doc, s.Documents.IndexOf(doc)) : doc.DisplayName;
+        var ghost = DragGhost.Show(_cards.TryGetValue(doc, out var mine) ? mine.Image.Source : null, name);
+        card.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0.35, TimeSpan.FromMilliseconds(120)));
+        try { DragDrop.DoDragDrop(card, doc, DragDropEffects.Move); }
+        finally
+        {
+            ghost?.Close();
+            _dragging = null;
+            HideLine();
+            card.BeginAnimation(OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(180)));
+        }
+    }
+
+    /// <summary>O que está sendo arrastado por cima da coluna: um documento da coluna ou a aba de um desenho solto.</summary>
+    private static DrawingDocument? Payload(DragEventArgs e) =>
+        e.Data.GetDataPresent(typeof(DrawingDocument)) ? e.Data.GetData(typeof(DrawingDocument)) as DrawingDocument
+        : e.Data.GetDataPresent(typeof(DocumentWindow)) ? (e.Data.GetData(typeof(DocumentWindow)) as DocumentWindow)?.Document
+        : null;
+
+    private void OnPanelDragOver(object sender, DragEventArgs e)
+    {
+        var doc = Payload(e);
+        e.Handled = true;
+        // O objeto do Word é salvo dentro do Word: ele não entra em conjunto nenhum.
+        if (doc is null || doc.Embedded is not null || (_set is null && _loose is null))
+        {
+            e.Effects = DragDropEffects.None;
+            HideLine();
+            return;
+        }
+        e.Effects = DragDropEffects.Move;
+        // Com a coluna recolhida, passar por cima do trilho já a abre, como as pastas do Explorador.
+        if (!_open) { ExpandRequested?.Invoke(); return; }
+        // Perto das pontas a lista rola sozinha, para alcançar um conjunto grande sem soltar o documento.
+        var near = e.GetPosition(_scroll);
+        if (near.Y < 26) _scroll.ScrollToVerticalOffset(_scroll.VerticalOffset - 14);
+        else if (near.Y > _scroll.ActualHeight - 26) _scroll.ScrollToVerticalOffset(_scroll.VerticalOffset + 14);
+        ShowLine(IndexAt(e.GetPosition(_items).Y));
+    }
+
+    private void OnPanelDrop(object sender, DragEventArgs e)
+    {
+        var doc = Payload(e);
+        e.Handled = true;
+        var at = IndexAt(e.GetPosition(_items).Y);
+        HideLine();
+        if (doc is null || doc.Embedded is not null) return;
+        DropDocument(doc, at);
+    }
+
+    /// <summary>Soltou o documento na posição <paramref name="at"/>: muda de lugar no conjunto, ou entra nele.</summary>
+    private void DropDocument(DrawingDocument doc, int at)
+    {
+        if (_set is { } set)
+        {
+            var from = set.Documents.IndexOf(doc);
+            if (from >= 0)
+            {
+                // A linha mostra o vão onde o documento entra; tirando-o da lista, tudo depois dele sobe um lugar.
+                var to = Math.Clamp(at > from ? at - 1 : at, 0, set.Documents.Count - 1);
+                if (to != from) Reordered?.Invoke(from, to);
+                return;
+            }
+        }
+        JoinRequested?.Invoke(doc, at);
+    }
+
+    /// <summary>Entre quais cartões o documento vai entrar, pela altura do mouse na coluna.</summary>
+    private int IndexAt(double y)
+    {
+        var at = 0;
+        foreach (var child in _items.Children.OfType<Border>())
+        {
+            double top;
+            try { top = child.TranslatePoint(new Point(0, 0), _items).Y; } catch { break; }
+            if (y < top + child.ActualHeight / 2) return at;
+            at++;
+        }
+        return at;
+    }
+
+    /// <summary>
+    /// A linha que mostra onde o documento vai entrar, como no painel de slides: aparece suave e desliza de um vão
+    /// para o outro enquanto a pessoa procura o lugar.
+    /// </summary>
+    private void ShowLine(int at)
+    {
+        var cards = _items.Children.OfType<Border>().ToList();
+        if (cards.Count == 0) return;
+        at = Math.Clamp(at, 0, cards.Count);
+        double y;
+        try
+        {
+            y = at < cards.Count
+                ? cards[at].TranslatePoint(new Point(0, 0), _items).Y - 5
+                : cards[^1].TranslatePoint(new Point(0, 0), _items).Y + cards[^1].ActualHeight + 3;
+        }
+        catch { return; }
+        var first = _lineAt < 0;
+        _lineAt = at;
+        Place(_line, y - 1.5, first);
+        Place(_lineCap, y - 4.5, first);
+        if (!first) return;
+        _line.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110)));
+        _lineCap.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110)));
+    }
+
+    /// <summary>Põe a linha na altura dada: de uma vez quando ela acabou de aparecer, deslizando nas vezes seguintes.</summary>
+    private static void Place(UIElement what, double top, bool jump)
+    {
+        if (jump)
+        {
+            what.BeginAnimation(Canvas.TopProperty, null);
+            Canvas.SetTop(what, top);
+            return;
+        }
+        what.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(top, TimeSpan.FromMilliseconds(130)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    private void HideLine()
+    {
+        if (_lineAt < 0) return;
+        _lineAt = -1;
+        _line.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(110)));
+        _lineCap.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(110)));
+    }
+
+    /// <summary>Teste: em que vão a linha cairia com o mouse nessa altura da coluna.</summary>
+    internal int IndexAtForTest(double y) => IndexAt(y);
+
+    /// <summary>Teste: o mesmo que soltar o documento na coluna, no vão dado (sem mouse).</summary>
+    internal void DropAtForTest(DrawingDocument doc, int at) => DropDocument(doc, at);
+
+    /// <summary>Teste: onde a linha de inserção está (-1 quando ela não aparece).</summary>
+    internal int LineAtForTest => _lineAt;
+
+    /// <summary>Teste: mostra e esconde a linha, como o arraste faria (sem esperar o aparecer suave, para a foto).</summary>
+    internal void ShowLineForTest(int at)
+    {
+        ShowLine(at);
+        foreach (var part in new[] { _line, _lineCap })
+        {
+            part.BeginAnimation(OpacityProperty, null);
+            part.Opacity = 1;
+        }
+    }
+
+    /// <summary>Teste: a altura em que a linha está desenhada agora.</summary>
+    internal double LineTopForTest => Canvas.GetTop(_line);
+
+    /// <summary>Teste: a altura e a altura total de cada cartão, na ordem da coluna.</summary>
+    internal List<(double Top, double Height)> CardBoundsForTest =>
+        _items.Children.OfType<Border>().Select(c => (c.TranslatePoint(new Point(0, 0), _items).Y, c.ActualHeight)).ToList();
+    internal void HideLineForTest() => HideLine();
 
     private static StackPanel Row(string glyph, string pt, string en)
     {

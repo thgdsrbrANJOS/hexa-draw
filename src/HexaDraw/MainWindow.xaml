@@ -103,12 +103,12 @@
                     </Button>
                     <!-- Apoie o projeto: recado, código QR e endereço da página de apoio -->
                     <Button x:Name="DonateButton" Style="{StaticResource TitleButton}" Margin="0,0,6,0" VerticalAlignment="Center" Click="OnDonate"
-                            Width="Auto" MinWidth="38" Padding="9,0" WindowChrome.IsHitTestVisibleInChrome="True"
+                            Width="Auto" MinWidth="38" Padding="12,0,13,0" WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="{l:T 'Apoie o projeto: o HexaDraw é gratuito e de código aberto', 'Support the project: HexaDraw is free and open source'}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xEB52;" FontFamily="{StaticResource F.Icons}" FontSize="14" Foreground="#E23B3B" VerticalAlignment="Center" />
                             <TextBlock x:Name="DonateText" Text="{l:T 'Apoie o Projeto', 'Support the Project'}" FontSize="12" FontWeight="SemiBold" FontFamily="{StaticResource F.Text}"
-                                       VerticalAlignment="Center" Margin="7,0,1,0" />
+                                       VerticalAlignment="Center" Margin="8,0,0,0" />
                         </StackPanel>
                     </Button>
                     <!-- Página do projeto no GitHub (abre no navegador padrão) -->

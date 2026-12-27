@@ -27,6 +27,7 @@ public static partial class SelfTest
         Try(report, "Nomes: tetrol, tetramina e o carbono do aldeído na cadeia", NameFixTest);
         Try(report, "Desenho dos policíclicos em ponte: nada em cima de nada", BridgedLayoutTest);
         Try(report, "Área polar: cafeína, teofilina e nitro com cargas separadas", PolarTest);
+        RunDragAndDrop(main, folder, report);
     }
 
     private static (bool Ok, string Note) CageTest() => Checked(check =>

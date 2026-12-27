@@ -599,6 +599,8 @@ public partial class MainWindow : Window
 
     internal void HideOfficeBannerForTest() => OfficeBanner.Visibility = Visibility.Collapsed;
     internal Views.TitleBarPanel TitleBarForTest => TitlePanel;
+    internal System.Windows.Controls.Button DonateButtonForTest => DonateButton;
+    internal System.Windows.Controls.TextBlock DonateTextForTest => DonateText;
     internal Views.DocumentWorkspace WorkspaceForTest => Workspace;
     internal void ShowUpdateBadgeForTest(bool on)
     {

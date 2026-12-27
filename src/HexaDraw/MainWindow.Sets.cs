@@ -50,6 +50,7 @@ public partial class MainWindow
             OnDocumentChanged();
         };
         SetPanel.DeleteRequested += doc => AskDeleteFromSet(doc);
+        SetPanel.JoinRequested += (doc, at) => JoinIntoSet(doc, at);
         // O trilho só abre a coluna: o desenho solto aparece nela como está, sem virar conjunto.
         SetPanel.ExpandRequested += () => ShowSetPanel(true);
         SetPanel.Reordered += (from, to) =>
@@ -66,6 +67,77 @@ public partial class MainWindow
             SyncSetPanel(rebuild: true);
             SyncDocTabs();
         };
+    }
+
+    /// <summary>
+    /// Soltaram um documento na coluna: ele entra no conjunto bem no vão onde a linha estava. Serve para a aba de um
+    /// desenho solto (um documento único passa a fazer parte do conjunto) e para um documento vindo de outro conjunto.
+    /// Quando a coluna mostrava um desenho solto, o conjunto nasce agora, com os dois.
+    /// </summary>
+    internal void JoinIntoSet(DrawingDocument doc, int at, DocumentSet? into = null)
+    {
+        if (doc.Embedded is not null)
+        {
+            Dialog.Info(this, L.T("Conjunto de documentos", "Document set"),
+                L.T("Este desenho é um objeto do Word: ele é salvo direto no documento do Word, e por isso não entra num conjunto.",
+                    "This drawing is a Word object: it is saved straight into the Word document, so it cannot join a set."));
+            return;
+        }
+        var target = into ?? _set;
+        if (target is null)
+        {
+            // A coluna mostrava um desenho solto: é aqui que o conjunto nasce, com ele e com o que acabou de chegar.
+            if (Workspace.Active?.Document == doc) return;
+            target = StartSetWithCurrent();
+            if (target is null) return;
+            at = Math.Clamp(at, 0, target.Documents.Count);
+        }
+        if (doc.Set == target)
+        {
+            var was = target.Documents.IndexOf(doc);
+            var goes = Math.Clamp(at > was ? at - 1 : at, 0, target.Documents.Count - 1);
+            if (was >= 0 && was != goes)
+            {
+                target.Documents.RemoveAt(was);
+                target.Documents.Insert(goes, doc);
+                foreach (var d in target.Documents) d.IsDirty = true;
+            }
+        }
+        else
+        {
+            if (doc.Set is { } old)
+            {
+                old.Documents.Remove(doc);
+                foreach (var d in old.Documents) d.IsDirty = true;
+                if (old.Documents.Count == 0) _sets.Remove(old);
+            }
+            // Dentro do conjunto o documento não tem arquivo próprio: o arquivo passa a ser o do conjunto.
+            doc.CustomName ??= doc.FilePath is { } p ? Path.GetFileNameWithoutExtension(p) : L.T("Documento ", "Document ") + (target.Documents.Count + 1);
+            doc.FilePath = null;
+            target.RecoveryId ??= doc.RecoveryId;
+            doc.RecoveryId = null;
+            doc.Set = target;
+            doc.IsDirty = true;
+            target.Documents.Insert(Math.Clamp(at, 0, target.Documents.Count), doc);
+            foreach (var d in target.Documents) d.IsDirty = true;
+        }
+        // As janelas seguem a ordem da coluna, com os documentos do conjunto juntos, onde o conjunto já estava.
+        Workspace.Reorder(TabEntries().SelectMany(x => x is DocumentSet s
+            ? s.Documents.Select(d => Workspace.Windows.First(w => w.Document == d))
+            : WindowsOf(x)).ToList());
+        if (Workspace.Windows.FirstOrDefault(w => w.Document == doc) is { } win)
+        {
+            Workspace.Activate(win);
+            win.RefreshTitle();
+            DrawTab.IsChecked = true;
+        }
+        SyncSetPanel(rebuild: true);
+        SyncDocTabs();
+        OnDocumentChanged();
+        var where = target.DisplayName;
+        var who = DocumentSet.NameOf(doc, target.Documents.IndexOf(doc));
+        StatusText.Text = L.T($"\"{who}\" agora faz parte de {where}. Tudo é salvo num arquivo .hxd só.",
+                              $"\"{who}\" is now part of {where}. Everything is saved in a single .hxd file.");
     }
 
     /// <summary>Excluir pelo menu ou pela tecla Delete na coluna: pergunta antes, porque o documento sai do arquivo.</summary>
@@ -551,6 +623,9 @@ public partial class MainWindow
         foreach (var w in Workspace.Windows.ToList()) CloseDocument(w);
     }
     internal void AddToSetForTest() => SetPanelAdd();
+    internal void JoinIntoSetForTest(DrawingDocument doc, int at) => SetPanel.DropAtForTest(doc, at);
+    internal int LineAtForTest(double y) => SetPanel.IndexAtForTest(y);
+    internal DocumentSetPanel SetPanelForTest => SetPanel;
     internal bool SaveSetFilesForTest(DocumentSet set, string path) => SaveSetAsSeparateFiles(set, path);
     internal bool SaveSetForTest(bool askPath, DocumentSet? which = null) => SaveSet(askPath, which);
 

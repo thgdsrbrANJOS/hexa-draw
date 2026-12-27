@@ -118,12 +118,76 @@ public partial class MainWindow
             if (Math.Abs(now.X - press.X) < 8 && Math.Abs(now.Y - press.Y) < 8) return;
             _draggingTab = entry;
             tab.ReleaseMouseCapture();
+            // A prévia do desenho vai junto com o mouse, para a pessoa ver o que está levando, e a aba fica apagada
+            // no lugar de origem enquanto isso.
+            var ghost = TabGhost(entry);
+            tab.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, 0.4, TimeSpan.FromMilliseconds(120)));
             try { DragDrop.DoDragDrop(tab, entry, DragDropEffects.Move); }
-            finally { _draggingTab = null; press = new Point(double.NaN, double.NaN); }
+            finally
+            {
+                ghost?.Close();
+                tab.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0.4, 1, TimeSpan.FromMilliseconds(180)));
+                _draggingTab = null;
+                press = new Point(double.NaN, double.NaN);
+            }
         };
         tab.AllowDrop = true;
-        tab.DragOver += (_, e) => { e.Effects = TabPayload(e) is not null ? DragDropEffects.Move : DragDropEffects.None; e.Handled = true; };
-        tab.Drop += (_, e) => { if (TabPayload(e) is { } what) { e.Handled = true; DropOnTabs(what, entry); } };
+        tab.DragOver += (_, e) =>
+        {
+            var what = TabPayload(e);
+            e.Effects = what is not null ? DragDropEffects.Move : DragDropEffects.None;
+            // Um desenho solto em cima da aba de um conjunto entra nele: a aba acende para mostrar que vai receber.
+            MarkTabTarget(tab, JoinsSet(what, entry));
+            e.Handled = true;
+        };
+        tab.DragLeave += (_, _) => MarkTabTarget(tab, false);
+        tab.Drop += (_, e) =>
+        {
+            MarkTabTarget(tab, false);
+            if (TabPayload(e) is not { } what) return;
+            e.Handled = true;
+            if (JoinsSet(what, entry) && entry is Drawing.DocumentSet set && DocumentOf(what) is { } doc)
+            {
+                JoinIntoSet(doc, set.Documents.Count, set);
+                return;
+            }
+            DropOnTabs(what, entry);
+        };
+    }
+
+    /// <summary>O documento que está sendo arrastado, venha ele de uma aba ou da coluna.</summary>
+    private static Drawing.DrawingDocument? DocumentOf(object? what) => what switch
+    {
+        DocumentWindow w => w.Document,
+        Drawing.DrawingDocument d => d,
+        _ => null,
+    };
+
+    /// <summary>Soltar isto nesta aba põe o documento dentro do conjunto? (um desenho em cima da aba de um conjunto)</summary>
+    private static bool JoinsSet(object? what, object entry) =>
+        entry is Drawing.DocumentSet set && DocumentOf(what) is { Embedded: null } doc && !ReferenceEquals(doc.Set, set);
+
+    /// <summary>Acende a aba do conjunto enquanto o documento paira em cima dela, prestes a entrar.</summary>
+    private static void MarkTabTarget(System.Windows.Controls.RadioButton tab, bool on)
+    {
+        if (on == tab.Effect is not null) return;
+        if (!on) { tab.Effect = null; return; }
+        var color = tab.TryFindResource("B.Accent") is SolidColorBrush brush ? brush.Color : Color.FromRgb(0x1A, 0x8A, 0x4C);
+        tab.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 0, Opacity = 0.95, Color = color };
+    }
+
+    /// <summary>A prévia que acompanha o mouse quando se arrasta uma aba (a do conjunto mostra o primeiro documento).</summary>
+    private static DragGhost? TabGhost(object entry)
+    {
+        var doc = entry switch
+        {
+            DocumentWindow w => w.Document,
+            Drawing.DocumentSet s => s.Documents.FirstOrDefault(),
+            _ => null,
+        };
+        if (doc is null) return null;
+        var name = entry is Drawing.DocumentSet set ? set.DisplayName : doc.DisplayName;
+        return DragGhost.Show(DocumentSetPanel.PreviewOf(doc), name);
     }
 
     /// <summary>O clique caiu numa caixa de texto ou num botão que está dentro da aba?</summary>

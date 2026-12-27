@@ -161,6 +161,10 @@ um tom pastel pelo botão direito — a cor vai junto no arquivo `.hxd`.
   conjunto ou numa aba nova (Ctrl+C e Ctrl+V), arrastar para mudar a ordem, renomear, pintar e **excluir do conjunto** —
   quem sai continua nos desenhos recentes. Fechar um documento do conjunto pergunta se é para fechar o conjunto inteiro
   ou só tirar aquele documento, e cancelar não mexe em nada.
+- **Arrastar como num painel de slides:** enquanto você arrasta, a prévia do desenho acompanha o mouse e uma linha
+  mostra o vão onde ele vai entrar — antes do primeiro cartão, entre dois quaisquer ou depois do último. Arrastar a
+  **aba de um desenho solto** para a coluna (ou soltá-la em cima da aba do conjunto) põe esse desenho dentro do
+  conjunto; arrastar o cartão de volta para as abas o tira de lá. Dois desenhos soltos viram um conjunto do mesmo jeito.
 - **Renomear com clique duplo na aba**, para desenhos, documentos salvos e conjuntos; quando o arquivo já existe, ele é
   renomeado junto na pasta. **Ctrl+D** duplica o que está selecionado.
 - **Formatos de arquivo:** `.hxd` (o do HexaDraw, que guarda tudo), **CDXML** (o CDX em XML, formato dos editores
