@@ -139,6 +139,13 @@
   tr:last-child td { border-bottom: 0; }
   .lic-links { margin-top: 18px; display: flex; gap: 18px; flex-wrap: wrap; font-size: 15px; }
 
+  .support { display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: center; }
+  .support p { color: var(--muted); max-width: 640px; margin: 0 0 22px; }
+  .support .note { font-size: 14px; margin: 18px 0 0; }
+  .support figure { margin: 0; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 10px 14px; width: 298px; text-align: center; }
+  .support figure img { display: block; width: 276px; height: 276px; }
+  .support figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; }
+
   .final { text-align: center; }
   footer { border-top: 1px solid var(--line); padding: 28px 0; color: var(--muted); font-size: 14px; }
   footer .wrap { display: flex; gap: 18px; flex-wrap: wrap; justify-content: space-between; }
@@ -149,6 +156,8 @@
   @media (max-width: 820px) {
     .feature, .feature:nth-child(even) { grid-template-columns: 1fr; gap: 18px; }
     .feature:nth-child(even) .text { order: 0; }
+    .support { grid-template-columns: 1fr; gap: 28px; }
+    .support figure { margin: 0 auto; }
     .top nav { display: none; }
     .top .lang { margin-left: auto; }
   }
@@ -166,6 +175,7 @@
       <a href="#fotos">Fotos</a>
       <a href="#perguntas">Perguntas</a>
       <a href="#instalar">Instalar</a>
+      <a href="#apoie">Apoie</a>
       <a href="#licencas">Licenças</a>
       <a href="https://github.com/thgdsrbrANJOS/hexa-draw">Código</a>
     </nav>
@@ -214,7 +224,7 @@
       <div class="card"><h3><i>❐</i>Conjuntos de documentos</h3><p>Vários desenhos num arquivo .hxd só, como uma pasta de trabalho: a coluna da esquerda mostra as prévias e tudo é salvo de uma vez.</p></div>
       <div class="card"><h3><i>⟳</i>Salvamento automático</h3><p>Um interruptor na barra de título salva cada alteração no arquivo, como no Office. Vale só enquanto o programa está aberto.</p></div>
       <div class="card"><h3><i>⌁</i>CDXML</h3><p>Salve e abra também em CDXML, o CDX em XML que os editores de estruturas atuais usam como formato de arquivo. O .hxd continua guardando tudo.</p></div>
-      <div class="card"><h3><i>♥</i>Apoie o projeto</h3><p>O HexaDraw é gratuito e de código aberto, e vai continuar assim. O botão do coração abre uma janela com código QR e o botão "Doe pelo PayPal" — o pagamento acontece no site do PayPal, e o programa não recebe nem guarda dado nenhum.</p></div>
+      <div class="card"><h3><i>♥</i>Apoie o projeto</h3><p>O HexaDraw é gratuito e de código aberto, e vai continuar assim. O botão do coração abre uma janela com código QR e o botão "Doe pelo PayPal" — o pagamento acontece no site do PayPal, e o programa não recebe nem guarda dado nenhum. <a href="#apoie">Ver como apoiar</a></p></div>
       <div class="card"><h3><i>◧</i>Abas coloridas</h3><p>Pinte cada aba com um tom pastel e arraste para organizar. A cor fica guardada no arquivo .hxd.</p></div>
       <div class="card"><h3><i>⤓</i>Exportação</h3><p>PNG em alta resolução, PDF e SVG vetoriais, MOL (V2000 e V3000), SDF, SMILES, MOL2, XYZ e PDBQT para AutoDock e Vina. No Word, vai em vetor (EMF).</p></div>
       <div class="card"><h3><i>⎙</i>Imprimir e procurar</h3><p>Impressão em vetor com prévia, no tamanho real ou ajustada ao papel. Ctrl+F acha átomos, grupos e textos no desenho, e F1 abre a ajuda com todos os atalhos.</p></div>
@@ -455,6 +465,22 @@
       <div class="step"><b>Precisa de internet?</b><span>Não. Desenho, nomes IUPAC, 3D e exportação funcionam sem rede. O PubChem só é consultado quando você busca algo.</span></div>
       <div class="step"><b>É grátis para escolas e empresas?</b><span>Sim. A licença MIT permite usar, copiar e modificar sem custo, inclusive comercialmente.</span></div>
     </div>
+  </div>
+</section>
+
+<section class="alt" id="apoie">
+  <div class="wrap support">
+    <div>
+      <h2>Apoie o projeto</h2>
+      <p class="sub">O HexaDraw é gratuito, sem anúncio, sem conta e sem versão paga. E continua assim para quem não puder apoiar.</p>
+      <p>Quem puder ajuda a pagar o tempo de desenvolvimento e, um dia, a assinatura digital que tira o aviso do Windows na instalação. Também ajuda muito, e não custa nada, <a href="https://github.com/thgdsrbrANJOS/hexa-draw/issues">relatar um problema</a> ou mostrar o programa para quem desenha estruturas.</p>
+      <a class="cta" href="https://www.paypal.com/donate/?business=5VSCNP5YATGR2&amp;no_recurring=0&amp;item_name=Se+o+HexaDraw+te+poupou+tempo%2C+ajude+a+manter+o+pr%C3%B3ximo+estudante+desenhando+tamb%C3%A9m.+Cada+apoio+vira+melhoria+no+programa.&amp;currency_code=BRL" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.9-10-9.3C.3 8.400 2 4.500 5.700 4.100 8.200 3.800 10.700 5 12 7.200 13.300 5 15.800 3.800 18.300 4.100 22 4.500 23.700 8.400 22 11.700 19.500 16.100 12 21 12 21z"/></svg>
+        Doe pelo PayPal
+      </a>
+      <p class="note">O pagamento é em reais e acontece no site do PayPal, sob os termos dele. O HexaDraw não recebe nem guarda nenhum dado seu.</p>
+    </div>
+    <figure><img src="img/apoie-qr.svg" alt="Código QR da página de apoio no PayPal" width="276" height="276" loading="lazy"><figcaption>Ou aponte a câmera do celular</figcaption></figure>
   </div>
 </section>
 

@@ -28,7 +28,7 @@ $rodar = {
     & "$root\tools\Rodar-Escondido.ps1" 280 "$app\HexaDraw.exe --selftest $pasta"
     $codigo = $LASTEXITCODE
     $linhas = @(Get-Content "$pasta\relatorio.txt" -ErrorAction SilentlyContinue)
-    $ruins = @($linhas | Where-Object { $_ -match 'FALH|falhou|CONFERIR' })
+    $ruins = @($linhas | Where-Object { $_ -cmatch 'FALH|falhou|CONFERIR' })
     "{0,-6} OK={1,-3} falhas={2} {3:0}s{4}" -f $m, @($linhas | Where-Object { $_ -cmatch ' OK' }).Count, $ruins.Count, $t.Elapsed.TotalSeconds, ($codigo ? "  CÓDIGO $codigo (124 = passou do tempo)" : "")
     if ($linhas.Count -eq 0) { "  SEM RELATÓRIO: falhou" }
     $ruins | ForEach-Object { "  $_" }

@@ -177,6 +177,13 @@
   tr:last-child td { border-bottom: 0; }
   .lic-links { margin-top: 18px; display: flex; gap: 18px; flex-wrap: wrap; font-size: 15px; }
 
+  .support { display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: center; }
+  .support p { color: var(--muted); max-width: 640px; margin: 0 0 22px; }
+  .support .note { font-size: 14px; margin: 18px 0 0; }
+  .support figure { margin: 0; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 10px 14px; width: 298px; text-align: center; }
+  .support figure img { display: block; width: 276px; height: 276px; }
+  .support figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; }
+
   .final { text-align: center; }
   footer { border-top: 1px solid var(--line); padding: 28px 0; color: var(--muted); font-size: 14px; }
   footer .wrap { display: flex; gap: 18px; flex-wrap: wrap; justify-content: space-between; }
@@ -187,6 +194,8 @@
   @media (max-width: 820px) {
     .feature, .feature:nth-child(even) { grid-template-columns: 1fr; gap: 18px; }
     .feature:nth-child(even) .text { order: 0; }
+    .support { grid-template-columns: 1fr; gap: 28px; }
+    .support figure { margin: 0 auto; }
     .top nav { display: none; }
     .top .lang { margin-left: auto; }
   }
@@ -204,6 +213,7 @@
       <a href="#screenshots">Screenshots</a>
       <a href="#faq">FAQ</a>
       <a href="#install">Install</a>
+      <a href="#support">Support</a>
       <a href="#licenses">Licenses</a>
       <a href="https://github.com/thgdsrbrANJOS/hexa-draw">Code</a>
     </nav>
@@ -252,7 +262,7 @@
       <div class="card"><h3><i>❐</i>Document sets</h3><p>Several drawings in a single .hxd file, like a workbook: the left column shows previews and everything is saved at once.</p></div>
       <div class="card"><h3><i>⟳</i>AutoSave</h3><p>A switch on the title bar saves every change to the file, as in Office. It lasts while the program is open.</p></div>
       <div class="card"><h3><i>⌁</i>CDXML</h3><p>Save and open CDXML too, the XML form of CDX that today's structure editors use as their file format. The .hxd still keeps everything.</p></div>
-      <div class="card"><h3><i>♥</i>Support the project</h3><p>HexaDraw is free and open source, and it will stay that way. The heart button opens a window with a QR code and a "Donate with PayPal" button — the payment happens on PayPal's own site, and the program receives and keeps no data.</p></div>
+      <div class="card"><h3><i>♥</i>Support the project</h3><p>HexaDraw is free and open source, and it will stay that way. The heart button opens a window with a QR code and a "Donate with PayPal" button — the payment happens on PayPal's own site, and the program receives and keeps no data. <a href="#support">How to support</a></p></div>
       <div class="card"><h3><i>◧</i>Colored tabs</h3><p>Paint each tab with a pastel tone and drag to organize. The color is kept inside the .hxd file.</p></div>
       <div class="card"><h3><i>⤓</i>Export</h3><p>High-resolution PNG, vector PDF and SVG, MOL (V2000 and V3000), SDF, SMILES, MOL2, XYZ and PDBQT for AutoDock and Vina. In Word it goes as vector graphics (EMF).</p></div>
       <div class="card"><h3><i>⎙</i>Print and find</h3><p>Vector printing with a preview, at actual size or fitted to the paper. Ctrl+F finds atoms, groups and text in the drawing, and F1 opens help with every shortcut.</p></div>
@@ -491,6 +501,22 @@
       <div class="step"><b>Does it need the internet?</b><span>No. Drawing, IUPAC names, 3D and export work offline. PubChem is only queried when you search for something.</span></div>
       <div class="step"><b>Is it free for schools and companies?</b><span>Yes. The MIT license lets you use, copy and modify it at no cost, including commercially.</span></div>
     </div>
+  </div>
+</section>
+
+<section class="alt" id="support">
+  <div class="wrap support">
+    <div>
+      <h2>Support the project</h2>
+      <p class="sub">HexaDraw is free, with no ads, no account and no paid version. It stays that way for anyone who cannot contribute.</p>
+      <p>If you can, your support helps pay for development time and, one day, for the code signing that removes the Windows warning during setup. It also helps a lot, at no cost, to <a href="https://github.com/thgdsrbrANJOS/hexa-draw/issues">report a problem</a> or show the program to people who draw structures.</p>
+      <a class="cta" href="https://www.paypal.com/donate/?business=5VSCNP5YATGR2&amp;no_recurring=0&amp;item_name=Se+o+HexaDraw+te+poupou+tempo%2C+ajude+a+manter+o+pr%C3%B3ximo+estudante+desenhando+tamb%C3%A9m.+Cada+apoio+vira+melhoria+no+programa.&amp;currency_code=BRL" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.9-10-9.3C.3 8.400 2 4.500 5.700 4.100 8.200 3.800 10.700 5 12 7.200 13.300 5 15.800 3.800 18.300 4.100 22 4.500 23.700 8.400 22 11.700 19.500 16.100 12 21 12 21z"/></svg>
+        Donate with PayPal
+      </a>
+      <p class="note">Payment is in Brazilian reais and happens on PayPal's own site, under its terms. HexaDraw receives and keeps none of your data.</p>
+    </div>
+    <figure><img src="../img/apoie-qr.svg" alt="QR code for the PayPal support page" width="276" height="276" loading="lazy"><figcaption>Or point your phone camera here</figcaption></figure>
   </div>
 </section>
 

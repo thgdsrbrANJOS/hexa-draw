@@ -140,6 +140,8 @@ Precisa do SDK do .NET 10, do `gh` com login feito e do `vpk` 1.2.161 (`dotnet t
   login. Para testar com uma pasta local, use a variável `HEXADRAW_UPDATE_SOURCE`.
 - **Arquivos CDX** podem guardar o caminho local de onde foram salvos: não publicar CDX de terceiros nem os regravados
   pelo outro editor.
+- **Endereço de apoio (PayPal):** está em `DonateWindow.Url`, na seção "Apoie o projeto" das duas páginas e no código QR
+  `docs/img/apoie-qr.svg`. Se mudar, mudar nos quatro lugares.
 - **Search Console:** o arquivo `docs/google63fd4297ef7b7f73.html` e a tag `google-site-verification` em
   `docs/index.html` precisam continuar na página, senão a verificação cai. O endereço certo é o da página, não o do
   repositório.
