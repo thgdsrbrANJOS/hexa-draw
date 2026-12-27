@@ -115,6 +115,9 @@ rápido. O número pode crescer quando entram testes novos; não pode cair.
 
 Outros modos de `HEXADRAW_SELFTEST`: `site` (prints da página), `perf` (desempenho) e `menu` (menu da bandeja).
 
+No programa empacotado, rode o modo 1127 sozinho: cópias ao mesmo tempo disputam o foco do teclado, mesmo escondidas, e o
+teste do texto em edição falha à toa (aconteceu na 1.12.8 e na 1.12.9).
+
 Para imitar um clique, use `Mouse.PreviewMouseDownEvent`, que passa pela janela: `PreviewMouseLeftButtonDownEvent` só
 chega ao próprio botão e esconde defeitos (foi o que aconteceu com o texto em edição na 1.12.7).
 
