@@ -8,14 +8,18 @@ namespace HexaDraw.Drawing;
 
 /// <summary>
 /// Setas: o tipo escolhido no painel da ferramenta e as alças de uma seta selecionada. A alça do meio entorta a seta
-/// (o arco mostra o ângulo em graus enquanto se arrasta); as das pontas mudam só o comprimento, com o
-/// ângulo e a ponta preservados (com Ctrl, giram; encaixe de 15 em 15 graus, Alt livre).
+/// (o arco mostra o ângulo em graus enquanto se arrasta); as das pontas mudam só o comprimento: a seta reta fica na
+/// mesma direção e a curva desliza sobre o próprio círculo (com Ctrl, giram; encaixe de 15 em 15 graus, Alt livre).
 /// </summary>
 public sealed partial class MoleculeCanvas
 {
     private Arrow? _handleArrow;
     private int _handleWhich;   // 0 = cauda, 1 = ponta, 2 = meio
     private string? _handleLabel;
+    private ArcSlide? _slide;   // arraste da ponta ou da cauda de uma seta curva
+
+    /// <summary>O círculo da seta no começo do arraste, a ponta que fica parada e quanto o mouse já andou em volta do centro.</summary>
+    private sealed record ArcSlide(Point Center, double Radius, double Fixed, double Sweep, double Shortest, Point Mouse, double Turned);
 
     /// <summary>Tipo, ponta e curva das setas novas (escolhidos no painel da ferramenta Seta).</summary>
     public ArrowKind ArrowKind { get; set; } = ArrowKind.Reaction;
@@ -40,8 +44,36 @@ public sealed partial class MoleculeCanvas
         _handleWhich = which.Value;
         _handleLabel = null;
         _movedOnce = false;
+        _slide = which == 2 ? null : BeginSlide(r, p);
         return true;
     }
+
+    private ArcSlide? BeginSlide(Arrow r, Point mouse)
+    {
+        if (ArrowPath.Arc(r) is not var (center, radius, start, sweep)) return null;
+        // Vista da ponta parada, a seta sempre cresce no sentido do giro (invertido quando quem anda é a cauda).
+        var (from, turn) = _handleWhich == 1 ? (start, sweep) : (start + sweep, -sweep);
+        return new ArcSlide(center, radius, from, turn, Math.Min(Math.Abs(sweep), Math.Max(0.6 / radius, 0.02)), mouse, 0);
+    }
+
+    /// <summary>Encurta ou alonga a seta curva sem tirá-la do círculo: a ponta segue a direção do mouse a partir do centro.</summary>
+    private void SlideAlongArc(Arrow r, ArcSlide arc, Point p)
+    {
+        if ((p - arc.Center).Length < 1e-6) return;
+        // Soma passo a passo, para passar de meia-volta sem pular para o outro lado.
+        var turned = arc.Turned + Vector.AngleBetween(arc.Mouse - arc.Center, p - arc.Center) * Math.PI / 180;
+        _slide = arc with { Mouse = p, Turned = turned };
+        var side = Math.Sign(arc.Sweep);
+        var size = Math.Clamp(Math.Abs(arc.Sweep) + side * turned, arc.Shortest, ArrowPath.MaxBend * Math.PI / 180);
+        var angle = arc.Fixed + side * size;
+        var end = arc.Center + new Vector(Math.Cos(angle), Math.Sin(angle)) * arc.Radius;
+        if (_handleWhich == 1) { r.X2 = end.X; r.Y2 = end.Y; } else { r.X1 = end.X; r.Y1 = end.Y; }
+        r.Bend = Math.Sign(r.Bend) * size * 180 / Math.PI;
+        _handleLabel = LengthLabel(size * arc.Radius);
+    }
+
+    private string LengthLabel(double length) =>
+        string.Format(CultureInfo.CurrentCulture, "{0:0.0} cm", length * _document.Style.BondLength * DrawingStyle.CmPerDip);
 
     private void DragArrowHandle(Point p)
     {
@@ -72,7 +104,9 @@ public sealed partial class MoleculeCanvas
                 var shown = -ArrowPath.Direction(r);
                 if (shown <= -180) shown += 360;
                 _handleLabel = $"{shown.ToString("0", CultureInfo.CurrentCulture)}°";
+                if (_slide is not null) _slide = BeginSlide(r, p);   // soltou o Ctrl: segue no círculo novo
             }
+            else if (_slide is { } arc) SlideAlongArc(r, arc, p);
             else
             {
                 // Arrastar a ponta só aumenta ou diminui a seta: o ângulo e a ponta (tamanho e grossura) ficam iguais.
@@ -82,8 +116,7 @@ public sealed partial class MoleculeCanvas
                 var length = Math.Max(0.6, v * axis);
                 var end = fixedEnd + axis * length;
                 if (_handleWhich == 1) { r.X2 = end.X; r.Y2 = end.Y; } else { r.X1 = end.X; r.Y1 = end.Y; }
-                var cm = length * _document.Style.BondLength * DrawingStyle.CmPerDip;
-                _handleLabel = string.Format(CultureInfo.CurrentCulture, "{0:0.0} cm", cm);
+                _handleLabel = LengthLabel(length);
             }
         }
         InvalidateVisual();   // o resto da janela (propriedades, miniaturas) espera soltar

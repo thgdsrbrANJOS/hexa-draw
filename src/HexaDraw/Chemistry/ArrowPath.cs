@@ -23,12 +23,15 @@ public static class ArrowPath
 
     private static double Bend(Arrow r) => r.CanBend ? Math.Clamp(r.Bend, -MaxBend, MaxBend) : 0;
 
-    /// <summary>Pontos ao longo da seta, da cauda à ponta (2 pontos se reta).</summary>
-    public static List<Point> Points(Arrow r, int segments = 48)
+    /// <summary>
+    /// Círculo da seta curva: centro, raio, ângulo da cauda e giro até a ponta (radianos, com o sinal do sentido na tela).
+    /// Nulo se a seta é reta.
+    /// </summary>
+    public static (Point Center, double Radius, double Start, double Sweep)? Arc(Arrow r)
     {
         var (a, b, _, n, c) = Frame(r);
         var bend = Bend(r);
-        if (Math.Abs(bend) < 0.5 || c < 1e-6) return [a, b];
+        if (Math.Abs(bend) < 0.5 || c < 1e-6) return null;
         var theta = bend * Math.PI / 180;
         var radius = c / (2 * Math.Sin(Math.Abs(theta) / 2));
         var sagitta = c / 2 * Math.Tan(theta / 4);
@@ -41,10 +44,19 @@ public static class ArrowPath
         var half = start + theta / 2;
         var probe = center + new Vector(Math.Cos(half), Math.Sin(half)) * radius;
         if ((probe - top).Length > radius * 0.01 + 1e-6) dir = -1;
+        return (center, radius, start, dir * theta);
+    }
+
+    /// <summary>Pontos ao longo da seta, da cauda à ponta (2 pontos se reta).</summary>
+    public static List<Point> Points(Arrow r, int segments = 48)
+    {
+        var a = new Point(r.X1, r.Y1);
+        var b = new Point(r.X2, r.Y2);
+        if (Arc(r) is not var (center, radius, start, sweep)) return [a, b];
         var list = new List<Point>(segments + 1);
         for (var i = 0; i <= segments; i++)
         {
-            var t = start + dir * theta * i / segments;
+            var t = start + sweep * i / segments;
             list.Add(center + new Vector(Math.Cos(t), Math.Sin(t)) * radius);
         }
         list[0] = a;

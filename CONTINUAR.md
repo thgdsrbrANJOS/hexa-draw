@@ -14,8 +14,8 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 | Item | Estado |
 |---|---|
-| Versão no código | 1.12.5 |
-| Versão publicada | 1.12.5 (Latest). A 1.12.4 e a 1.12.3 continuam disponíveis; 1.12.2 e 1.12.0 estão como rascunho |
+| Versão no código | 1.12.6 |
+| Versão publicada | 1.12.6 (Latest). A 1.12.5, a 1.12.4 e a 1.12.3 continuam disponíveis; 1.12.2 e 1.12.0 estão como rascunho |
 | Repositório | https://github.com/thgdsrbrANJOS/hexa-draw (branch `main`) |
 | Página | https://thgdsrbranjos.github.io/hexa-draw/ e `/en/` (GitHub Pages, servindo a pasta `docs/`) |
 | Download | o botão da página usa `releases/latest/download/HexaDraw-win-Setup.exe`: entrega sempre a versão Latest |
@@ -23,6 +23,9 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 O que entrou por último:
 
+- **1.12.6:** arrastar a ponta ou a cauda de uma seta curva desliza sobre o mesmo arco; a janela de atualização mostra
+  as novidades de todas as versões que o usuário ainda não tem; as torneiras da vidraria acendem no mouse e mudam no
+  clique, e as quatro da linha de Schlenk são independentes (`Shape.Taps`).
 - **1.12.5:** proporção das formas (lista e digitada; 1:1 dá o quadrado e o círculo), ciclo catalítico em qualquer forma
   fechada, todas as formas conferidas no CDX (chaves, linha ondulada, linha grossa, tracejados) e ícone certo na barra
   de tarefas durante a atualização.
@@ -84,7 +87,7 @@ e 198n) um por vez. Para um modo só, `tools\Testar.ps1 -Modos 1122`
 (vários, sempre entre aspas: `-Modos '17,198n'`); para pular os pesados, `-Rapidos`. Relatório e
 prints de cada modo ficam em `tests\p\b<modo>`.
 
-Contagem de testes certos na 1.12.5, com zero falhas (e o modo 1125, com 5):
+Contagem de testes certos na 1.12.6, com zero falhas (e o modo 1125, com 9: inclui a seta curva, as novidades e as torneiras da 1.12.6):
 
 | Modo | Certos | | Modo | Certos | | Modo | Certos |
 |---|---|---|---|---|---|---|---|
@@ -114,7 +117,8 @@ Mostra o que ficou abaixo de 0,999 de semelhança e monta uma folha com os desen
 ## 5. Lançar uma versão
 
 1. Trocar o número em `VERSION.txt`, `Directory.Build.props`, `docs/legal/licencas.html` e `docs/legal/licenses.html`.
-2. Escrever `release-notes/<versão>.pt.md` e `.en.md`, com a seção do que passou a ser pré-carregado.
+2. Escrever `release-notes/<versão>.pt.md` e `.en.md`, com a seção do que passou a ser pré-carregado. O usuário lê essas
+   notas na janela de atualização: frases curtas, sem termos internos.
 3. Dependência nova: seguir a regra 7 do CLAUDE.md (licenças).
 4. Rodar `tools\Testar.ps1` até sair "TUDO CERTO".
 5. Fazer o commit e gerar os pacotes, para conferir em `publish\releases`:
@@ -142,6 +146,10 @@ Precisa do SDK do .NET 10, do `gh` com login feito e do `vpk` 1.2.161 (`dotnet t
   rascunhos e já usou uma versão antiga como base.
 - **Atualização dentro do programa:** lê `releases/latest/download/`, não a API do GitHub, que limita as consultas sem
   login. Para testar com uma pasta local, use a variável `HEXADRAW_UPDATE_SOURCE`.
+- **Novidades na atualização:** `tools\Notas-Versao.ps1` junta as notas das últimas dez versões, nos dois idiomas, e o
+  `Publicar-Versao.ps1` as guarda no `releases.win.json` (campo `NotesMarkdown`), que o programa já baixa ao procurar
+  atualização. As da própria versão vão dentro do programa; no `.csproj` elas precisam de `WithCulture="false"`, senão o
+  `.pt.md` e o `.en.md` viram arquivos de tradução separados.
 - **Ícone de janela feita em código:** usar `WindowFit.AppIcon`. Um `BitmapImage` do `.ico` guarda só o quadro de 16
   pixels, e o ícone fica pequeno na barra de tarefas.
 - **Medidas das formas no CDX:** foram tiradas do desenho do outro editor. A chave tem largura presa à altura
@@ -160,8 +168,9 @@ Precisa do SDK do .NET 10, do `gh` com login feito e do `vpk` 1.2.161 (`dotnet t
 Para conferir:
 
 - Clique de verdade, no computador do Thiago, nos painéis das ferramentas, na dupla da 1.12.4 e na
-  proporção das formas da 1.12.5: até aqui, só o
-  autoteste, que imita os eventos do mouse.
+  proporção das formas da 1.12.5, e arrastar as pontas da seta curva da 1.12.6: até aqui, só o autoteste, que imita os
+  eventos do mouse.
+- As novidades na janela de atualização aparecem ao passar da 1.12.6 para a seguinte: conferir nessa hora.
 - Atualização automática de ponta a ponta numa instalação real.
 - Copiar e colar (Ctrl+C e Ctrl+V) direto entre o HexaDraw e o outro editor.
 - No Search Console: enviar o `sitemap.xml` e pedir a indexação de `/hexa-draw/` e `/hexa-draw/en/`. Não se sabe se já
@@ -170,7 +179,7 @@ Para conferir:
 Melhorias sugeridas, ainda sem o pedido dele:
 
 - Link para o HexaDraw na página do Catalisa, que o Google já conhece; tópicos no repositório; `lastmod` no sitemap.
-- Prints das janelas e GIF do Office na página: são de versões anteriores e não mostram o triângulo nos botões.
+- Prints das janelas, galeria de vidraria e GIF do Office na página: são de versões anteriores.
 - Assinatura de código: sem certificado, o Windows pode avisar na primeira instalação.
 
 Limites conhecidos do CDX:

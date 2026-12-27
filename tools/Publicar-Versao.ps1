@@ -25,12 +25,16 @@ Copy-Item "$pub\HexaDraw.exe" "$pub\uninstall.exe" -Force
 New-Item -ItemType Directory -Force $out | Out-Null
 gh release download --repo $repo --pattern "*-full.nupkg" --dir $out
 if ($LASTEXITCODE) { throw "não baixou a versão anterior" }
-vpk pack -u HexaDraw -v $v -p $pub -e HexaDraw.exe --packTitle "HexaDraw" --packAuthors "Thiago Anjos" `
+# Notas das últimas versões nos dois idiomas: a janela de atualização do programa as mostra em "Novidades".
+& "$PSScriptRoot\Notas-Versao.ps1" -Saida "$root\publish\notas-$v.md"
+vpk pack --releaseNotes "$root\publish\notas-$v.md" -u HexaDraw -v $v -p $pub -e HexaDraw.exe --packTitle "HexaDraw" --packAuthors "Thiago Anjos" `
     -i "$root\src\HexaDraw\Assets\hexadraw.ico" -o $out
 if ($LASTEXITCODE) { throw "vpk pack falhou" }
 
 $files = @("$out\HexaDraw-win-Setup.exe", "$out\releases.win.json", "$out\RELEASES") +
     (Get-ChildItem $out -Filter "HexaDraw-$v-*.nupkg").FullName
+$guardadas = (Get-Content "$out\releases.win.json" -Raw | ConvertFrom-Json).Assets | Where-Object { $_.Version -eq $v -and $_.Type -eq "Full" }
+if ("$($guardadas.NotesMarkdown)" -notmatch [regex]::Escape("<!-- pt $v -->")) { throw "as notas não entraram no releases.win.json" }
 "Arquivos da versão ${v}:"; $files | ForEach-Object { "  " + (Split-Path $_ -Leaf) + "  " + [int]((Get-Item $_).Length / 1KB) + " KB" }
 
 if ($Publicar) {

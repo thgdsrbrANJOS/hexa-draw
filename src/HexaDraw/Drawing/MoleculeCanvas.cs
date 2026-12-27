@@ -504,6 +504,7 @@ public sealed partial class MoleculeCanvas : Canvas
         _downHapto = _downAtom is null && _downBond is null && _downArrow is null && _tool is Tool.Select or Tool.Lasso ? Editing.HaptoNear(Molecule, _down, 0.25) : null;
         if (_downHapto is not null) _downShape = null;
         _downRing = _tool == Tool.Hapto ? Editing.RingNear(Molecule, _down, 0.45) ?? Coordination.PiNear(Molecule, _down) ?? Editing.RingNear(Molecule, _down) : null;
+        _downTap = (Keyboard.Modifiers & ModifierKeys.Shift) == 0 ? TapAt(p) : null;
         _lasso.Clear();
         if (_tool == Tool.Lasso) _lasso.Add(_down);
 
@@ -615,6 +616,7 @@ public sealed partial class MoleculeCanvas : Canvas
         if (!_pressed)
         {
             UpdateHover(p);
+            UpdateHoverTap(p);
             UpdateAdjustCursor(p);
             if (_tool == Tool.Apparatus) { _ghostAt = p; InvalidateOverlay(); }
             if (_tool == Tool.Hose) { _snapAt = Hoses.NearestBarb(Molecule, p)?.P; InvalidateOverlay(); }
@@ -673,7 +675,9 @@ public sealed partial class MoleculeCanvas : Canvas
             _snapAt = null;
             _startRotation.Clear();
             _carry = [];
+            _downTap = null;
             UpdateHover(_current);
+            UpdateHoverTap(_current);
             InvalidateVisual();
         }
     }
@@ -685,6 +689,7 @@ public sealed partial class MoleculeCanvas : Canvas
         _hoverAtom = null;
         _hoverBond = null;
         _crossHover = null;
+        _hoverTap = null;
         _ghostAt = null;
         _eraseTarget = null;
         InvalidateOverlay();
@@ -788,6 +793,7 @@ public sealed partial class MoleculeCanvas : Canvas
             if (_movedOnce) { Hoses.AutoConnect(mol, [movedEnd]); _document.RaiseChanged(); }
             return;
         }
+        if (ToggleDownTap()) return;
         switch (_tool)
         {
             case Tool.Select or Tool.Lasso when _unselect && !_movedOnce && !_dragging:
@@ -1437,6 +1443,7 @@ public sealed partial class MoleculeCanvas : Canvas
             dc.Pop();
         }
         dc.Pop();
+        DrawHoverTap(dc, accentColor);
         DrawArrowHandles(dc, accentColor, ppd);
         DrawAdjustHandle(dc, accentColor, ppd);
         DrawCrossPreview(dc, accentColor, ppd);

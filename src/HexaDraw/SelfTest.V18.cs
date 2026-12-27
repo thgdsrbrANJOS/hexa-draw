@@ -121,7 +121,7 @@ public static partial class SelfTest
                 set(w);
                 var frame = w.TakeContentForTest();
                 w.CloseForGood();
-                frame.Measure(new Size(460, double.PositiveInfinity));
+                frame.Measure(new Size(w.Width, double.PositiveInfinity));
                 frame.Arrange(new Rect(frame.DesiredSize));
                 frame.UpdateLayout();
                 var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(frame.ActualWidth) * 2, (int)Math.Ceiling(frame.ActualHeight) * 2, 192, 192, System.Windows.Media.PixelFormats.Pbgra32);

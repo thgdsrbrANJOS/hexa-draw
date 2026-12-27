@@ -1,6 +1,7 @@
 using HexaDraw.Chemistry;
 using HexaDraw.Drawing;
 using HexaDraw.Infrastructure;
+using HexaDraw.Services;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -19,6 +20,10 @@ public static partial class SelfTest
         Try(report, "Ícone das janelas enche o botão da barra de tarefas", TaskbarIconTest);
         Try(report, "Proporção das formas: lista, digitada, 1:1 e botão direito", () => RatioTest(main));
         Try(report, "Ciclo catalítico em círculo, elipse, triângulo, quadrado e retângulos", () => CycleShapesTest(main, folder));
+        Try(report, "Seta curva: arrastar a ponta desliza sobre o arco", () => ArrowSlideTest(main));
+        Try(report, "Novidades na janela de atualização", () => UpdateNewsTest(folder));
+        Try(report, "Torneiras da linha de Schlenk, uma a uma", () => SchlenkTapsTest(main, folder));
+        Try(report, "Torneira acende no mouse e muda no clique, em toda a vidraria", () => TapClickTest(main, folder));
         Try(report, "Todas as formas vão e voltam do CDX", () => ShapesCdxTest(folder));
         Try(report, "Círculo, quadrado e elipse vão e voltam do CDXML", ShapesCdxmlTest);
     }
@@ -235,6 +240,282 @@ public static partial class SelfTest
         }
         File.WriteAllBytes(Path.Combine(folder, "ciclos-formas.png"), Services.ClipboardService.EncodePng(Services.ClipboardService.RenderBitmap(show, DrawingStyle.Acs1996, 200, whiteBackground: true)));
     }, "sete formas, de 3 a 8 setas e com moléculas");
+
+    /// <summary>
+    /// As notas chegam pelo arquivo da procura por atualização: só as versões que o usuário não tem, no idioma da interface.
+    /// A janela as mostra ao achar, baixar e instalar, cabe na tela e some com elas nos outros estados.
+    /// </summary>
+    private static (bool Ok, string Note) UpdateNewsTest(string folder) => Checked(check =>
+    {
+        var english = L.IsEnglish;
+        string Notes(string v, bool en) => en
+            ? $"# HexaDraw {v}\n\n## What's new\n\n- **Tool {v}:** text with `file.cdx` and a [link](https://example.org).\n\n## Fixes\n\n- Fix {v}."
+            : $"# HexaDraw {v}\n\n## Novidades\n\n- **Ferramenta {v}:** texto com `arquivo.cdx` e um [endereço](https://example.org).\n\n## Correções\n\n- Correção {v}.";
+        var bundle = string.Join("\r\n", new[] { "2.0.2", "2.0.1", "2.0.0", "1.10.0", "1.9.0" }.Select(v => $"<!-- pt {v} -->\r\n{Notes(v, false)}\r\n\r\n<!-- en {v} -->\r\n{Notes(v, true)}\r\n"));
+        // Do jeito que vem da internet: dentro do JSON lido pelo Velopack.
+        var json = System.Text.Json.JsonSerializer.Serialize(new { Assets = new[] { new { PackageId = "HexaDraw", Version = "2.0.2", Type = "Full", FileName = "HexaDraw-2.0.2-full.nupkg", SHA1 = "", SHA256 = "", Size = 1, NotesMarkdown = bundle } } });
+        var feed = Velopack.VelopackAssetFeed.FromJson(json).Assets[0].NotesMarkdown;
+        check(feed == bundle, "o arquivo da atualização perdeu as notas");
+        try
+        {
+            foreach (var en in new[] { false, true })
+            {
+                L.SetEnglish(en);
+                var lang = en ? "inglês" : "português";
+                string Versions(string from, string to) => string.Join(" ", ReleaseNotes.Between(feed, from, to).Select(n => n.Version));
+                check(Versions("2.0.1", "2.0.2") == "2.0.2", $"{lang}: da 2.0.1 saiu {Versions("2.0.1", "2.0.2")}");
+                check(Versions("1.9.0", "2.0.2") == "2.0.2 2.0.1 2.0.0 1.10.0", $"{lang}: da 1.9.0 saiu {Versions("1.9.0", "2.0.2")}");
+                check(Versions("2.0.2", "2.0.2") == "" && ReleaseNotes.Between(null, "1.0.0", "2.0.2").Count == 0 && ReleaseNotes.Between("solto", "1.0.0", "2.0.2").Count == 0, $"{lang}: sem notas, apareceu alguma");
+                var own = ReleaseNotes.Own();
+                check(own.Count == 1 && own[0].Text.StartsWith($"# HexaDraw {Diagnostics.AppVersion}") && own[0].Text.Contains(en ? "## What's new" : "## Novidades"), $"{lang}: as notas desta versão não estão no programa");
+                var one = ReleaseNotes.Between(feed, "2.0.1", "2.0.2");
+                var many = ReleaseNotes.Between(feed, "1.9.0", "2.0.2");
+                foreach (var dark in new[] { false, true })
+                {
+                    ThemeManager.Apply(dark ? "dark" : "light");
+                    var w = new Views.UpdateWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = 300, ShowActivated = false };
+                    w.WarmNotes();
+                    w.Show();
+                    w.UpdateLayout();
+                    check(w.NewsForTest.Title == "", $"{lang}: novidades na janela que ainda procura");
+                    var middle = w.Top + w.ActualHeight / 2;
+                    w.SetAvailable("2.0.2", () => { }, many);
+                    w.UpdateLayout();
+                    w.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => { });
+                    var (title, text, scroll) = w.NewsForTest;
+                    check(title.Contains('4') && new[] { "2.0.2", "2.0.1", "2.0.0", "1.10.0" }.All(text.Contains) && !text.Contains("1.9.0"), $"{lang}: título \"{title}\"");
+                    check(text.Contains(en ? "Fix 2.0.2." : "Correção 2.0.2.") && !text.Contains(en ? "Correção" : "Fix ") && !text.Contains("**") && !text.Contains('`') && !text.Contains("https"), $"{lang}: o texto saiu com marcas: {text[..Math.Min(120, text.Length)]}");
+                    check(scroll.ScrollableHeight > 1 && scroll.ActualHeight <= 261 && w.ActualHeight < 600, $"{lang}: janela com {w.ActualHeight:0} de altura, rolagem {scroll.ScrollableHeight:0}");
+                    check(Math.Abs(w.Top + w.ActualHeight / 2 - middle) < 2, $"{lang}: a janela cresceu só para um lado ({w.Top + w.ActualHeight / 2 - middle:0})");
+                    w.SetDownloading("2.0.2", default, one);
+                    w.SetDownloading("2.0.2", new UpdateProgress(1 << 20, 4 << 20, false));
+                    check(w.NewsForTest.Title.Contains("2.0.2"), $"{lang}: as novidades sumiram ao baixar");
+                    w.SetReady("2.0.2", () => { }, one);
+                    check(w.NewsForTest.Title.Contains("2.0.2"), $"{lang}: as novidades sumiram com a versão pronta");
+                    w.SetUpdated(Diagnostics.AppVersion);
+                    check(w.NewsForTest.Title.Contains(Diagnostics.AppVersion), $"{lang}: atualizado sem as novidades");
+                    w.SetUpToDate("2.0.2");
+                    check(w.NewsForTest.Title == "", $"{lang}: novidades em \"já está na mais atual\"");
+                    // Print com as notas de verdade desta versão.
+                    w.SetAvailable(Diagnostics.AppVersion, () => { }, own);
+                    var frame = w.TakeContentForTest();
+                    w.CloseForGood();
+                    frame.Measure(new Size(500, double.PositiveInfinity));
+                    frame.Arrange(new Rect(frame.DesiredSize));
+                    frame.UpdateLayout();
+                    SnapshotVisual(frame, Path.Combine(folder, $"novidades-{(dark ? "escuro" : "claro")}-{(en ? "en" : "pt")}.png"));
+                }
+            }
+        }
+        finally { L.SetEnglish(english); ThemeManager.Apply(Settings.Current.Theme); }
+    }, "uma versão ou várias, português e inglês, claro e escuro");
+
+    /// <summary>Cada torneira da linha abre e fecha sozinha pelo menu, na ordem em que aparece; o arquivo, a cópia e o desfazer guardam.</summary>
+    private static (bool Ok, string Note) SchlenkTapsTest(MainWindow main, string folder) => Checked(check =>
+    {
+        CloseAll(main);
+        var c = main.Canvas;
+        c.Document.Replace(new Molecule(), null);
+        main.SelectToolForTest(Tool.Select);
+        var line = Glassware.Create("schlenk-line", new Point(10, 8));
+        c.Molecule.Shapes.Add(line);
+        string State(Shape s) => string.Concat(Enumerable.Range(0, 4).Select(i => Glassware.TapOf(s, i)));
+        Shape Now() => c.Molecule.Shapes[0];
+        List<System.Windows.Controls.MenuItem> Menu()
+        {
+            c.SelectAll();
+            return main.FillTapMenu()!.Items.OfType<System.Windows.Controls.MenuItem>().ToList();
+        }
+        void Click(System.Windows.Controls.MenuItem m) => m.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+        void One(int n, int state) => Click(Menu()[3 + n].Items.OfType<System.Windows.Controls.MenuItem>().ElementAt(state));
+        check(State(Now()) == "cccc" && Menu().Count == 7, $"começa {State(Now())}, menu com {Menu().Count}");
+        One(0, 0);
+        One(1, 0);
+        One(3, 1);
+        check(State(Now()) == "ooch", "abrir a 1, a 2 e metade da 4 deu " + State(Now()));
+        check(Menu()[3].Header.ToString() is "Torneira 1: aberta" or "Stopcock 1: open", "o menu não diz o estado: " + Menu()[3].Header);
+        c.Document.Undo();
+        check(State(Now()) == "oocc", "desfazer deu " + State(Now()));
+        var back = DocumentFile.Deserialize(DocumentFile.Serialize(c.Molecule), out string _);
+        check(State(back.Shapes[0]) == "oocc" && State(Molecule.CopyShape(Now())) == "oocc", "o arquivo ou a cópia perdeu as torneiras");
+        SnapshotVisual(new System.Windows.Controls.Image { Source = ClipboardService.RenderBitmap(c.Molecule, DrawingStyle.Acs1996, 200, whiteBackground: true), Width = 700 }, Path.Combine(folder, "torneiras-schlenk.png"));
+        // Espelhada: a primeira do menu continua sendo a que se vê à esquerda.
+        Glassware.Flip(Now());
+        check(Glassware.TapsInOrder(Now()).SequenceEqual([3, 2, 1, 0]), "espelhada, a ordem não acompanhou");
+        Click(Menu()[0]);
+        check(State(Now()) == "oooo" && Now().Taps is null, "todas abertas deu " + State(Now()));
+        Click(Menu()[2]);
+        check(State(Now()) == "cccc", "todas fechadas deu " + State(Now()));
+        // Peça de uma torneira só: o menu de sempre.
+        c.Document.Replace(new Molecule(), null);
+        c.Molecule.Shapes.Add(Glassware.Create("gas-inlet", new Point(10, 8)));
+        check(Menu().Count == 3, $"entrada de gás com {Menu().Count} itens");
+        Click(Menu()[0]);
+        check(Now().Open && Now().Taps is null, "a entrada de gás não abriu");
+        c.Document.IsDirty = false;
+        CloseAll(main);
+    }, "menu, desfazer, arquivo, cópia e peça espelhada");
+
+    /// <summary>Toda peça com torneira, direita, girada, espelhada e aumentada: a torneira sob o mouse acende e o clique muda só ela.</summary>
+    private static (bool Ok, string Note) TapClickTest(MainWindow main, string folder)
+    {
+        var parts = Glassware.All.Where(p => p.Stopcocks.Count > 0).ToList();
+        var total = 0;
+        var expected = 3 * parts.Sum(p => p.Stopcocks.Count);
+        return Checked(check =>
+        {
+            check(parts.Count >= 8 && parts.Any(p => p.Id == "schlenk-line") && parts.Any(p => p.Id == "burette") && parts.Any(p => p.Id == "sep-funnel"), "faltam peças com torneira: " + string.Join(", ", parts.Select(p => p.Id)));
+            foreach (var part in parts)
+                foreach (var (turn, flip, scale) in new[] { (0.0, false, 1.0), (90, false, 1), (30, true, 1.6) })
+                {
+                    CloseAll(main);
+                    var c = main.Canvas;
+                    c.Document.Replace(new Molecule(), null);
+                    main.SelectToolForTest(Tool.Select);
+                    var s = Glassware.Create(part.Id, new Point(12, 10));
+                    s.Scale = scale;
+                    if (flip) Glassware.Flip(s);
+                    Glassware.SetRotation(s, turn);
+                    c.Molecule.Shapes.Add(s);
+                    for (var i = 0; i < part.Stopcocks.Count; i++)
+                    {
+                        total++;
+                        var name = $"{part.Id} {turn}° torneira {i + 1}";
+                        var at = Glassware.TapSpot(s, i)!.Value.At;
+                        c.MoveTo(at + new Vector(0.05, 0.04));
+                        check(c.HoverTapForTest is { } h && h.Piece == s && h.Index == i && c.Cursor == System.Windows.Input.Cursors.Hand, $"{name}: não acendeu");
+                        void Click() { c.PressAt(at); c.Release(); }
+                        Click();
+                        check(Enumerable.Range(0, part.Stopcocks.Count).All(k => Glassware.TapOf(s, k) == (k == i ? 'o' : 'c')), $"{name}: o clique não abriu só ela");
+                        check(c.SelectedShapes.Contains(s), $"{name}: a peça não ficou selecionada");
+                        Click();
+                        check(Glassware.TapOf(s, i) == 'c', $"{name}: o segundo clique não fechou");
+                        Glassware.SetTap(s, 'h', i);
+                        Click();
+                        check(Glassware.TapOf(s, i) == 'o', $"{name}: meio aberta não abriu");
+                        // Arrastar pela torneira move a peça e não mexe nela.
+                        var x = s.X1;
+                        c.PressAt(at);
+                        for (var k = 1; k <= 6; k++) c.MoveTo(at + new Vector(0.25 * k, 0));
+                        c.Release();
+                        check(Glassware.TapOf(s, i) == 'o' && s.X1 > x + 0.5, $"{name}: arrastar mudou a torneira ou não moveu a peça");
+                        Glassware.SetTap(s, 'c');
+                    }
+                    c.MoveTo(new Point(40, 40));
+                    check(c.HoverTapForTest is null && c.Cursor != System.Windows.Input.Cursors.Hand, $"{part.Id}: continuou acesa fora da peça");
+                }
+            check(total == expected, $"só {total} de {expected} torneiras conferidas");
+            // Desfazer volta um clique por vez; com a ferramenta de ligação nada acende.
+            CloseAll(main);
+            var cv = main.NewDocument().Canvas;
+            main.UpdateLayout();
+            main.SelectToolForTest(Tool.Select);
+            var line = Glassware.Create("schlenk-line", new Point(10, 8));
+            cv.Molecule.Shapes.Add(line);
+            foreach (var i in new[] { 0, 2 }) { var at = Glassware.TapSpot(cv.Molecule.Shapes[0], i)!.Value.At; cv.PressAt(at); cv.Release(); }
+            cv.Document.Undo();
+            check(Glassware.TapOf(cv.Molecule.Shapes[0], 0) == 'o' && Glassware.TapOf(cv.Molecule.Shapes[0], 2) == 'c', "desfazer não voltou só o último clique");
+            var spot = Glassware.TapSpot(cv.Molecule.Shapes[0], 1)!.Value.At;
+            cv.ClearSelection();
+            // O destaque sai em cima da torneira, em qualquer zoom: compara a tela com e sem o mouse nela.
+            foreach (var zoom in new[] { 0.6, 1, 2 })
+            {
+                cv.Zoom = zoom;
+                cv.UpdateLayout();
+                byte[] Shot(out int width)
+                {
+                    cv.UpdateLayout();
+                    var bmp = new RenderTargetBitmap((int)cv.ActualWidth, (int)cv.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                    bmp.Render(cv);
+                    width = bmp.PixelWidth;
+                    var px = new byte[width * bmp.PixelHeight * 4];
+                    bmp.CopyPixels(px, width * 4, 0);
+                    return px;
+                }
+                cv.MoveTo(new Point(1, 1));
+                var off = Shot(out var w);
+                cv.MoveTo(spot);
+                var on = Shot(out _);
+                var changed = new Rect();
+                var any = false;
+                for (var i = 0; i < on.Length; i += 4)
+                    if (Math.Abs(on[i] - off[i]) + Math.Abs(on[i + 2] - off[i + 2]) > 12)
+                    {
+                        var at = new Point(i / 4 % w, i / 4 / w);
+                        if (any) changed.Union(at); else (changed, any) = (new Rect(at, at), true);
+                    }
+                var want = cv.ScreenPointForTest(spot);
+                var middle = new Point(changed.X + changed.Width / 2, changed.Y + changed.Height / 2);
+                check(any && (middle - want).Length < 2, $"zoom {zoom:0.0}: o destaque está a {(middle - want).Length:0} pontos da torneira");
+            }
+            cv.Zoom = 1;
+            SnapCanvas(cv, cv.ScreenPointForTest(spot), Path.Combine(folder, "torneira-acesa.png"));
+            main.SelectToolForTest(Tool.Single);
+            cv.MoveTo(spot + new Vector(0.02, 0));
+            check(cv.HoverTapForTest is null, "acendeu com a ferramenta de ligação");
+            main.SelectToolForTest(Tool.Select);
+            cv.Document.IsDirty = false;
+            CloseAll(main);
+        }, $"{parts.Count} peças, {expected} torneiras conferidas");
+    }
+
+    /// <summary>Encurtar ou alongar uma seta curva pela ponta ou pela cauda: o círculo dela e a outra ponta não saem do lugar.</summary>
+    private static (bool Ok, string Note) ArrowSlideTest(MainWindow main) => Checked(check =>
+    {
+        var center = new Point(12, 12);
+        const double radius = 5;
+        Point On(double deg, double r = radius) => center + new Vector(Math.Cos(deg * Math.PI / 180), Math.Sin(deg * Math.PI / 180)) * r;
+        foreach (var side in new[] { 1, -1 })   // horário e anti-horário
+            foreach (var sweep in new[] { 40.0, 90, 200 })
+                foreach (var head in new[] { true, false })
+                    // Para onde a ponta vai, em graus de arco (o mouse pode sair da linha: vale a direção dele).
+                    foreach (var target in new[] { sweep * 0.5, sweep - 15, sweep + 60, 300 })
+                        foreach (var off in new[] { radius, radius * 0.7, radius * 1.4 })
+                        {
+                            CloseAll(main);
+                            var canvas = main.Canvas;
+                            canvas.Document.Replace(new Molecule(), null);
+                            main.SelectToolForTest(Tool.Select);
+                            double from = 20, to = from + side * sweep;
+                            var arrow = new Arrow { X1 = On(from).X, Y1 = On(from).Y, X2 = On(to).X, Y2 = On(to).Y, Bend = sweep };
+                            if ((ArrowPath.Handle(arrow) - On(from + side * sweep / 2)).Length > 0.01) arrow.Bend = -sweep;
+                            var name = $"{(side > 0 ? "horário" : "anti-horário")} {sweep}°, {(head ? "ponta" : "cauda")} até {target:0}°, mouse a {off:0.0}";
+                            check((ArrowPath.Handle(arrow) - On(from + side * sweep / 2)).Length < 0.01, $"{name}: o teste montou a seta errada");
+                            canvas.Molecule.Arrows.Add(arrow);
+                            canvas.SelectArrowForTest(arrow);
+                            var still = head ? On(from) : On(to);
+                            double Goal(double part) => head ? from + side * (sweep + (target - sweep) * part) : to - side * (sweep + (target - sweep) * part);
+                            canvas.PressAt(head ? On(to) : On(from));
+                            for (var i = 1; i <= 12; i++) canvas.MoveTo(On(Goal(i / 12.0), off));
+                            canvas.Release();
+                            var a = canvas.Molecule.Arrows[0];
+                            var worst = ArrowPath.Points(a).Max(p => Math.Abs((p - center).Length - radius));
+                            check(worst < 0.01, $"{name}: a seta saiu {worst:0.00} do círculo");
+                            var other = head ? new Point(a.X1, a.Y1) : new Point(a.X2, a.Y2);
+                            check((other - still).Length < 1e-6, $"{name}: a outra ponta andou {(other - still).Length:0.00}");
+                            check(Math.Abs(Math.Abs(a.Bend) - target) < 0.1, $"{name}: ficou com {Math.Abs(a.Bend):0.0}°");
+                            check((ArrowPath.Handle(a) - (head ? On(from + side * target / 2) : On(to - side * target / 2))).Length < 0.02, $"{name}: o arco passou para o outro lado");
+                            canvas.Document.Undo();
+                            check(Math.Abs(Math.Abs(canvas.Molecule.Arrows[0].Bend) - sweep) < 1e-6, $"{name}: o desfazer não voltou");
+                            canvas.Document.IsDirty = false;
+                        }
+        // Passar da outra ponta não vira a seta nem dá a volta: ela para no menor tamanho.
+        CloseAll(main);
+        var c = main.Canvas;
+        c.Document.Replace(new Molecule(), null);
+        var small = new Arrow { X1 = On(0).X, Y1 = On(0).Y, X2 = On(80).X, Y2 = On(80).Y, Bend = 80 };
+        if ((ArrowPath.Handle(small) - On(40)).Length > 0.01) small.Bend = -80;
+        c.Molecule.Arrows.Add(small);
+        c.SelectArrowForTest(small);
+        c.PressAt(On(80));
+        for (var i = 1; i <= 20; i++) c.MoveTo(On(80 - i * 8));
+        c.Release();
+        var end = c.Molecule.Arrows[0];
+        check(Math.Abs(end.Bend) is > 1 and < 12 && (new Point(end.X1, end.Y1) - On(0)).Length < 1e-6, $"passando da cauda, ficou com {end.Bend:0.0}°");
+        check(ArrowPath.Points(end).Max(p => Math.Abs((p - center).Length - radius)) < 0.01, "passando da cauda, saiu do círculo");
+        c.Document.IsDirty = false;
+        CloseAll(main);
+    }, "dois sentidos, três arcos, ponta e cauda, com o mouse dentro e fora da linha");
 
     private static IEnumerable<string> HeaderTexts(System.Windows.Controls.MenuItem i)
     {

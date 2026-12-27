@@ -184,16 +184,26 @@ public static partial class SelfTest
         c.MoveTo(handle + new Vector(0, 0.8));
         c.Release();
         var bend = r.Bend;
-        // Ponta arrastada: gira de 15 em 15 graus.
+        // Ponta da seta curva: desliza sobre o mesmo círculo, e a cauda não sai do lugar.
+        var circle = ArrowPath.Arc(r)!.Value;
         c.PressAt(new Point(r.X2, r.Y2));
         c.MoveTo(new Point(12.6, 6.4));
         c.MoveTo(new Point(12.5, 6.3));
         c.Release();
+        var after = ArrowPath.Arc(r)!.Value;
+        var same = (after.Center - circle.Center).Length < 1e-6 && Math.Abs(after.Radius - circle.Radius) < 1e-6 && r.X1 == 10 && r.Y1 == 8 && Math.Abs(r.Bend - bend) > 5;
+        // Ponta da seta reta: muda só o comprimento, na mesma direção.
+        r.Bend = 0;
+        (r.X2, r.Y2) = (13, 8);
+        c.PressAt(new Point(13, 8));
+        c.MoveTo(new Point(12.6, 6.4));
+        c.MoveTo(new Point(12.5, 6.3));
+        c.Release();
         var dir = -ArrowPath.Direction(r);
-        var ok = bend > 60 && Math.Abs(dir / 15 - Math.Round(dir / 15)) < 1e-6;
+        var ok = bend > 60 && same && Math.Abs(dir) < 1e-6 && Math.Abs(r.X2 - 12.5) < 1e-6;
         w.Document.IsDirty = false;
         main.CloseForTest(w);
-        return (ok, $"curva depois de arrastar o losango {bend:0}°, direção depois de girar a ponta {dir:0}°");
+        return (ok, $"curva depois de arrastar o losango {bend:0}°, a ponta da curva ficou no círculo: {same}, direção da reta depois de arrastar a ponta {dir:0}°");
     }
 
     /// <summary>
@@ -407,7 +417,8 @@ public static partial class SelfTest
         var condenser = Attach(d, "allihn", flask, 0, 1, problems, ref okCount, ref worst);
         Glassware.Flip(condenser);
         Glassware.Place(condenser, Glassware.Center(condenser) + (Glassware.WorldJoints(flask).ElementAt(0).P - Glassware.WorldJoints(condenser).ElementAt(1).P));
-        Attach(d, "gas-inlet", condenser, 0, 0, problems, ref okCount, ref worst);
+        // Refluxo: a saída do condensador fica aberta (sistema fechado e aquecido não existe na bancada). A do funil, fechada.
+        Attach(d, "gas-inlet", condenser, 0, 0, problems, ref okCount, ref worst).Open = true;
         var funnel = Attach(d, "addition-funnel", flask, 1, 1, problems, ref okCount, ref worst);
         funnel.Liquid = "#A77BDB";
         funnel.Level = 0.6;
@@ -507,6 +518,12 @@ public static partial class SelfTest
         var inletC = Attach(d, "gas-inlet", flaskC, 0, 0, problems, ref okCount, ref worst);
         Attach(d, "septum", flaskC, 1, 0, problems, ref okCount, ref worst);
         hoses.Add(Hose(line, 3, inletC, 1));
+
+        // Torneiras: abertas por onde o gás passa (as saídas da linha com mangueira e as entradas dos balões); fechadas as
+        // saídas sem uso da linha e a do funil de adição.
+        inletA.Open = inletC.Open = true;
+        for (var i = 0; i < 4; i++) Glassware.SetTap(line, hoses.Any(h => h.LinkA == $"{line.Id}#{i + 2}") ? 'o' : 'c', i);
+        if (string.Concat(Enumerable.Range(0, 4).Select(i => Glassware.TapOf(line, i))) != "oocc" || Glassware.TapOf(dropper, 0) != 'c') problems.Add("torneiras da linha trocadas");
 
         Hoses.Update(d);
         foreach (var h in hoses) if (h.LinkA is null || h.LinkB is null) problems.Add("mangueira solta");

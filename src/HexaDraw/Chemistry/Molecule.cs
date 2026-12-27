@@ -252,6 +252,8 @@ public sealed class Shape
     public bool Open { get; set; }
     /// <summary>Torneiras meio abertas (manípulo a 45°).</summary>
     public bool Half { get; set; }
+    /// <summary>Peça com várias torneiras (linha de Schlenk): o estado de cada uma, "o" aberta, "h" meio aberta, "c" fechada. Null = todas iguais.</summary>
+    public string? Taps { get; set; }
     /// <summary>Barra magnética no fundo.</summary>
     public bool Stir { get; set; }
 
@@ -644,7 +646,7 @@ public sealed class Molecule
         new()
         {
             Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, ShadowStyle = s.ShadowStyle, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width, Dashed = s.Dashed, Wavy = s.Wavy, Below = s.Below, Above = s.Above, Text = s.Text, Font = s.Font, FontSize = s.FontSize, Align = s.Align, Interpret = s.Interpret,
-            Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level, Solid = s.Solid, SolidLevel = s.SolidLevel, Paper = s.Paper, Flow = s.Flow, Open = s.Open, Half = s.Half, Stir = s.Stir,
+            Part = s.Part, Rotation = s.Rotation, FlipX = s.FlipX, Scale = s.Scale, Liquid = s.Liquid, Level = s.Level, Solid = s.Solid, SolidLevel = s.SolidLevel, Paper = s.Paper, Flow = s.Flow, Open = s.Open, Half = s.Half, Taps = s.Taps, Stir = s.Stir,
             Id = s.Id, LinkA = s.LinkA, LinkB = s.LinkB, DirA = s.DirA, DirB = s.DirB, CdxId = s.CdxId,
         };
 

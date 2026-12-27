@@ -111,7 +111,7 @@ public sealed partial class MoleculeCanvas
     private void UpdateAdjustCursor(Point p)
     {
         var over = AdjustTarget is { } s && (p - Glassware.AdjustHandle(s)).Length <= HandleRadius * 1.4;
-        var want = over ? Cursors.SizeNS : ToolCursor;
+        var want = over ? Cursors.SizeNS : _hoverTap is not null ? Cursors.Hand : ToolCursor;
         if (Cursor != want) Cursor = want;
     }
 

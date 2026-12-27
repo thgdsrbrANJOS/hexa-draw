@@ -1,4 +1,5 @@
 using HexaDraw.Infrastructure;
+using HexaDraw.Services;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -12,7 +13,7 @@ namespace HexaDraw.Views;
 /// Janela própria da atualização, no visual do HexaDraw (tema claro ou escuro): procurar, baixar com a barra de
 /// progresso, versão pronta para instalar, instalando, já na versão mais atual e atualizado. A instalação em si corre em
 /// silêncio por baixo, sem a janela genérica do instalador. É montada na abertura e só se esconde ao fechar, para abrir
-/// na hora (pré-carregamento).
+/// na hora (pré-carregamento). Com versão nova, mostra as novidades dela antes de baixar.
 /// </summary>
 public sealed class UpdateWindow : Window
 {
@@ -24,6 +25,13 @@ public sealed class UpdateWindow : Window
     private readonly TextBlock _percent = new() { FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
     private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Border _footer = new() { Padding = new Thickness(24, 14, 24, 14), BorderThickness = new Thickness(0, 1, 0, 0) };
+    private readonly TextBlock _newsTitle = new() { FontSize = 13.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 6) };
+    private readonly ScrollViewer _newsScroll = new()
+    {
+        MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        Focusable = true, Padding = new Thickness(14, 10, 14, 12),
+    };
+    private readonly Border _news = new() { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed };
     private bool _indeterminate;
 
     public UpdateWindow()
@@ -33,7 +41,7 @@ public sealed class UpdateWindow : Window
         ShowInTaskbar = false;
         Icon = WindowFit.AppIcon;
         Topmost = false;
-        Width = 460;
+        Width = 500;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         UseLayoutRounding = true;
@@ -69,6 +77,12 @@ public sealed class UpdateWindow : Window
         texts.Children.Add(_message);
         texts.Children.Add(_track);
         texts.Children.Add(_percent);
+        _news.Child = _newsScroll;
+        _news.SetResourceReference(Border.BackgroundProperty, "B.Surface");
+        _news.SetResourceReference(Border.BorderBrushProperty, "B.Border");
+        _newsTitle.Visibility = Visibility.Collapsed;
+        texts.Children.Add(_newsTitle);
+        texts.Children.Add(_news);
         var top = new DockPanel { Margin = new Thickness(24, 12, 24, 22) };
         top.Children.Add(_icon);
         top.Children.Add(texts);
@@ -92,6 +106,13 @@ public sealed class UpdateWindow : Window
         SourceInitialized += (_, _) => WindowFit.PaintFrame(this);
         WindowFit.KeepOwnerVisible(this);
         Closed += (_, _) => Progress(false, null);
+        // As novidades mudam a altura: a janela cresce para os dois lados e continua inteira na tela.
+        SizeChanged += (_, e) =>
+        {
+            if (!e.HeightChanged || e.PreviousSize.Height <= 0 || double.IsNaN(Top) || PresentationSource.FromVisual(this) is null) return;
+            Top -= (e.NewSize.Height - e.PreviousSize.Height) / 2;
+            WindowFit.PullIn(this);
+        };
         SetChecking();
     }
 
@@ -113,6 +134,29 @@ public sealed class UpdateWindow : Window
         if (!IsVisible) { if (Owner is null) WindowStartupLocation = WindowStartupLocation.CenterScreen; Show(); }
         if (!quiet) Activate();
     }
+
+    /// <summary>Novidades da versão (ou de todas as que o usuário ainda não tem). Sem notas, a parte some.</summary>
+    private void ShowNews(IReadOnlyList<VersionNotes>? notes)
+    {
+        var show = notes is { Count: > 0 };
+        _newsTitle.Visibility = _news.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _newsScroll.Content = show ? ReleaseNotesView.Build(notes!) : null;
+        if (!show) return;
+        _newsTitle.Text = notes!.Count == 1 ? L.T($"Novidades da versão {notes[0].Version}", $"What's new in version {notes[0].Version}")
+            : L.T($"Novidades desde a sua versão ({notes.Count} versões)", $"What's new since your version ({notes.Count} versions)");
+        _newsScroll.ScrollToTop();
+    }
+
+    /// <summary>Na abertura: monta a janela já com as notas desta versão, para as novidades aparecerem na hora.</summary>
+    internal void WarmNotes()
+    {
+        ShowNews(ReleaseNotes.Own());
+        Measure(new Size(Width, double.PositiveInfinity));
+        ShowNews(null);
+    }
+
+    internal (string Title, string Text, ScrollViewer Scroll) NewsForTest =>
+        (_news.Visibility == Visibility.Visible ? _newsTitle.Text : "", _newsScroll.Content is DependencyObject d ? ReleaseNotesView.PlainText(d) : "", _newsScroll);
 
     private void SetFill(double fraction)
     {
@@ -149,6 +193,7 @@ public sealed class UpdateWindow : Window
         _title.Text = title;
         _message.Text = message;
         _downloading = null;
+        ShowNews(null);
         _buttons.Children.Clear();
     }
 
@@ -183,7 +228,7 @@ public sealed class UpdateWindow : Window
         return L.T($"{done:0.0} de {total:0.0} MB ({p.Percent}%)", $"{done:0.0} of {total:0.0} MB ({p.Percent}%)");
     }
 
-    public void SetDownloading(string version, Services.UpdateProgress p)
+    public void SetDownloading(string version, UpdateProgress p, IReadOnlyList<VersionNotes>? news = null)
     {
         // Já baixando: só a barra e o texto mudam (remontar a janela a cada aviso piscava e tirava o foco dos botões).
         if (_downloading == version)
@@ -196,6 +241,7 @@ public sealed class UpdateWindow : Window
             L.T("Você pode continuar desenhando enquanto a versão nova é baixada.", "You can keep drawing while the new version downloads."));
         _downloading = version;
         RebuildsForTest++;
+        ShowNews(news);
         Progress(true, p.Preparing ? null : p.Fraction);
         ShowProgressText(p);
         AddButton(L.T("Ocultar", "Hide"), false, Hide);
@@ -209,23 +255,25 @@ public sealed class UpdateWindow : Window
     }
 
     /// <summary>Versão nova encontrada: nada é baixado sem o clique.</summary>
-    public void SetAvailable(string version, Action download)
+    public void SetAvailable(string version, Action download, IReadOnlyList<VersionNotes>? news = null)
     {
         State("\uE896", L.T($"HexaDraw {version} disponível", $"HexaDraw {version} available"),
             L.T("Há uma versão nova. Clique em Baixar para trazer a atualização; depois é só reiniciar para instalar. Se fechar este aviso, o botão de atualização fica na barra de cima.",
                 "A new version is out. Click Download to get the update; then restart to install it. If you close this notice, the update button stays in the top bar."));
         Progress(false, null);
+        ShowNews(news);
         AddButton(L.T("Agora não", "Not now"), false, Hide);
         AddButton(L.T("Baixar", "Download"), true, download);
         Footer();
     }
 
-    public void SetReady(string version, Action restart)
+    public void SetReady(string version, Action restart, IReadOnlyList<VersionNotes>? news = null)
     {
         State("\uE930", L.T($"HexaDraw {version} pronto para instalar", $"HexaDraw {version} ready to install"),
             L.T("Reiniciar e instalar fecha o HexaDraw, instala a versão nova e abre de novo em poucos segundos. Desenhos não salvos são avisados antes.",
                 "Restart and install closes HexaDraw, installs the new version and reopens it in a few seconds. You are warned about unsaved drawings first."));
         Progress(false, null);
+        ShowNews(news);
         AddButton(L.T("Depois", "Later"), false, Hide);
         AddButton(L.T("Reiniciar e instalar", "Restart and install"), true, restart);
         Footer();
@@ -251,8 +299,9 @@ public sealed class UpdateWindow : Window
     public void SetUpdated(string version)
     {
         State("\uE73E", L.T($"HexaDraw atualizado para a {version}", $"HexaDraw updated to {version}"),
-            L.T("A versão nova já está instalada. As novidades estão nas notas da versão, no site.", "The new version is installed. What's new is in the release notes on the website."));
+            L.T("A versão nova já está instalada.", "The new version is installed."));
         Progress(false, null);
+        ShowNews(ReleaseNotes.Own());
         AddButton("OK", true, Hide);
         Footer();
     }
@@ -271,7 +320,7 @@ public sealed class UpdateWindow : Window
     {
         var content = (FrameworkElement)Content;
         Content = null;
-        var frame = new Border { Width = 460, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = content, ClipToBounds = true };
+        var frame = new Border { Width = Width, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = content, ClipToBounds = true };
         frame.SetResourceReference(Border.BackgroundProperty, "B.Window");
         frame.SetResourceReference(Border.BorderBrushProperty, "B.BorderStrong");
         System.Windows.Documents.TextElement.SetForeground(frame, (Brush)Application.Current.FindResource("B.Text"));

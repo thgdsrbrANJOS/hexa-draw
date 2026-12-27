@@ -256,9 +256,11 @@ public static partial class Glassware
             dc.DrawGeometry(p.Glass is null && look.Glass is not null && t is Tone.Body or Tone.White ? look.Glass : BrushFor(t, dark), t == Tone.Frost ? thin : pen, g);
         foreach (var l in p.Lines) dc.DrawGeometry(null, thin, l);
         foreach (var (g, color) in p.Painted) dc.DrawGeometry(new SolidColorBrush(color), thin, g);
-        foreach (var (c, horizontal) in p.Stopcocks)
+        for (var i = 0; i < p.Stopcocks.Count; i++)
         {
-            dc.DrawGeometry(BrushFor(Tone.White, dark), pen, StopcockHandle(c, horizontal, s.Open, s.Half));
+            var (c, horizontal) = p.Stopcocks[i];
+            var tap = TapOf(s, i);
+            dc.DrawGeometry(BrushFor(Tone.White, dark), pen, StopcockHandle(c, horizontal, tap != 'c', tap == 'h'));
             dc.DrawGeometry(BrushFor(Tone.White, dark), pen, Ci(c.X, c.Y, 0.1));
         }
         // Reflexo no vidro: um traço claro, como nos desenhos de vidraria.

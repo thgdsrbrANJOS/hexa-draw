@@ -273,7 +273,7 @@ public partial class MainWindow : Window
     {
         try { _licenses.Warm(); } catch { }
         try { _properties.Warm(); } catch { }
-        try { UpdateWin.Measure(new Size(460, double.PositiveInfinity)); } catch { }   // janela da atualização pronta
+        try { UpdateWin.WarmNotes(); } catch { }   // janela da atualização pronta
         if (SetupWindow.Needed) try { Setup.Warm(); } catch { }
         try { _templates.BuildAll(); _templates.Warm(); _shapePicker.Warm(); _arrowPicker.Warm(); _chargePicker.Warm(); _dashPicker.Warm(); } catch { }
         try { _glassware.BuildAll(); _glassware.Warm(); } catch { }
@@ -1022,6 +1022,36 @@ public partial class MainWindow : Window
     }
 
     private MenuItem? _tlcMenu;
+    private MenuItem? _tapMenu;
+    private static readonly (string Pt, string En, string AllPt, string AllEn, char State)[] TapStates =
+        [("Aberta", "Open", "Todas abertas", "All open", 'o'), ("Meio aberta", "Half open", "Todas meio abertas", "All half open", 'h'), ("Fechada", "Closed", "Todas fechadas", "All closed", 'c')];
+
+    /// <summary>
+    /// Torneiras da seleção: os três estados valem para todas; numa peça com várias (linha de Schlenk), cada uma tem o seu
+    /// submenu, da esquerda para a direita, já dizendo como está.
+    /// </summary>
+    internal MenuItem? FillTapMenu()
+    {
+        if (_tapMenu is null || _menuItem is not { } item) return null;
+        _tapMenu.Items.Clear();
+        var pieces = Canvas.SelectedShapes.Where(s => Glassware.Get(s.Part)?.Stopcocks.Count > 0).ToList();
+        var line = pieces.Count == 1 && Glassware.Get(pieces[0].Part)!.Stopcocks.Count > 1 ? pieces[0] : null;
+        foreach (var (pt, en, allPt, allEn, state) in TapStates)
+            _tapMenu.Items.Add(item(line is null ? pt : allPt, line is null ? en : allEn, "", (_, _) => Canvas.ApplyFormat(shape: s => Glassware.SetTap(s, state)), ""));
+        if (line is null) return _tapMenu;
+        _tapMenu.Items.Add(new Separator());
+        var order = Glassware.TapsInOrder(line);
+        for (var n = 0; n < order.Count; n++)
+        {
+            var index = order[n];
+            var now = TapStates.First(t => t.State == Glassware.TapOf(line, index));
+            var one = item($"Torneira {n + 1}: {now.Pt.ToLowerInvariant()}", $"Stopcock {n + 1}: {now.En.ToLowerInvariant()}", "", (_, _) => { }, "");
+            foreach (var (pt, en, _, _, state) in TapStates)
+                one.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (s == line) Glassware.SetTap(s, state, index); }), ""));
+            _tapMenu.Items.Add(one);
+        }
+        return _tapMenu;
+    }
     private Func<string, string, string, RoutedEventHandler, string, MenuItem>? _menuItem;
 
     private static System.Windows.Shapes.Ellipse Dot(string? hex)
@@ -1110,10 +1140,8 @@ public partial class MainWindow : Window
         foreach (var (pt, en, kind) in new[] { ("Nada", "None", 0), ("Gota a gota", "Drop by drop", 1), ("Em filete", "Stream", 2) })
             flow.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Outlet is not null) { s.Flow = kind; if (kind > 0) s.Liquid ??= "#8FC9EC"; } }), ""));
         Add(flow, "flow");
-        var stopcock = item("Torneiras", "Stopcocks", "", (_, _) => { }, "\uE7E8");
-        foreach (var (pt, en, open, half) in new[] { ("Aberta", "Open", true, false), ("Meio aberta", "Half open", true, true), ("Fechada", "Closed", false, false) })
-            stopcock.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.Get(s.Part)?.Stopcocks.Count > 0) { s.Open = open; s.Half = half; } }), ""));
-        Add(stopcock, "stopcock");
+        _tapMenu = Add(item("Torneiras", "Stopcocks", "", (_, _) => { }, "\uE7E8"), "stopcock");
+        _tapMenu.Items.Add(new MenuItem());   // é montado ao abrir, com o estado de cada torneira
         var plunger = item("Êmbolo da seringa", "Syringe plunger", "", (_, _) => { }, "\uE7AC");
         foreach (var (pt, en, v) in new[] { ("Todo puxado", "Fully drawn", 0.0), ("Puxado 3/4", "Drawn 3/4", 0.25), ("Na metade", "Halfway", 0.5), ("Puxado 1/4", "Drawn 1/4", 0.75), ("Todo empurrado", "Fully pushed", 1.0) })
             plunger.Items.Add(item(pt, en, "", (_, _) => Canvas.ApplyFormat(shape: s => { if (Glassware.BaseId(s.Part) == "syringe") Glassware.SetPart(s, Glassware.SyringeId(v)); }), ""));
@@ -1180,6 +1208,7 @@ public partial class MainWindow : Window
         var caps = PieceOptions(Canvas.SelectedShapes);
         foreach (var child in root.Items.OfType<MenuItem>())
             child.Visibility = child.Tag is string tag && caps.Contains(tag) ? Visibility.Visible : Visibility.Collapsed;
+        FillTapMenu();
         if (_tlcMenu is null || _menuItem is not { } item) return;
         _tlcMenu.Items.Clear();
         if (Canvas.SelectedShapes.FirstOrDefault(s => Glassware.BaseId(s.Part) == "tlc-plate") is not { } plate) return;

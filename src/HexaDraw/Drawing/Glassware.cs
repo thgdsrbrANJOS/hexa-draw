@@ -362,6 +362,47 @@ public static partial class Glassware
         "addition-funnel", "dropping", "cuvette", "bubbler", "ostwald", "pycnometer", "tlc-chamber", "liebig", "allihn", "dimroth", "liebig-h",
     ];
 
+    /// <summary>Estado de uma torneira da peça: 'o' aberta, 'h' meio aberta, 'c' fechada.</summary>
+    public static char TapOf(Shape s, int index) =>
+        s.Taps is { } taps && index < taps.Length ? taps[index] is 'o' or 'h' ? taps[index] : 'c' : s.Half ? 'h' : s.Open ? 'o' : 'c';
+
+    /// <summary>Muda uma torneira só (nas peças com várias) ou, sem o índice, todas.</summary>
+    public static void SetTap(Shape s, char state, int? index = null)
+    {
+        if (Get(s.Part) is not { Stopcocks.Count: > 0 and var count }) return;
+        if (index is { } only && count > 1)
+        {
+            s.Taps = string.Concat(Enumerable.Range(0, count).Select(i => i == only ? state : TapOf(s, i)));
+            return;
+        }
+        s.Taps = null;
+        s.Open = state != 'c';
+        s.Half = state == 'h';
+    }
+
+    /// <summary>Centro da torneira na página e o raio que pega o manípulo inteiro.</summary>
+    public static (Point At, double Radius)? TapSpot(Shape s, int index) =>
+        Get(s.Part) is { } p && index >= 0 && index < p.Stopcocks.Count ? (LocalToModel(s, p).Transform(p.Stopcocks[index].C), 0.5 * s.Scale) : null;
+
+    /// <summary>A torneira da peça que está sob o ponto.</summary>
+    public static int? TapNear(Shape s, Point at)
+    {
+        int? best = null;
+        var near = double.MaxValue;
+        for (var i = 0; TapSpot(s, i) is var (c, radius); i++)
+            if ((c - at).Length is var d && d <= radius && d < near) (best, near) = (i, d);
+        return best;
+    }
+
+    /// <summary>As torneiras da peça na ordem em que se veem na página, da esquerda para a direita (e de cima para baixo).</summary>
+    public static List<int> TapsInOrder(Shape s)
+    {
+        if (Get(s.Part) is not { } p) return [];
+        var world = LocalToModel(s, p);
+        return [.. Enumerable.Range(0, p.Stopcocks.Count).Select(i => (i, P: world.Transform(p.Stopcocks[i].C)))
+            .OrderBy(t => Math.Round(t.P.X, 2)).ThenBy(t => t.P.Y).Select(t => t.i)];
+    }
+
     /// <summary>Manípulo da torneira: fechado fica atravessado no tubo; aberto, na direção dele; meio aberto, a 45°.</summary>
     private static Geometry StopcockHandle(Point c, bool horizontalTube, bool open, bool half = false)
     {

@@ -22,6 +22,17 @@ public static class Updater
 
     /// <summary>Versão nova encontrada e ainda não baixada (o usuário decide quando baixar).</summary>
     public static string? AvailableVersion => _found?.TargetFullRelease.Version.ToString();
+
+    /// <summary>Notas que vieram com a versão nova (baixada ou só encontrada).</summary>
+    public static IReadOnlyList<VersionNotes> News
+    {
+        get
+        {
+            var asset = _ready?.TargetFullRelease ?? _found?.TargetFullRelease ?? SafePending();
+            return asset is null ? [] : ReleaseNotes.Between(asset.NotesMarkdown, Diagnostics.AppVersion, asset.Version.ToString());
+        }
+    }
+
     private static bool _busy;
 
     /// <summary>Criado no pré-carregamento (sem rede). HEXADRAW_UPDATE_SOURCE aponta para uma pasta local nos testes.</summary>

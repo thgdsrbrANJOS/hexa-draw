@@ -89,7 +89,7 @@ public partial class MainWindow
         RefreshUpdateBadge();
         if (_updateAsked && !manual) return;
         _updateAsked = true;
-        UpdateWin.SetAvailable(v, () => _ = DownloadUpdate());
+        UpdateWin.SetAvailable(v, () => _ = DownloadUpdate(), Updater.News);
         if (InTray && !manual) return;   // escondido ao lado do relógio: o botão da barra de cima avisa quando a janela voltar
         UpdateWin.Present(this, quiet: !manual);
     }
@@ -102,7 +102,7 @@ public partial class MainWindow
         if (_downloading || Updater.AvailableVersion is not { } v) return;
         _downloading = true;
         _progress = null;
-        UpdateWin.SetDownloading(v, default);
+        UpdateWin.SetDownloading(v, default, Updater.News);
         RefreshUpdateBadge();
         UpdateWin.Present(this);
         // Os avisos chegam de outra linha de execução e em rajada: só o mais novo vai para a tela, um por vez.
@@ -131,7 +131,7 @@ public partial class MainWindow
         RefreshUpdateBadge();
         if (_updateAsked && !manual && !UpdateWin.IsVisible) return;
         _updateAsked = true;
-        UpdateWin.SetReady(Updater.ReadyVersion ?? "", RestartForUpdate);
+        UpdateWin.SetReady(Updater.ReadyVersion ?? "", RestartForUpdate, Updater.News);
         UpdateWin.Present(this, quiet: !manual);
     }
 

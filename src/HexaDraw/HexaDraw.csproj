@@ -31,6 +31,9 @@
     <Content Include="Assets\documento.ico" Link="documento.ico" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\*.png" />
     <EmbeddedResource Include="Assets\Web\*.html" LogicalName="Web.%(Filename)%(Extension)" />
+    <!-- Notas desta versão, mostradas na janela "atualizado para…". Sem elas, a compilação para. -->
+    <EmbeddedResource Include="..\..\release-notes\$(Version).pt.md" LogicalName="Notes.pt.md" WithCulture="false" />
+    <EmbeddedResource Include="..\..\release-notes\$(Version).en.md" LogicalName="Notes.en.md" WithCulture="false" />
   </ItemGroup>
 
   <!-- Licenças: vão para a pasta do programa (e daí para o instalador) e são lidas pela janela Sobre e licenças. -->
