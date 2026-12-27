@@ -244,8 +244,9 @@ public static partial class Glassware
             var b = new B("tube-rack", "Estante para tubos de ensaio", "Test tube rack", Small);
             b.Body(Rc(0, 0.6, 3.4, 0.18), Tone.Body).Body(Rc(0, 1.9, 3.4, 0.18), Tone.Body).Body(Rc(0.05, 0.6, 0.14, 1.6), Tone.Body)
              .Body(Rc(3.21, 0.6, 0.14, 1.6), Tone.Body).Body(Rc(0, 2.1, 3.4, 0.12), Tone.Body);
-            foreach (var x in new[] { 0.5, 1.2, 1.9, 2.6 }) b.Body(El(x + 0.15, 0.69, 0.22, 0.05), Tone.Dark);
-            b.Joint(1.7, 2.22, 90, JointKind.Base);
+            foreach (var x in new[] { 0.5, 1.2, 1.9, 2.6 }) b.Body(El(x + 0.15, 0.69, 0.22, 0.05), Tone.Dark).Joint(x + 0.15, 1.9, 270, JointKind.TubeSlot);
+            // A frente da prateleira passa por cima dos tubos: eles ficam dentro dos furos.
+            b.FrontBody(Rc(0, 0.69, 3.4, 0.09), Tone.Body).Joint(1.7, 2.22, 90, JointKind.Base);
             Add(b);
         }
         {

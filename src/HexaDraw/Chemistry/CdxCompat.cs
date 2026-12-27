@@ -613,7 +613,7 @@ public static class CdxCompat
             .. BitConverter.GetBytes((ushort)1252), .. BitConverter.GetBytes((ushort)name.Length), .. name]);
         var node = new CdxObject { Tag = ObjNode, Id = 2 };
         uint next = 3;
-        RewriteNode(node, a, mol, HexaPointsPerBond, (3, (ushort)Math.Round(sizePt * 20)), ref next);
+        RewriteNode(node, a, mol, HexaPointsPerBond, (3, (ushort)Math.Round(sizePt * 20)), doc, ref next);
         var label = node.Children.FirstOrDefault(c => c.Tag == ObjText);
         if (label is null) return null;
         var ctx = new Context(doc, HexaPointsPerBond);
@@ -714,7 +714,9 @@ public static class CdxCompat
         }
         if (runs.Count == 0) runs.Add(new Run(chars, 0, 10, "Arial", null));
         var main = runs.GroupBy(r => (r.Font, r.SizePt)).OrderByDescending(g => g.Sum(r => r.Text.Length)).First().Key;
-        return new TextInfo(runs, chars.Replace("\r", "\n"), main.Font, main.SizePt, runs[0].Color);
+        // Com letras gregas (fonte Symbol), o texto corrido também sai com elas, e não com os códigos da fonte.
+        var decoded = string.Concat(runs.Select(r => r.Text));
+        return new TextInfo(runs, (decoded.Length == chars.Length ? decoded : chars).Replace("\r", "\n"), main.Font, main.SizePt, runs[0].Color);
     }
 
     /// <summary>
@@ -1412,7 +1414,7 @@ public static class CdxCompat
             var was = ctx.Model(Pos2(node.Get(PPos)) ?? new Point());
             var d = new Vector(a.X - was.X, a.Y - was.Y);
             if (d.Length > 1e-4) Shift(node, d.X * ppb, d.Y * ppb);
-            if (!mol.HasVerbatimLabel(a) || a.HasUserLabel) { RewriteNode(node, a, mol, ppb, AtomStyle(a), ref nextId); NodeLook(node, a, mol, doc); }
+            if (!mol.HasVerbatimLabel(a) || a.HasUserLabel) { RewriteNode(node, a, mol, ppb, AtomStyle(a), doc, ref nextId); NodeLook(node, a, mol, doc); }
             else
             {
                 var label = node.Children.FirstOrDefault(c => c.Tag == ObjText);
@@ -1456,7 +1458,7 @@ public static class CdxCompat
                 page.Add(frag);
             }
             groups[a] = frag;
-            var node = NewNode(a, mol, ppb, AtomStyle(a), ref nextId);
+            var node = NewNode(a, mol, ppb, AtomStyle(a), doc, ref nextId);
             NodeLook(node, a, mol, doc);
             frag.Add(node);
             nodeOf[a] = node;
@@ -2137,11 +2139,11 @@ public static class CdxCompat
         else if (SideToWrite(mol, b) is { } side) bond.Set(PDoublePos, BitConverter.GetBytes((ushort)(side | 0x100)));
     }
 
-    private static CdxObject NewNode(Atom a, Molecule mol, double ppb, (ushort Font, ushort Size) style, ref uint nextId)
+    private static CdxObject NewNode(Atom a, Molecule mol, double ppb, (ushort Font, ushort Size) style, CdxObject doc, ref uint nextId)
     {
         var node = new CdxObject { Tag = ObjNode, Id = nextId++ };
         node.Set(PPos, P2Bytes(new Point(a.X * ppb, a.Y * ppb)));
-        RewriteNode(node, a, mol, ppb, style, ref nextId);
+        RewriteNode(node, a, mol, ppb, style, doc, ref nextId);
         return node;
     }
 
@@ -2186,7 +2188,7 @@ public static class CdxCompat
     }
 
     /// <summary>Elemento ou carga mudados no HexaDraw: o nó ganha o elemento novo e um rótulo montado pelas regras de costume.</summary>
-    private static void RewriteNode(CdxObject node, Atom a, Molecule mol, double ppb, (ushort Font, ushort Size) style, ref uint nextId)
+    private static void RewriteNode(CdxObject node, Atom a, Molecule mol, double ppb, (ushort Font, ushort Size) style, CdxObject doc, ref uint nextId)
     {
         foreach (var c in node.Children.Where(c => c.Tag is ObjText or ObjFragment).ToList()) node.RemoveChild(c);
         node.Remove(PNumH);
@@ -2226,7 +2228,6 @@ public static class CdxCompat
         }
         // Lado do rótulo pela regra do outro editor (H à esquerda, em cima ou embaixo; AcHN, EtO2C); os genéricos (R1) ficam como estão.
         text.Set(PLabelAlign, [(byte)(a.Interpret == false || z is null && Abbreviations.IsGeneric(a.Element) ? 1 : LabelSide(mol, a))]);
-        var bytes = Latin.GetBytes(Cp1252(label));
         var runs = new List<(int Start, ushort Face)>();
         if (a.Interpret == false) runs.Add((0, 0));   // como foi digitado, sem índices
         else if (Abbreviations.IsGeneric(a.Element) && z is null)
@@ -2243,9 +2244,21 @@ public static class CdxCompat
             if (marked.Length > 0) runs.Add((0, 0x40));   // número de massa sobrescrito, antes do elemento
             runs.Add((marked.Length, 0x60));
         }
-        var table = new List<byte>(BitConverter.GetBytes((ushort)runs.Count));
-        foreach (var (start, face) in runs)
-            table.AddRange([.. BitConverter.GetBytes((ushort)start), .. BitConverter.GetBytes(style.Font), .. BitConverter.GetBytes(face), .. BitConverter.GetBytes(style.Size), .. BitConverter.GetBytes((ushort)0)]);
+        // Letra grega no rótulo (α, β, Δ): trecho na fonte Symbol, com o mesmo índice do trecho em que está.
+        var parts = new List<(int Start, ushort Face, bool Symbol)>();
+        var chars = new StringBuilder();
+        for (var i = 0; i < label.Length; i++)
+        {
+            var face = runs.Last(r => r.Start <= i).Face;
+            var greek = label[i] is not ('µ' or '−') && ToSymbol.ContainsKey(label[i]);
+            if (parts.Count == 0 || parts[^1].Face != face || parts[^1].Symbol != greek) parts.Add((chars.Length, face, greek));
+            chars.Append(greek ? ToSymbol[label[i]].ToString() : Cp1252(label[i].ToString()));
+        }
+        var bytes = Latin.GetBytes(chars.ToString());
+        var symbolFont = parts.Any(p => p.Symbol) ? FontId(doc, "Symbol", add: true) : style.Font;
+        var table = new List<byte>(BitConverter.GetBytes((ushort)parts.Count));
+        foreach (var (start, face, greek) in parts)
+            table.AddRange([.. BitConverter.GetBytes((ushort)start), .. BitConverter.GetBytes(greek ? symbolFont : style.Font), .. BitConverter.GetBytes(face), .. BitConverter.GetBytes(style.Size), .. BitConverter.GetBytes((ushort)0)]);
         text.Set(PText, [.. table, .. bytes]);
         node.Add(text);
     }
@@ -2583,9 +2596,17 @@ public static class CdxCompat
         map['−'] = '\u002D'; map['→'] = '\u00AE'; map['←'] = '\u00AC'; map['↑'] = '\u00AD'; map['↓'] = '\u00AF'; map['↔'] = '\u00AB';
         map['⇒'] = '\u00DE'; map['⇐'] = '\u00DC'; map['⇔'] = '\u00DB'; map['≈'] = '\u00BB'; map['≠'] = '\u00B9'; map['≤'] = '\u00A3';
         map['≥'] = '\u00B3'; map['∞'] = '\u00A5'; map['∂'] = '\u00B6'; map['∑'] = '\u00E5'; map['√'] = '\u00D6'; map['∫'] = '\u00F2';
+        map['∏'] = '\u00D5'; map['∝'] = '\u00B5'; map['∈'] = '\u00CE'; map['∉'] = '\u00CF'; map['∅'] = '\u00C6'; map['⊕'] = '\u00C5'; map['⊗'] = '\u00C4';
+        map['∇'] = '\u00D1'; map['∀'] = '\u0022'; map['∃'] = '\u0024'; map['∴'] = '\u005C'; map['⋅'] = '\u00D7'; map['≡'] = '\u00BA'; map['≅'] = '\u0040';
+        map['∠'] = '\u00D0'; map['′'] = '\u00A2'; map['″'] = '\u00B2'; map['⊥'] = '\u005E'; map['∼'] = '\u007E';
         map['∆'] = 'D'; map['µ'] = 'm';
         return map;
     }
+
+    /// <summary>O formato guarda este caractere sem trocar por outro: está no Windows-1252 ou na fonte Symbol.</summary>
+    internal static bool CanStore(char c) => c < 0x80 || ToSymbol.ContainsKey(c) || Latin.GetString(Latin.GetBytes([c])) == c.ToString();
+
+    internal static bool IsMark(string text) => SymbolType(text) is not null;
 
     /// <summary>Divide o texto em pedaços comuns e pedaços na fonte Symbol (já com os códigos dela).</summary>
     private static IEnumerable<(string Text, bool Symbol)> SymbolSplit(string text)

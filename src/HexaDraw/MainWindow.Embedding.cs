@@ -40,6 +40,10 @@ public partial class MainWindow : IEmbeddingHost
         var stored = o.PushChanges();
         if (stored) d.IsDirty = false;
         if (ReferenceEquals(d, _document)) OnDocumentChanged();
+        // Objeto CDX que já estava no Word: o desenho completo fica guardado junto, mas só o HexaDraw o lê.
+        if (stored && o.Drawing.IsCdxObject && Chemistry.CdxSymbols.Of(d.Molecule) is { Count: > 0 } lost)
+            StatusText.Text = L.T($"Guardado no {o.HostApp}. O CDX não tem {Chemistry.CdxSymbols.List(lost)}: em outros editores esses símbolos aparecem trocados; edite pelo HexaDraw.",
+                                  $"Stored in {o.HostApp}. CDX does not have {Chemistry.CdxSymbols.List(lost)}: other editors show these symbols wrong; edit it in HexaDraw.");
         return stored;
     }
 

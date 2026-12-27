@@ -29,6 +29,7 @@ PowerPoint. Abre e salva arquivos CDX, para trocar desenhos com quem usa outros 
 - [Desenho de estruturas](#desenho-de-estruturas)
 - [Artigos, aulas e provas](#artigos-aulas-e-provas)
 - [Vidraria de laboratório](#vidraria-de-laboratório)
+- [Luz e fotoquímica](#luz-e-fotoquímica)
 - [Orbitais e resumo gráfico](#orbitais-e-resumo-gráfico)
 - [Propriedades e perfil de fármaco](#propriedades-e-perfil-de-fármaco)
 - [Documentos, conjuntos e salvamento](#documentos-conjuntos-e-salvamento)
@@ -115,7 +116,7 @@ catalítico**. As setas seguem o círculo, param antes de cada espécie e contin
 
 ## Vidraria de laboratório
 
-Mais de 90 peças desenhadas do zero, com pontos de conexão: o cone esmerilhado entra na boca, o balão assenta na placa,
+Mais de 170 peças desenhadas do zero, com pontos de conexão: o cone esmerilhado entra na boca, o balão assenta na placa,
 as mangueiras se ligam sozinhas às saídas de água. Linha de Schlenk, borbulhador, funis com equalização de pressão,
 suporte universal com garras e argolas, macaco ajustável, líquidos e vidros coloridos.
 
@@ -123,6 +124,15 @@ suporte universal com garras e argolas, macaco ajustável, líquidos e vidros co
 <img src="docs/img/exemplo-montagem.png" width="49%" alt="Montagem com balão de três bocas, condensador e funil de adição">
 <img src="docs/img/sinteses-atmosfera-inerte.png" width="49%" alt="Montagens em atmosfera inerte com linha de Schlenk">
 </p>
+
+## Luz e fotoquímica
+
+Lâmpadas, LEDs, laser, sol, fotorreatores, filtros e lentes. O botão direito escolhe o comprimento de onda ou a cor, a
+intensidade, o caminho da luz e o rótulo. Os tubos entram na estante com LEDs, os frascos assentam na base e a lâmpada
+de imersão entra na boca do balão. O botão de símbolos traz letras gregas, matemática, setas, sol, lâmpadas e LEDs
+coloridos para os textos; os que o formato CDX não tem são avisados ao salvar.
+
+<p align="center"><img src="docs/img/fotoquimica.png" width="80%" alt="Peças de luz e fotoquímica encaixadas na vidraria"></p>
 
 ## Orbitais e resumo gráfico
 

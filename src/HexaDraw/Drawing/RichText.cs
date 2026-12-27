@@ -153,7 +153,7 @@ public static class RichText
     // ------------------------------------------------------------------ desenho
 
     /// <param name="Adv">Avanço de cada letra (dips), quando o texto segue a grade da tela; sem valor, o do WPF.</param>
-    private sealed record Laid(FormattedText Text, double X, double Y, TextPiece Piece, double[]? Adv = null, Typeface? Face = null, double EmSize = 0);
+    private sealed record Laid(FormattedText Text, double X, double Y, TextPiece Piece, double[]? Adv = null, Typeface? Face = null, double EmSize = 0, TextIcon? Icon = null);
 
     // Índices medidos nos esquemas de outros editores: 75% do tamanho, o inferior desce 0,21 e o superior sobe 0,38.
     private const double SmallScale = 0.75, SubDrop = 0.21, SupRaise = 0.38;
@@ -172,7 +172,7 @@ public static class RichText
         {
             var x = 0.0;
             var row = new List<Laid>();
-            foreach (var p in line)
+            foreach (var (p, icon) in WithIcons(line))
             {
                 var s = p.Shift == 0 ? st.Size : st.Size * SmallScale;
                 var tf = new Typeface(new FontFamily(st.Font), p.Italic ? FontStyles.Italic : FontStyles.Normal, p.Bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal);
@@ -181,6 +181,13 @@ public static class RichText
                 var dy = p.Shift < 0 ? st.Size * SubDrop : p.Shift > 0 ? -st.Size * SupRaise : 0;
                 // Alinha as linhas de base: o texto menor desce até a base do normal, depois aplica o deslocamento.
                 var baseNormal = st.Size * 0.92;
+                if (icon is not null)
+                {
+                    // Símbolo colorido: um quadrado do tamanho da letra, um pouco abaixo da linha de base.
+                    row.Add(new Laid(new FormattedText("", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tf, s, brush, ppd), x + s * (TextIcons.Advance - 1) / 2, y + baseNormal - s * 0.86 + dy, p, EmSize: s, Icon: icon));
+                    x += s * TextIcons.Advance;
+                    continue;
+                }
                 if (st.Grid > 0 && !p.Underline && p.Text.Length > 0 && tf.TryGetGlyphTypeface(out var gt) && gt.StyleSimulations == StyleSimulations.None
                     && p.Text.All(c => gt.CharacterToGlyphMap.ContainsKey(c)))
                 {
@@ -237,6 +244,24 @@ public static class RichText
         return laid;
     }
 
+    /// <summary>Separa dos trechos os símbolos coloridos (sol, lâmpadas, LEDs); sem nenhum, os trechos ficam como estão.</summary>
+    private static IEnumerable<(TextPiece Piece, TextIcon? Icon)> WithIcons(List<TextPiece> line)
+    {
+        foreach (var p in line)
+        {
+            if (!TextIcons.Any(p.Text)) { yield return (p, null); continue; }
+            var from = 0;
+            for (var i = 0; i < p.Text.Length;)
+            {
+                if (TextIcons.At(p.Text, i) is not { } hit) { i++; continue; }
+                if (i > from) yield return (p with { Text = p.Text[from..i] }, null);
+                yield return (p with { Text = p.Text.Substring(i, hit.Length) }, hit.Icon);
+                from = i += hit.Length;
+            }
+            if (from < p.Text.Length) yield return (p with { Text = p.Text[from..] }, null);
+        }
+    }
+
     /// <summary>Marcas como ®, © e ™ (símbolos "outros" do Unicode; o + e o − das cargas ficam de fora).</summary>
     private static bool IsMark(char c) => char.GetUnicodeCategory(c) == UnicodeCategory.OtherSymbol;
 
@@ -275,6 +300,7 @@ public static class RichText
         foreach (var l in Layout(st, markup, Brushes.Black, 1, out _))
         {
             var text = l.Piece.Text;
+            if (l.Icon is not null) { boxes.Add(new Rect(topLeft.X + l.X, topLeft.Y + l.Y, l.EmSize, l.EmSize)); continue; }
             if (l.Adv is { } adv && l.Face is { } face && face.TryGetGlyphTypeface(out var g) && g.StyleSimulations == StyleSimulations.None
                 && text.All(c => g.CharacterToGlyphMap.ContainsKey(c)))
             {
@@ -301,7 +327,8 @@ public static class RichText
     {
         foreach (var l in Layout(st, markup, brush, ppd, out _))
         {
-            if (l.Adv is { } adv && l.Face is { } face && Glyphs(l, face, adv, new Point(topLeft.X + l.X, topLeft.Y + l.Y + l.Text.Baseline), ppd) is { } run)
+            if (l.Icon is { } icon) TextIcons.Draw(dc, icon, new Point(topLeft.X + l.X, topLeft.Y + l.Y), l.EmSize);
+            else if (l.Adv is { } adv && l.Face is { } face && Glyphs(l, face, adv, new Point(topLeft.X + l.X, topLeft.Y + l.Y + l.Text.Baseline), ppd) is { } run)
                 dc.DrawGlyphRun(brush, run);
             else dc.DrawText(l.Text, new Point(topLeft.X + l.X, topLeft.Y + l.Y));
         }

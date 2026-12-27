@@ -15,9 +15,10 @@ public enum Tone { Glass, Frost, Body, Dark, Metal, Red, Heat, Water, Ice, White
 /// Peças do suporte universal: a mufa (<see cref="Boss"/>) da garra e da argola corre pela haste; a argola
 /// (<see cref="Ring"/>) segura o cone de um funil (<see cref="Cone"/>); a garra (<see cref="Grip"/>) prende o pescoço
 /// (<see cref="Neck"/>) logo abaixo de uma boca esmerilhada virada para cima. O pescoço não é guardado na peça: é
-/// calculado a partir das bocas.
+/// calculado a partir das bocas. Os furos da estante (<see cref="TubeSlot"/>) recebem um tubo de ensaio cada, pelo fundo
+/// (<see cref="TubeFit"/>).
 /// </summary>
-public enum JointKind { Male, Female, Base, Seat, Barb, Boss, Ring, Cone, Grip, Neck, PaperSlot, PaperFit, StirSlot, StirFit, Port, Needle }
+public enum JointKind { Male, Female, Base, Seat, Barb, Boss, Ring, Cone, Grip, Neck, PaperSlot, PaperFit, StirSlot, StirFit, Port, Needle, TubeSlot, TubeFit }
 
 /// <summary>Ponto de conexão no sistema da peça: posição e direção para fora (graus; 0 = direita, 90 = para baixo).</summary>
 public sealed record GlassJoint(Point P, double Dir, JointKind Kind);
@@ -63,6 +64,8 @@ public sealed class GlassPart
     /// <summary>Só sólido (funil de sólidos) ou só líquido (pipetas, banhos, seringas): o menu mostra só o que faz sentido.</summary>
     public bool SolidOnly { get; init; }
     public bool LiquidOnly { get; init; }
+    /// <summary>Partes que acendem (lâmpadas, LEDs e fotorreatores); null nas outras peças.</summary>
+    public GlassLamp? Lamp { get; init; }
     private Geometry? _silhouette;
     /// <summary>Contorno cheio da peça (vidro e corpos), para pintar a parte que fica dentro de outra.</summary>
     public Geometry Silhouette => _silhouette ??= BuildSilhouette();
@@ -72,6 +75,7 @@ public sealed class GlassPart
         if (Glass is not null) g.Children.Add(Glass);
         foreach (var f in FrostBands) g.Children.Add(f);
         foreach (var (b, _) in Bodies) g.Children.Add(b);
+        foreach (var e in Lamp?.Emit ?? []) g.Children.Add(e);
         g.Freeze();
         return g;
     }
@@ -98,6 +102,7 @@ public static partial class Glassware
         ("Equipamentos de bancada", "Bench equipment", "\uE7F4"),
         ("Orbitais", "Orbitals", "\uE7C1"),
         ("Bioquímica e resumo gráfico", "Biochemistry and graphical abstracts", "\uE95E"),
+        ("Luz e fotoquímica", "Light and photochemistry", "\uE706"),
     ];
 
     private static Dictionary<string, GlassPart>? _parts;
@@ -186,7 +191,7 @@ public static partial class Glassware
     }
 
     /// <summary>Montador de uma peça.</summary>
-    private sealed class B(string id, string pt, string en, int category)
+    private sealed partial class B(string id, string pt, string en, int category)
     {
         private readonly List<Geometry> _glass = [];
         private readonly List<Geometry> _frost = [];
@@ -307,7 +312,7 @@ public static partial class Glassware
             if (_seatX is { } sx && glass is not null && SeatHeight(glass, sx) is { } sy) _joints.Add(new GlassJoint(new Point(sx, sy), 90, JointKind.Cone));
             var baseId = BaseId(id);
             var solidOnly = baseId is "solid-funnel" or "solid-tube";
-            var liquidOnly = !solidOnly && (category == 5 || LiquidOnlyIds.Contains(baseId));
+            var liquidOnly = !solidOnly && (category is 5 or LightCategory || LiquidOnlyIds.Contains(baseId));
             // Papel de filtro: arrastar o papel até o funil encaixa no meio do cone (ou do disco).
             if (_paper is not null) _joints.Add(new GlassJoint(new Point(_paper.Bounds.X + _paper.Bounds.Width / 2, _paper.Bounds.Y + _paper.Bounds.Height * 0.45), 270, JointKind.PaperSlot));
             // Barra magnética: no fundo dos frascos; nos redondos ela fica mais curta, para caber na curva do fundo.
@@ -328,6 +333,8 @@ public static partial class Glassware
             if (glass is not null) everything.Add(glass);
             everything.AddRange(_frost);
             everything.AddRange(_bodies.Select(b => b.Item1));
+            everything.AddRange(_emit);
+            everything.AddRange(_soft);
             var all = new GeometryGroup();
             foreach (var g in everything) all.Children.Add(g);
             foreach (var l in _lines) all.Children.Add(l);
@@ -349,7 +356,7 @@ public static partial class Glassware
                 BackBodies = _back, FrontBodies = _front, Jacket = _jacket, Paper = _paper, PaperInner = _paperInner, PaperFolds = _folds, Stem = _stem,
                 Outlet = _outlet, Stopcocks = _stopcocks, DefaultSolid = Solid, DefaultSolidLevel = SolidLevel,
                 Inner = _inner, Joints = [.. _joints.Where(j => j.Kind < JointKind.Barb || (j.Kind > JointKind.Barb && j.Kind < JointKind.PaperSlot)), .. _joints.Where(j => j.Kind == JointKind.Barb), .. _joints.Where(j => j.Kind >= JointKind.PaperSlot)],
-                DefaultLiquid = Liquid, DefaultLevel = Level, All = all, StirBar = stir, Painted = _painted, SolidOnly = solidOnly, LiquidOnly = liquidOnly,
+                DefaultLiquid = Liquid, DefaultLevel = Level, All = all, StirBar = stir, Painted = _painted, SolidOnly = solidOnly, LiquidOnly = liquidOnly, Lamp = DoneLamp(),
             };
         }
     }
@@ -755,7 +762,7 @@ public static partial class Glassware
         {
             var b = new B("cuvette", "Cubeta", "Cuvette", 3);
             var body = Rc(0, 0, 0.6, 1.7);
-            b.G(body).Body(Rc(0, 0, 0.12, 1.7), Tone.Frost).Body(Rc(0.48, 0, 0.12, 1.7), Tone.Frost).Inner(body);
+            b.G(body).Body(Rc(0, 0, 0.12, 1.7), Tone.Frost).Body(Rc(0.48, 0, 0.12, 1.7), Tone.Frost).Inner(body).Joint(0.3, 1.7, 90, JointKind.Base);
             b.Level = 0.7;
             Add(b);
         }
@@ -778,7 +785,7 @@ public static partial class Glassware
         {
             var b = new B("test-tube", "Tubo de ensaio", "Test tube", 4);
             var body = P("M0,0.05 L0.6,0.05 L0.6,2.6 A0.3,0.3 0 0 1 0,2.6 Z");
-            b.G(body, Rc(-0.06, 0, 0.72, 0.1)).Inner(body);
+            b.G(body, Rc(-0.06, 0, 0.72, 0.1)).Inner(body).Joint(0.3, 2.9, 90, JointKind.TubeFit).Joint(0.3, 0.55, 90, JointKind.Neck);
             Add(b);
         }
         {
@@ -803,7 +810,7 @@ public static partial class Glassware
         {
             var b = new B("vial", "Frasco (vial) com tampa", "Vial with cap", 4);
             var body = RR(0, 0.45, 0.8, 1.5, 0.08);
-            b.G(body).Body(Rc(0.02, 0, 0.76, 0.5), Tone.Dark).Inner(body);
+            b.G(body).Body(Rc(0.02, 0, 0.76, 0.5), Tone.Dark).Inner(body).Joint(0.4, 1.95, 90, JointKind.Base);
             Add(b);
         }
         {
@@ -1166,6 +1173,7 @@ public static partial class Glassware
 
         AddScience(parts);
         AddMore(parts);
+        AddLight(parts);
 
         // Peças de versões antigas: abrem nos desenhos já salvos, mas não aparecem mais na biblioteca.
         var legacy = new List<GlassPart> { Stand("stand", StandDefault, 1, 0).Done() };
@@ -1684,7 +1692,7 @@ public static partial class Glassware
     private static double Norm(double a) => ((a % 360) + 540) % 360 - 180;
 
     public static bool Compatible(JointKind a, JointKind b) =>
-        Pair(a, b, JointKind.PaperSlot, JointKind.PaperFit) || Pair(a, b, JointKind.StirSlot, JointKind.StirFit) || Pair(a, b, JointKind.Port, JointKind.Needle) ||
+        Pair(a, b, JointKind.TubeSlot, JointKind.TubeFit) || Pair(a, b, JointKind.PaperSlot, JointKind.PaperFit) || Pair(a, b, JointKind.StirSlot, JointKind.StirFit) || Pair(a, b, JointKind.Port, JointKind.Needle) ||
         (a == JointKind.Male && b == JointKind.Female) || (a == JointKind.Female && b == JointKind.Male)
         || (a == JointKind.Base && b == JointKind.Seat) || (a == JointKind.Seat && b == JointKind.Base)
         || (a == JointKind.Ring && b == JointKind.Cone) || (a == JointKind.Cone && b == JointKind.Ring)
@@ -1738,7 +1746,7 @@ public static partial class Glassware
                     if (!Compatible(j.Kind, t0.Kind)) continue;
                     if ((t0.P - j.P).Length >= bestDist + 0.4) continue;
                     var used = Used((owner, t0));
-                    if (used >= MaxPerJoint) continue;
+                    if (used >= (t0.Kind is JointKind.TubeSlot or JointKind.TubeFit ? 1 : MaxPerJoint)) continue;
                     var t = t0;
                     if (t0.Kind == JointKind.Port && used > 0)
                     {
@@ -1756,7 +1764,7 @@ public static partial class Glassware
                     }
                     var turn = Norm(t.Dir + 180 - j.Dir);
                     if (Math.Abs(turn) > 3 && !(allowRotate && single == s)) continue;
-                    if (j.Kind is JointKind.Base or JointKind.Seat or JointKind.Ring or JointKind.Cone && Math.Abs(turn) > 45) continue;
+                    if (j.Kind is JointKind.Base or JointKind.Seat or JointKind.Ring or JointKind.Cone or JointKind.TubeSlot or JointKind.TubeFit && Math.Abs(turn) > 45) continue;
                     bestDist = dist;
                     if (Math.Abs(turn) <= 3)
                     {
@@ -1832,6 +1840,7 @@ public static partial class Glassware
         if (part.Glass is not null && (part.Glass.FillContains(local) || part.Glass.StrokeContains(pen, local))) return true;
         foreach (var (g, _) in part.Bodies) if (g.FillContains(local) || g.StrokeContains(pen, local)) return true;
         foreach (var l in part.Lines) if (l.StrokeContains(pen, local)) return true;
+        foreach (var g in part.Lamp is { } lamp ? lamp.Emit.Concat(lamp.Soft) : []) if (g.FillContains(local) || g.StrokeContains(pen, local)) return true;
         return false;
     }
 }
@@ -1903,7 +1912,7 @@ public static class GlasswareAssembly
         var pieces = mol.Shapes.Where(Glassware.IsApparatus).ToList();
         void Riders(Shape holder)
         {
-            var mine = Glassware.WorldJoints(holder).Where(j => j.Kind is JointKind.Ring or JointKind.Grip).ToList();
+            var mine = Glassware.WorldJoints(holder).Where(j => j.Kind is JointKind.Ring or JointKind.Grip or JointKind.TubeSlot).ToList();
             if (mine.Count == 0) return;
             foreach (var o in pieces)
                 if (o != holder && !moving.Contains(o) && Glassware.SnapPoints(o).Any(p => mine.Any(j => Glassware.Compatible(j.Kind, p.Kind) && (j.P - p.P).Length < 0.08)))

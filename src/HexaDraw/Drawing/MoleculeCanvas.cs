@@ -1229,6 +1229,9 @@ public sealed partial class MoleculeCanvas : Canvas
     /// <summary>Há uma caixa de texto ou um rótulo de átomo sendo escrito.</summary>
     internal bool IsEditingText => _noteEditor is not null || _labelEditor is not null;
 
+    /// <summary>Manda um símbolo para o texto ou rótulo em edição. Falso: não há nenhum aberto.</summary>
+    internal bool InsertSymbol(string symbol) => (_noteEditor ?? _labelEditor)?.Insert(symbol) == true;
+
     /// <summary>Confirma o texto que está sendo escrito: antes de salvar, copiar, exportar, desfazer, fechar ou trocar de ferramenta.</summary>
     public void CommitEditors()
     {

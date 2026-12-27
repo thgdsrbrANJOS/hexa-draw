@@ -275,7 +275,7 @@ public partial class MainWindow : Window
         try { _properties.Warm(); } catch { }
         try { UpdateWin.WarmNotes(); } catch { }   // janela da atualização pronta
         if (SetupWindow.Needed) try { Setup.Warm(); } catch { }
-        try { _templates.BuildAll(); _templates.Warm(); _shapePicker.Warm(); _arrowPicker.Warm(); _chargePicker.Warm(); _dashPicker.Warm(); } catch { }
+        try { _templates.BuildAll(); _templates.Warm(); _shapePicker.Warm(); _arrowPicker.Warm(); _chargePicker.Warm(); _dashPicker.Warm(); _symbols.Warm(); } catch { }
         try { _glassware.BuildAll(); _glassware.Warm(); } catch { }
         try
         {
@@ -708,6 +708,7 @@ public partial class MainWindow : Window
         Add(Tool.Template, "Modelos: DNA, RNA, açúcares, bicíclicos, cadeira e bote, metalocenos, nanomateriais…", "Templates: DNA, RNA, sugars, bicyclics, chair and boat, metallocenes, nanomaterials…", glyph: "");
         Add(Tool.Shape, "Formas geométricas, com ou sem sombra", "Geometric shapes, with or without shadow", "M2,3 L11,3 L11,10 L2,10 Z M14.5,7.5 A4.5,4.5 0 1 1 14.49,7.5 M5,18 L9,12 L13,18 Z");
         Add(Tool.Apparatus, "Vidraria e equipamentos: balões, condensadores, funis, colunas, placas… que se encaixam", "Glassware and equipment: flasks, condensers, funnels, columns, hotplates… that snap together", "M8,1.5 L12,1.5 M8.6,1.5 L8.6,7.4 A6,6 0 1 0 11.4,7.4 L11.4,1.5 M4.6,13 L15.4,13");
+        AddSymbolButton();
         Sep();
         Add(Tool.ChargePlus, "Carga positiva", "Positive charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M10,7 L10,13 M7,10 L13,10");
         Add(Tool.ChargeMinus, "Carga negativa", "Negative charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M7,10 L13,10");
@@ -836,6 +837,34 @@ public partial class MainWindow : Window
     internal ArrowPicker ArrowsFlyout => _arrowPicker;
     private readonly GlasswareLibrary _glassware = new();
     internal GlasswareLibrary GlasswareFlyout => _glassware;
+    private readonly SymbolPicker _symbols = new();
+    private readonly RadioButton _symbolButton = new() { GroupName = "Symbols", Margin = new Thickness(1) };
+    internal SymbolPicker SymbolsFlyout => _symbols;
+    internal RadioButton SymbolButtonForTest => _symbolButton;
+
+    /// <summary>Símbolos e caracteres especiais, ao lado da vidraria. Não é ferramenta: abre o painel e a ferramenta escolhida continua a mesma.</summary>
+    private void AddSymbolButton()
+    {
+        _symbolButton.Style = (Style)FindResource("ToolButton");
+        _symbolButton.GroupName = "Symbols";
+        var tip = new ToolTip { MaxWidth = 320 };
+        tip.Opened += (_, _) => tip.Content = RichTip(L.T("Símbolos e caracteres especiais: gregas, matemática, setas, sol, lâmpadas e LEDs", "Symbols and special characters: Greek, math, arrows, sun, light bulbs and LEDs"),
+            L.T("Clique num símbolo para copiar. Com um texto aberto para edição, ele entra no texto. O triângulo no canto do botão indica que ele abre opções.",
+                "Click a symbol to copy it. With a text open for editing, it goes into the text. The triangle in the button's corner means it opens options."));
+        _symbolButton.ToolTip = tip;
+        ToolTipService.SetInitialShowDelay(_symbolButton, 300);
+        // Rosto sorridente e um ômega: emoji e caracteres.
+        var face = new Shapes.Path { Data = Geometry.Parse("M8,2.2 A5.8,5.8 0 1 1 7.99,2.2 M6,6.6 L6,7.4 M10,6.6 L10,7.4 M5.2,9.6 Q8,12.4 10.8,9.6"), StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };
+        face.SetBinding(Shapes.Shape.StrokeProperty, new Binding(nameof(Foreground)) { Source = _symbolButton });
+        var omega = new TextBlock { Text = "Ω", FontFamily = new FontFamily("Arial"), FontSize = 11.5, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -3, -1, 0) };
+        _symbolButton.Content = new Grid { Width = 25, Height = 24, Children = { face, omega } };
+        Toolbox.Children.Add(_symbolButton);
+        Toolbox.Children.Add(_symbols.Popup);
+        _symbolButton.Click += (_, _) => _symbolButton.IsChecked = false;   // não fica marcado: não é uma ferramenta
+        MenuToggle.Bind(_symbolButton, _symbols.Popup, () => _symbols.Open(_symbolButton));
+        _symbols.Insert = text => Canvas.InsertSymbol(text);
+        _symbols.Picked += (text, copied, inserted) => StatusText.Text = SymbolPicker.Message(text, copied, inserted);
+    }
     private string? _apparatusPart;
 
     /// <summary>Opções das ferramentas valem para todas as janelas, inclusive as abertas depois.</summary>
@@ -1081,6 +1110,8 @@ public partial class MainWindow : Window
             if (p.Outlet is not null) caps.Add("flow");
             if (p.Stopcocks.Count > 0) caps.Add("stopcock");
             if (Glassware.IsAdjustable(s)) caps.Add("stand");
+            if (p.Lamp is not null) caps.Add("light");
+            if (p.Lamp is { Glow.Count: > 0 }) caps.Add("beam");
             var id = Glassware.BaseId(s.Part);
             if (id == "syringe") caps.Add("plunger");
             if (id == "balloon") caps.Add("balloon");
@@ -1094,6 +1125,7 @@ public partial class MainWindow : Window
         _menuItem = item;
         var root = item("Personalizar peça", "Customize piece", "", (_, _) => { }, "\uE771");
         MenuItem Add(MenuItem m, string tag) { m.Tag = tag; root.Items.Add(m); return m; }
+        foreach (var m in LightMenus(item)) Add(m, (string)m.Tag);
         var liquid = item("Líquido", "Liquid", "", (_, _) => { }, "\uEB42");
         foreach (var (pt, en, color) in new (string, string, string?)[]
         {
@@ -1909,7 +1941,7 @@ public partial class MainWindow : Window
     /// <summary>Salvar e exportar só valem com um documento na frente (não na tela inicial nem no PubChem).</summary>
     private bool OnDocumentTab => DrawTab.IsChecked == true && Workspace.Active is not null;
 
-    private bool Save(bool askPath)
+    internal bool Save(bool askPath)
     {
         Canvas.CommitEditors();
         // Documento de um conjunto: o arquivo é um só, então salvar grava o conjunto inteiro.
@@ -1931,7 +1963,8 @@ public partial class MainWindow : Window
         if (askPath || path is null)
         {
             // Formato padrão nas Configurações: CDX (abre nos outros editores de estruturas) ou o do HexaDraw.
-            var cdx = Settings.Current.SaveFormat != "hxd";
+            // Com símbolos que o CDX não guarda, a janela já começa no formato do HexaDraw.
+            var cdx = Settings.Current.SaveFormat != "hxd" && CdxSymbols.Of(_document.Molecule).Count == 0;
             var name = CleanName(_document.DisplayName);
             var dialog = new SaveFileDialog
             {
@@ -1950,6 +1983,8 @@ public partial class MainWindow : Window
             path = WithKnownExtension(dialog.FileName, cdx ? ".cdx" : DocumentFile.Extension);
             if (path is null || OpenElsewhere(path, _document, null)) return false;
         }
+        if (PathForSymbols(path, _document) is not { } safe) return false;
+        path = safe;
         try
         {
             DocumentFormats.Write(path, _document.Molecule, _document.Style, _document.TabColor);
@@ -1996,6 +2031,7 @@ public partial class MainWindow : Window
                 palette = chosen;
             }
             var path = dialog.FileName.EndsWith(format.Ext, StringComparison.OrdinalIgnoreCase) ? dialog.FileName : dialog.FileName + format.Ext;
+            if (WarnSymbols(path, mol)) return;
             PageExport.Save(path, index, mol, _document.Style, palette, _document.DisplayName);
             StatusText.Text = L.T($"{format.Pt}: ", $"{format.En}: ") + path;
         }
@@ -2074,8 +2110,11 @@ public partial class MainWindow : Window
         try
         {
             ClipboardService.Copy(mol, _document.Style);
-            StatusText.Text = L.T("Copiado. No Word ou no PowerPoint, use Ctrl+V; para editar depois, dê um clique duplo no desenho.",
-                                  "Copied. In Word or PowerPoint, press Ctrl+V; to edit later, double-click the drawing.");
+            StatusText.Text = CdxSymbols.Of(mol) is { Count: > 0 } lost
+                ? L.T($"Copiado no formato do HexaDraw, porque o CDX não tem {CdxSymbols.List(lost)}. No Word, use Ctrl+V; o clique duplo abre aqui.",
+                      $"Copied in HexaDraw's own format, because CDX does not have {CdxSymbols.List(lost)}. In Word, press Ctrl+V; a double-click opens it here.")
+                : L.T("Copiado. No Word ou no PowerPoint, use Ctrl+V; para editar depois, dê um clique duplo no desenho.",
+                      "Copied. In Word or PowerPoint, press Ctrl+V; to edit later, double-click the drawing.");
             return true;
         }
         catch (Exception ex) { StatusText.Text = L.T("Não foi possível copiar: ", "Could not copy: ") + ex.Message; return false; }
@@ -2092,6 +2131,7 @@ public partial class MainWindow : Window
             StatusText.Text = L.T("Colado e selecionado: arraste para pôr no lugar. Ctrl+Z desfaz.", "Pasted and selected: drag it into place. Ctrl+Z undoes.");
             return;
         }
+        if (text is not null && PasteSymbol(text)) return;
         if (text is not null) await SearchAndDrawAsync(text);
         else StatusText.Text = L.T("Não há desenho nem texto para colar.", "There is no drawing or text to paste.");
     }
@@ -2114,7 +2154,7 @@ public partial class MainWindow : Window
     private bool CloseFlyouts()
     {
         var closed = false;
-        foreach (var popup in new[] { SettingsPopup, _templates.Popup, _shapePicker.Popup, _arrowPicker.Popup, _chargePicker.Popup, _dashPicker.Popup, _glassware.Popup, Views.PeriodicTablePopup.Shared.Popup })
+        foreach (var popup in new[] { SettingsPopup, _templates.Popup, _shapePicker.Popup, _arrowPicker.Popup, _chargePicker.Popup, _dashPicker.Popup, _glassware.Popup, _symbols.Popup, Views.PeriodicTablePopup.Shared.Popup })
             if (popup.IsOpen) { popup.IsOpen = false; closed = true; }
         if (!closed && FindPanel.IsOpen) { FindPanel.Hide(); closed = true; }
         return closed;

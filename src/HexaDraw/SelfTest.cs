@@ -69,6 +69,23 @@ public static partial class SelfTest
             File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
             return;
         }
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "1127")
+        {
+            RunNewIn1127(main, folder, report);
+            await SnapFlyout(main.GlasswareFlyout, () => main.GlasswareFlyout.ShowCategory(Glassware.LightCategory), Path.Combine(folder, "biblioteca-luz.png"));
+            foreach (var (mode, english) in new[] { ("light", false), ("dark", true) })
+            {
+                ThemeManager.Apply(mode);
+                L.SetEnglish(english);
+                await SnapFlyout(main.SymbolsFlyout, () => { }, Path.Combine(folder, $"simbolos-{mode}.png"));
+                await SnapFlyout(main.GlasswareFlyout, () => main.GlasswareFlyout.ShowCategory(Glassware.LightCategory), Path.Combine(folder, $"biblioteca-luz-{mode}.png"));
+                Snapshot(main, Path.Combine(folder, $"janela-{mode}.png"));
+            }
+            L.SetEnglish(false);
+            ThemeManager.Apply("light");
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "1125")
         {
             RunNewIn1125(main, folder, report);

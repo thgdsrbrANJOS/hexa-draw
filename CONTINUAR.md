@@ -14,8 +14,8 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 | Item | Estado |
 |---|---|
-| Versão no código | 1.12.6 |
-| Versão publicada | 1.12.6 (Latest). A 1.12.5, a 1.12.4 e a 1.12.3 continuam disponíveis; 1.12.2 e 1.12.0 estão como rascunho |
+| Versão no código | 1.12.7 |
+| Versão publicada | 1.12.7 (Latest). A 1.12.6, a 1.12.5, a 1.12.4 e a 1.12.3 continuam disponíveis; 1.12.2 e 1.12.0 estão como rascunho |
 | Repositório | https://github.com/thgdsrbrANJOS/hexa-draw (branch `main`) |
 | Página | https://thgdsrbranjos.github.io/hexa-draw/ e `/en/` (GitHub Pages, servindo a pasta `docs/`) |
 | Download | o botão da página usa `releases/latest/download/HexaDraw-win-Setup.exe`: entrega sempre a versão Latest |
@@ -23,6 +23,10 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 O que entrou por último:
 
+- **1.12.7:** luz e fotoquímica (`Glassware.Light.cs`, 42 peças; a luz fica em `Shape.Light`: comprimento de onda ou
+  cor, intensidade, caminho e rótulo, pelo botão direito em `MainWindow.Light.cs`), tubos de ensaio que entram na
+  estante (`TubeSlot`/`TubeFit`), botão de símbolos (`SymbolPicker`, ícones coloridos em `TextIcons`) e o aviso dos
+  símbolos que o CDX não guarda (`CdxSymbols`, `MainWindow.Symbols.cs`).
 - **1.12.6:** arrastar a ponta ou a cauda de uma seta curva desliza sobre o mesmo arco; a janela de atualização mostra
   as novidades de todas as versões que o usuário ainda não tem; as torneiras da vidraria acendem no mouse e mudam no
   clique, e as quatro da linha de Schlenk são independentes (`Shape.Taps`).
@@ -87,7 +91,7 @@ e 198n) um por vez. Para um modo só, `tools\Testar.ps1 -Modos 1122`
 (vários, sempre entre aspas: `-Modos '17,198n'`); para pular os pesados, `-Rapidos`. Relatório e
 prints de cada modo ficam em `tests\p\b<modo>`.
 
-Contagem de testes certos na 1.12.6, com zero falhas (e o modo 1125, com 9: inclui a seta curva, as novidades e as torneiras da 1.12.6):
+Contagem de testes certos na 1.12.7, com zero falhas (e o modo 1125, com 9, e o 1127, com 5):
 
 | Modo | Certos | | Modo | Certos | | Modo | Certos |
 |---|---|---|---|---|---|---|---|
@@ -157,6 +161,9 @@ Precisa do SDK do .NET 10, do `gh` com login feito e do `vpk` 1.2.161 (`dotnet t
   tracejado das curvas começa um passo antes do lado esquerdo (`DashLead`).
 - **Arquivos CDX** podem guardar o caminho local de onde foram salvos: não publicar CDX de terceiros nem os regravados
   pelo outro editor.
+- **Símbolos no CDX:** o formato só tem o Windows-1252 e a fonte Symbol (`CdxCompat.BuildSymbolMap`). Caractere novo que
+  estiver na Symbol entra no mapa; o resto é apontado por `CdxSymbols` e o desenho não é gravado em CDX. No CDXML só os
+  emojis ficam de fora.
 - **Endereço de apoio (PayPal):** está em `DonateWindow.Url`, na seção "Apoie o projeto" das duas páginas e no código QR
   `docs/img/apoie-qr.svg`. Se mudar, mudar nos quatro lugares.
 - **Search Console:** o arquivo `docs/google63fd4297ef7b7f73.html` e a tag `google-site-verification` em
@@ -170,6 +177,8 @@ Para conferir:
 - Clique de verdade, no computador do Thiago, nos painéis das ferramentas, na dupla da 1.12.4 e na
   proporção das formas da 1.12.5, e arrastar as pontas da seta curva da 1.12.6: até aqui, só o autoteste, que imita os
   eventos do mouse.
+- Painel de símbolos da 1.12.7 com cliques de verdade: escolher com um texto aberto, e colar no Word um desenho com sol
+  ou LED (tem de ir como desenho do HexaDraw).
 - As novidades na janela de atualização aparecem ao passar da 1.12.6 para a seguinte: conferir nessa hora.
 - Atualização automática de ponta a ponta numa instalação real.
 - Copiar e colar (Ctrl+C e Ctrl+V) direto entre o HexaDraw e o outro editor.

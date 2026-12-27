@@ -168,6 +168,17 @@ public sealed class TextEditorBox : Border
         Done?.Invoke(apply ? Toggles.Active && !HandShifts ? ChemText.Interpret(Save()) : Save() : null);
     }
 
+    /// <summary>Põe um símbolo no lugar do cursor (ou do trecho selecionado) e deixa o cursor depois dele.</summary>
+    public bool Insert(string symbol)
+    {
+        if (_closed) return false;
+        var sel = _box.Selection;
+        sel.Text = symbol;
+        _box.CaretPosition = sel.End.GetInsertionPosition(LogicalDirection.Forward);
+        if (!_box.IsKeyboardFocused) _box.Focus();
+        return true;
+    }
+
     /// <summary>Uma das chaves mudou: o texto que já está na caixa ganha ou perde os índices e as cargas na hora.</summary>
     private void Reinterpret()
     {

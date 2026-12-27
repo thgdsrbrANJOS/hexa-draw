@@ -348,6 +348,7 @@ public partial class MainWindow
     /// </summary>
     private bool SaveSetAsSeparateFiles(DocumentSet set, string path)
     {
+        if (WarnSymbols(path, set.Documents.Select(d => d.Molecule))) return false;
         var folder = Path.GetDirectoryName(path) ?? "";
         var baseName = Path.GetFileNameWithoutExtension(path);
         var ext = Path.GetExtension(path);

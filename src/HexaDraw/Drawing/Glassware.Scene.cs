@@ -24,9 +24,11 @@ public static partial class Glassware
         if (Get(s.Part) is not { } p) return;
         var look = new GlassLook(ink, lineWidth, highlight, glassOverride);
         DrawBodies(dc, s, p, p.BackBodies, k, look, darkPage);
+        if (p.Lamp is { Inside: false }) DrawGlow(dc, s, p, k);
         DrawMain(dc, s, p, k, look, darkPage, false);
         DrawBodies(dc, s, p, p.FrontBodies, k, look, darkPage);
         DrawFlow(dc, s, p, k, null);
+        DrawLightLabel(dc, s, p, k, ink);
     }
 
     /// <summary>O recipiente que contém cada peça (o menor deles), pela ponta de baixo da peça.</summary>
@@ -84,11 +86,16 @@ public static partial class Glassware
 
         foreach (var s in stands) DrawMain(dc, s, Get(s.Part)!, k, look(s), darkPage, Wet(s));
         foreach (var s in list) DrawBodies(dc, s, Get(s.Part)!, Get(s.Part)!.BackBodies, k, look(s), darkPage);
+        // A luz passa por trás da vidraria e, mais fraca, por cima da que ela atinge.
+        var lights = list.Where(IsLight).ToList();
+        foreach (var s in lights) if (Get(s.Part) is { Lamp.Inside: false } p) DrawGlow(dc, s, p, k);
         foreach (var s in glass) DrawMain(dc, s, Get(s.Part)!, k, look(s), darkPage, Wet(s));
         foreach (var (a, c) in parent.OrderBy(t => Depth(t.Key))) DrawInside(dc, c, a, k, look(c), darkPage);
+        foreach (var s in lights) DrawLit(dc, s, glass, k);
         foreach (var s in holders) DrawMain(dc, s, Get(s.Part)!, k, look(s), darkPage, Wet(s));
         foreach (var s in list) DrawBodies(dc, s, Get(s.Part)!, Get(s.Part)!.FrontBodies, k, look(s), darkPage);
         foreach (var s in list) DrawFlow(dc, s, Get(s.Part)!, k, list);
+        foreach (var s in lights) DrawLightLabel(dc, s, Get(s.Part)!, k, look(s).Ink);
     }
 
     private static readonly Dictionary<GlassPart, Rect> Extents = [];
@@ -202,6 +209,7 @@ public static partial class Glassware
             var hp = new Pen(look.Highlight, 0.3 / s.Scale) { LineJoin = PenLineJoin.Round };
             if (p.Glass is not null) dc.DrawGeometry(null, hp, p.Glass);
             foreach (var (g, _) in p.Bodies) dc.DrawGeometry(null, hp, g);
+            foreach (var g in p.Lamp is { } lit ? lit.Emit.Concat(lit.Soft) : []) dc.DrawGeometry(null, hp, g);
             dc.Pop();
         }
 
@@ -254,6 +262,16 @@ public static partial class Glassware
         // Equipamento sem vidro: a cor escolhida pinta o corpo (as partes cinza e brancas).
         foreach (var (g, t) in p.Bodies)
             dc.DrawGeometry(p.Glass is null && look.Glass is not null && t is Tone.Body or Tone.White ? look.Glass : BrushFor(t, dark), t == Tone.Frost ? thin : pen, g);
+        if (p.Lamp is { } lamp)
+        {
+            if (lamp.Inside)
+            {
+                dc.Pop();
+                DrawGlow(dc, s, p, k);
+                dc.PushTransform(new MatrixTransform(m));
+            }
+            DrawEmitters(dc, s, lamp, thin);
+        }
         foreach (var l in p.Lines) dc.DrawGeometry(null, thin, l);
         foreach (var (g, color) in p.Painted) dc.DrawGeometry(new SolidColorBrush(color), thin, g);
         for (var i = 0; i < p.Stopcocks.Count; i++)

@@ -100,7 +100,8 @@ public static class ClipboardService
         var (drawing, size) = BuildDrawing(mol, style);
         data.AddHandle(Ole.OleImages.CfEnhMetafile, System.Runtime.InteropServices.ComTypes.TYMED.TYMED_ENHMF, () => EmfWriter.Create(drawing, size));
         data.AddHandle(Ole.OleImages.CfMetafilePict, System.Runtime.InteropServices.ComTypes.TYMED.TYMED_MFPICT, () => Ole.OleImages.MetafilePict(mol, style));
-        data.AddGlobal((short)RegisterFormat(CdxFile.ClipboardFormat), () => mol.IsEmpty ? [] : CdxFile.Write(mol, style: style));
+        // Com símbolos que o CDX não guarda, ele não vai: quem colasse em outro editor receberia o texto trocado.
+        if (SendsCdx(mol)) data.AddGlobal((short)RegisterFormat(CdxFile.ClipboardFormat), () => mol.IsEmpty ? [] : CdxFile.Write(mol, style: style));
         var molText = MolFile.Write(mol);
         data.AddGlobal((short)RegisterFormat("MDLCT"), () => MdlCt(molText));
         data.AddGlobal((short)RegisterFormat(MolFormat), () => [.. Encoding.ASCII.GetBytes(molText), 0]);
@@ -112,12 +113,15 @@ public static class ClipboardService
         data.PutOnClipboard();
     }
 
+    /// <summary>A cópia leva também o CDX, para colar em outros editores.</summary>
+    public static bool SendsCdx(Molecule mol) => CdxSymbols.Of(mol).Count == 0;
+
     /// <summary>
-    /// A cópia vai para o Word como objeto CDX? Só com o modo de compatibilidade ligado e sem vidraria, equipamentos ou
-    /// mangueiras, que o CDX não tem como guardar.
+    /// A cópia vai para o Word como objeto CDX? Só com o modo de compatibilidade ligado e sem vidraria, equipamentos,
+    /// mangueiras ou símbolos que o CDX não tem como guardar.
     /// </summary>
     public static bool AsCdxObject(Molecule mol) =>
-        Infrastructure.Settings.Current.CompatibilityMode && !mol.Shapes.Any(s => s.Kind is ShapeKind.Apparatus or ShapeKind.Hose);
+        Infrastructure.Settings.Current.CompatibilityMode && !mol.Shapes.Any(s => s.Kind is ShapeKind.Apparatus or ShapeKind.Hose) && CdxSymbols.Of(mol).Count == 0;
 
     /// <summary>O desenho em vetor (para o EMF) e o tamanho em DIPs, com a mesma margem da imagem.</summary>
     internal static (System.Windows.Media.Drawing Drawing, Size Size) BuildDrawing(Molecule mol, DrawingStyle style)

@@ -140,8 +140,15 @@ public partial class MainWindow
         finally { _autoSaving = false; }
     }
 
-    private void AutoSaveOne(DrawingDocument doc)
+    internal void AutoSaveOne(DrawingDocument doc)
     {
+        if (LostIn(doc.FilePath!, doc.Molecule) is { Count: > 0 } lost)
+        {
+            // Sem janela no meio do desenho: o documento continua como não salvo, e "Salvar" explica e oferece o .hxd.
+            StatusText.Text = L.T($"Não salvo sozinho: este arquivo é CDX, que não tem {Chemistry.CdxSymbols.List(lost)}. Use Salvar para guardar em .hxd.",
+                                  $"Not saved by itself: this file is CDX, which does not have {Chemistry.CdxSymbols.List(lost)}. Use Save to keep it as .hxd.");
+            return;
+        }
         try
         {
             Chemistry.DocumentFormats.Write(doc.FilePath!, doc.Molecule, doc.Style, doc.TabColor);

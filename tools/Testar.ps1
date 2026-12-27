@@ -7,7 +7,7 @@
 param([string[]]$Modos, [switch]$Rapidos, [switch]$SemCompilar)
 $root = Split-Path $PSScriptRoot -Parent
 $app = "$root\artifacts\dev5"
-$leves = 'base1', 'base2', '17', '18', '195', '196', '197', '112', '1122', '1125'
+$leves = 'base1', 'base2', '17', '18', '195', '196', '197', '112', '1122', '1125', '1127'
 $pesados = '19', '198', '198n'   # um por vez: juntos disputam a máquina e estouram o tempo
 if ($Modos) {
     $Modos = @($Modos -split ',' | ForEach-Object { $_.Trim() })
