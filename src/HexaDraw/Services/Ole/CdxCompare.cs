@@ -71,8 +71,10 @@ public static class CdxCompare
         static IEnumerable<string> ArrowKeys(Chemistry.Arrow r)
         {
             var head = r.Kind == Chemistry.ArrowKind.Retrosynthesis ? Chemistry.ArrowHead.Standard : r.Head;
-            var key = $"{(r.Kind == Chemistry.ArrowKind.EquilibriumFull && r.Bend == 0 ? Chemistry.ArrowKind.Reaction : r.Kind)}{head}{(r.Bend != 0 ? "c" : "")}{r.Color}";
-            return r.Kind == Chemistry.ArrowKind.EquilibriumFull && r.Bend == 0 ? [key, key] : [key];
+            var pair = r.Bend == 0 && Chemistry.ArrowPath.NeedsPair(r);
+            var kind = !pair ? r.Kind : r.Kind == Chemistry.ArrowKind.EquilibriumFull ? Chemistry.ArrowKind.Reaction : Chemistry.ArrowKind.Half;
+            var key = $"{kind}{head}{(r.Bend != 0 ? "c" : "")}{r.Color}";
+            return pair ? [key, key] : [key];
         }
         static string Arrows(Chemistry.Molecule m) => string.Join(",", m.Arrows.SelectMany(ArrowKeys).GroupBy(k => k).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key}x{g.Count()}"));
         static string Fills(Chemistry.Molecule m) => string.Join(",", m.RingFills.Select(f => Chemistry.CdxCompat.Opaque(f.Color)!.ToUpperInvariant()).OrderBy(c => c));

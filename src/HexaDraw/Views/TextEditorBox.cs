@@ -137,11 +137,19 @@ public sealed class TextEditorBox : Border
         Unloaded += (_, _) => _barPopup.IsOpen = false;
         LostKeyboardFocus += (_, e) =>
         {
-            // Clicar na barra de formatação não fecha a caixa.
-            if (_menuOpen) return;
+            // Clicar na barra de formatação ou usar um painel da caixa de ferramentas não fecha a caixa.
+            if (_menuOpen || PanelOpen()) return;
             if (e.NewFocus is DependencyObject d && (IsAncestorOf(d) || IsInBar(d))) return;
-            Dispatcher.BeginInvoke(() => { if (!_menuOpen && !IsKeyboardFocusWithin && !IsInBar(Keyboard.FocusedElement as DependencyObject)) Close(true); });
+            Dispatcher.BeginInvoke(() => { if (!_menuOpen && !PanelOpen() && !IsKeyboardFocusWithin && !IsInBar(Keyboard.FocusedElement as DependencyObject)) Close(true); });
         };
+    }
+
+    /// <summary>Há um painel da caixa de ferramentas aberto: o campo de busca dele pega o teclado, e o texto espera.</summary>
+    internal static Func<bool> PanelOpen { get; set; } = () => false;
+
+    internal void FocusText()
+    {
+        if (!_closed && !IsKeyboardFocusWithin) _box.Focus();
     }
 
     private bool IsInBar(DependencyObject? d)

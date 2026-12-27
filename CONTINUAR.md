@@ -14,8 +14,8 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 | Item | Estado |
 |---|---|
-| Versão no código | 1.12.7 |
-| Versão publicada | 1.12.7 (Latest). A 1.12.6, a 1.12.5, a 1.12.4 e a 1.12.3 continuam disponíveis; 1.12.2 e 1.12.0 estão como rascunho |
+| Versão no código | 1.12.8 |
+| Versão publicada | 1.12.8 (Latest). A 1.12.7, a 1.12.6, a 1.12.5, a 1.12.4 e a 1.12.3 continuam disponíveis; 1.12.2 e 1.12.0 estão como rascunho |
 | Repositório | https://github.com/thgdsrbrANJOS/hexa-draw (branch `main`) |
 | Página | https://thgdsrbranjos.github.io/hexa-draw/ e `/en/` (GitHub Pages, servindo a pasta `docs/`) |
 | Download | o botão da página usa `releases/latest/download/HexaDraw-win-Setup.exe`: entrega sempre a versão Latest |
@@ -23,6 +23,10 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 O que entrou por último:
 
+- **1.12.8:** equilíbrio deslocado (`Arrow.Ratio` e `Arrow.Anchor`; a geometria fica em
+  `ArrowPath.Equilibrium`, medida no outro editor), 12 modelos no painel e submenu no botão direito; o texto em edição
+  continua aberto ao usar a caixa de ferramentas (`InToolbox`, `TextEditorBox.PanelOpen`); bolinha laranja e legenda na
+  vidraria; ferramentas cinza fora de um desenho (`UpdateToolbox`).
 - **1.12.7:** luz e fotoquímica (`Glassware.Light.cs`, 42 peças; a luz fica em `Shape.Light`: comprimento de onda ou
   cor, intensidade, caminho e rótulo, pelo botão direito em `MainWindow.Light.cs`), tubos de ensaio que entram na
   estante (`TubeSlot`/`TubeFit`), botão de símbolos (`SymbolPicker`, ícones coloridos em `TextIcons`) e o aviso dos
@@ -91,7 +95,7 @@ e 198n) um por vez. Para um modo só, `tools\Testar.ps1 -Modos 1122`
 (vários, sempre entre aspas: `-Modos '17,198n'`); para pular os pesados, `-Rapidos`. Relatório e
 prints de cada modo ficam em `tests\p\b<modo>`.
 
-Contagem de testes certos na 1.12.7, com zero falhas (e o modo 1125, com 9, e o 1127, com 5):
+Contagem de testes certos na 1.12.8, com zero falhas (e o modo 1125, com 9, e o 1127, com 9, que inclui os da 1.12.8):
 
 | Modo | Certos | | Modo | Certos | | Modo | Certos |
 |---|---|---|---|---|---|---|---|
@@ -104,6 +108,9 @@ Os leves levam uns 2 minutos e meio. O 19 já inclui os modos 195 a 198, que tam
 rápido. O número pode crescer quando entram testes novos; não pode cair.
 
 Outros modos de `HEXADRAW_SELFTEST`: `site` (prints da página), `perf` (desempenho) e `menu` (menu da bandeja).
+
+Para imitar um clique, use `Mouse.PreviewMouseDownEvent`, que passa pela janela: `PreviewMouseLeftButtonDownEvent` só
+chega ao próprio botão e esconde defeitos (foi o que aconteceu com o texto em edição na 1.12.7).
 
 Para testar uma função nova, acrescente um `Try(report, "nome", () => ...)` no `SelfTest.V<versão>.cs` mais recente. Para
 um defeito, escreva primeiro o teste que falha. O arquivo `perguntas.txt` na pasta do modo quer dizer que o programa
@@ -177,7 +184,7 @@ Para conferir:
 - Clique de verdade, no computador do Thiago, nos painéis das ferramentas, na dupla da 1.12.4 e na
   proporção das formas da 1.12.5, e arrastar as pontas da seta curva da 1.12.6: até aqui, só o autoteste, que imita os
   eventos do mouse.
-- Painel de símbolos da 1.12.7 com cliques de verdade: escolher com um texto aberto, e colar no Word um desenho com sol
+- Painel de símbolos com cliques de verdade: escolher com um texto aberto (corrigido na 1.12.8), e colar no Word um desenho com sol
   ou LED (tem de ir como desenho do HexaDraw).
 - As novidades na janela de atualização aparecem ao passar da 1.12.6 para a seguinte: conferir nessa hora.
 - Atualização automática de ponta a ponta numa instalação real.
@@ -196,6 +203,8 @@ Limites conhecidos do CDX:
 - Não existe tripla tracejada nem dupla só com a σ tracejada: os vãos vão como pedaços brancos por cima da ligação e
   aparecem sobre fundo colorido.
 - Vidraria e mangueiras não existem no formato.
+- O equilíbrio deslocado tem propriedade própria (0x0A34, centésimos), só para a seta menor no centro e meias setas. Com
+  ela encostada num lado, ou com setas cheias, vão duas setas simples (`ArrowPath.Pair`).
 - O CDXML ainda não leva destaques, fundo de anel, círculo aromático, triângulo nem o preenchimento das formas.
 - Triângulo, e chave mais larga que a de costume (só em desenhos antigos), vão para o CDX como curva.
 - Um nanotubo girado ou redimensionado depois de colocado não é mais reconhecido para continuar crescendo.

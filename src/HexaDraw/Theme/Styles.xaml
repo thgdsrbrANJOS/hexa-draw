@@ -224,7 +224,7 @@
                         <Border x:Name="Bd" Background="Transparent" CornerRadius="5" />
                         <Border x:Name="Mark" Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="1.5"
                                 Background="{DynamicResource B.Accent}" Visibility="Collapsed" />
-                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                        <ContentPresenter x:Name="Face" VerticalAlignment="Center" HorizontalAlignment="Center" />
                         <!-- Triângulo no canto: o botão abre um painel de opções -->
                         <Path x:Name="More" Data="M6,0 L6,6 L0,6 Z" Width="6" Height="6" Margin="0,0,4,4" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                               Fill="{TemplateBinding Foreground}" Opacity="0.65" IsHitTestVisible="False" Visibility="Collapsed" />
@@ -240,6 +240,14 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource B.AccentSoft}" />
                             <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{DynamicResource B.AccentSoftText}" />
+                        </Trigger>
+                        <!-- Sem documento: tudo cinza, sem a marca da ferramenta escolhida, que volta com o desenho -->
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Background" Value="Transparent" />
+                            <Setter TargetName="Mark" Property="Visibility" Value="Collapsed" />
+                            <Setter Property="Foreground" Value="{DynamicResource B.TextMuted}" />
+                            <Setter TargetName="Face" Property="Opacity" Value="0.45" />
+                            <Setter TargetName="More" Property="Opacity" Value="0.3" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

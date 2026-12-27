@@ -5,7 +5,7 @@
 # "semelhança" abaixo de 0,999 merece ser olhada na folha.
 param([Parameter(Mandatory)][string]$Pasta, [string]$Nomes, [double]$Limite = 0.999)
 $root = Split-Path $PSScriptRoot -Parent
-$in = (Resolve-Path $Pasta).Path
+$in = (Resolve-Path $Pasta -ErrorAction Stop).Path
 $fora = "$in-comparacao"; $volta = "$fora\volta"; $cmp = "$fora\cmp"
 if (Test-Path $fora) { Remove-Item $fora -Recurse -Force }
 New-Item -ItemType Directory -Force $volta, $cmp | Out-Null

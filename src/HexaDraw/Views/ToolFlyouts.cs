@@ -46,6 +46,13 @@ public abstract class ToolFlyout
         return t;
     }
 
+    /// <summary>Bolinha laranja no canto do que não existe no formato CDX.</summary>
+    internal static Shapes.Ellipse CdxDot(double size = 4) => new()
+    {
+        Width = size, Height = size, Fill = new SolidColorBrush(Color.FromRgb(0xE8, 0x8A, 0x2E)), IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+    };
+
     public void Open(UIElement target)
     {
         Popup.PlacementTarget = target;
@@ -360,6 +367,10 @@ public sealed class GlasswareLibrary : ToolFlyout
 
     public event Action<GlassPart>? Chosen;
 
+    /// <summary>A legenda da bolinha laranja e os botões das peças (para o autoteste).</summary>
+    internal DockPanel Legend { get; }
+    internal IReadOnlyCollection<Button> Cells => _cells.Values;
+
     public GlasswareLibrary()
     {
         var left = new StackPanel();
@@ -369,7 +380,7 @@ public sealed class GlasswareLibrary : ToolFlyout
         _search.TextChanged += (_, _) => Refresh();
         left.Children.Add(_search);
         left.Children.Add(_categories);
-        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(2, 10, 0, 0), Width = 200 };
+        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(2, 10, 0, 0), Width = 236, HorizontalAlignment = HorizontalAlignment.Left };
         hint.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
         {
             Source = new LocText("As bocas esmerilhadas, os cones e os apoios se encaixam sozinhos ao aproximar as peças. Alt segurado solta.",
@@ -377,6 +388,18 @@ public sealed class GlasswareLibrary : ToolFlyout
         });
         hint.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         left.Children.Add(hint);
+        // Uma legenda só, no lugar de repetir o aviso em cada peça.
+        var dot = CdxDot(7);
+        (dot.VerticalAlignment, dot.Margin) = (VerticalAlignment.Top, new Thickness(2, 4, 8, 0));
+        DockPanel.SetDock(dot, Dock.Left);
+        var meaning = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11 };
+        meaning.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
+        {
+            Source = new LocText("Não vai para o formato CDX: outros editores de estruturas não mostram estas peças. Para guardar o desenho inteiro, salve em .hxd.",
+                                 "Does not go into the CDX format: other structure editors do not show these pieces. To keep the whole drawing, save it as .hxd."),
+        });
+        meaning.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        left.Children.Add(Legend = new DockPanel { Width = 236, Margin = new Thickness(2, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Children = { dot, meaning } });
         var scroll = new ScrollViewer { Content = _grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 440, Margin = new Thickness(10, 0, 0, 0) };
         var row = new DockPanel();
         DockPanel.SetDock(left, Dock.Left);
@@ -435,10 +458,12 @@ public sealed class GlasswareLibrary : ToolFlyout
     {
         if (_cells.TryGetValue(part.Id, out var cell)) return cell;
         var image = new Image { Source = Thumbnail(part), Stretch = Stretch.Uniform, Width = 70, Height = 70, Margin = new Thickness(5) };
+        var mark = CdxDot(7);
+        mark.Margin = new Thickness(0, 4, 4, 0);
         var caption = new TextBlock { FontSize = 10, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Height = 40, Margin = new Thickness(2, 2, 2, 0), LineHeight = 13, LineStackingStrategy = LineStackingStrategy.BlockLineHeight };
         caption.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(part.Pt, part.En) });
         caption.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
-        var paper = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(5), Child = image, BorderThickness = new Thickness(1) };
+        var paper = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(5), Child = new Grid { Children = { image, mark } }, BorderThickness = new Thickness(1) };
         paper.SetResourceReference(Border.BorderBrushProperty, "B.Border");
         var stack = new StackPanel();
         stack.Children.Add(paper);
@@ -485,8 +510,8 @@ public sealed class GlasswareLibrary : ToolFlyout
     }
 }
 
-/// <summary>Um modelo de seta do painel: tipo, ponta e curva.</summary>
-public sealed record ArrowPreset(string Pt, string En, ArrowKind Kind, ArrowHead Head, double Bend);
+/// <summary>Um modelo de seta do painel: tipo, ponta, curva e, no equilíbrio deslocado, a proporção e o lado da seta menor.</summary>
+public sealed record ArrowPreset(string Pt, string En, ArrowKind Kind, ArrowHead Head, double Bend, double Ratio = 1, int Side = 0);
 
 /// <summary>
 /// Painel da ferramenta Seta: setas retas com pontas diferentes, meia seta, equilíbrio, ressonância, retrossíntese,
@@ -526,9 +551,19 @@ public sealed class ArrowPicker : ToolFlyout
         new("Equilíbrio, pontas grandes", "Equilibrium, large heads", ArrowKind.Equilibrium, ArrowHead.Large, 0),
         new("Equilíbrio (setas cheias), pontas grandes", "Equilibrium (full arrows), large heads", ArrowKind.EquilibriumFull, ArrowHead.Large, 0),
         new("Ressonância, pontas grandes", "Resonance, large heads", ArrowKind.Resonance, ArrowHead.Large, 0),
+        .. Shifted(ArrowKind.Equilibrium, "Equilíbrio", "Equilibrium"),
+        .. Shifted(ArrowKind.EquilibriumFull, "Equilíbrio (setas cheias)", "Equilibrium (full arrows)"),
     ];
 
+    /// <summary>Equilíbrio deslocado para os produtos e para os reagentes, com a seta menor no centro, à esquerda e à direita.</summary>
+    private static IEnumerable<ArrowPreset> Shifted(ArrowKind kind, string pt, string en) =>
+        from way in new[] { (Ratio: 2.5, Pt: "para os produtos", En: "toward the products"), (Ratio: 0.4, Pt: "para os reagentes", En: "toward the reactants") }
+        from place in new[] { (Side: 0, Pt: "no centro", En: "centered"), (Side: -1, Pt: "à esquerda", En: "on the left"), (Side: 1, Pt: "à direita", En: "on the right") }
+        select new ArrowPreset($"{pt} deslocado {way.Pt}, seta menor {place.Pt}", $"{en} shifted {way.En}, shorter arrow {place.En}", kind, ArrowHead.Standard, 0, way.Ratio, place.Side);
+
     private readonly List<RadioButton> _buttons = [];
+
+    internal void ChooseForTest(ArrowPreset preset) => _buttons.First(b => ReferenceEquals(b.Tag, preset)).IsChecked = true;
 
     public event Action<ArrowPreset>? Chosen;
 
@@ -536,16 +571,24 @@ public sealed class ArrowPicker : ToolFlyout
 
     public ArrowPicker()
     {
-        var root = new StackPanel { Width = 304 };
+        var root = new StackPanel { Width = 6 * 72 + 4 };
         root.Children.Add(Heading("Seta", "Arrow"));
         var grid = new WrapPanel();
+        root.Children.Add(grid);
         foreach (var preset in Presets)
         {
+            if (preset.Ratio != 1 && ReferenceEquals(grid, root.Children[1]))
+            {
+                var title = Heading("Equilíbrio deslocado", "Shifted equilibrium");
+                title.Margin = new Thickness(2, 10, 0, 6);
+                root.Children.Add(title);
+                root.Children.Add(grid = new WrapPanel());
+            }
             var mol = new Molecule();
             var curved = Math.Abs(preset.Bend) > 0;
             // Curvas fechadas ficam mais curtas, para caberem na miniatura.
             var len = Math.Abs(preset.Bend) >= 180 ? 1.2 : curved ? 2.0 : 2.4;
-            mol.Arrows.Add(new Arrow { X1 = 0, Y1 = 0, X2 = len, Y2 = 0, Kind = preset.Kind, Head = preset.Head, Bend = preset.Bend });
+            mol.Arrows.Add(new Arrow { X1 = 0, Y1 = 0, X2 = len, Y2 = 0, Kind = preset.Kind, Head = preset.Head, Bend = preset.Bend, Ratio = preset.Ratio, ShortSide = preset.Side });
             var image = new Image { Source = TemplateLibrary.Thumbnail(mol), Width = 56, Height = 36, Stretch = Stretch.Uniform };
             var card = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(4), Padding = new Thickness(4, 2, 4, 2), Child = image };
             var b = new RadioButton { Content = card, GroupName = "ArrowPreset", Margin = new Thickness(2), Width = 68, Height = 46, Tag = preset };
@@ -556,12 +599,11 @@ public sealed class ArrowPicker : ToolFlyout
             _buttons.Add(b);
             grid.Children.Add(b);
         }
-        root.Children.Add(grid);
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Margin = new Thickness(2, 8, 0, 0) };
         note.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
         {
-            Source = new LocText("Com uma seta selecionada, arraste o losango do meio para entortar e as pontas para aumentar ou diminuir (com Ctrl, gira). Alt solta o encaixe de 15°.",
-                                 "With an arrow selected, drag the middle diamond to bend it and the ends to lengthen or shorten it (Ctrl turns it). Alt releases the 15° snap."),
+            Source = new LocText("Com uma seta selecionada, arraste o losango do meio para entortar e as pontas para aumentar ou diminuir (com Ctrl, gira). Alt solta o encaixe de 15°. No equilíbrio, o botão direito muda o deslocamento e o lugar da seta menor.",
+                                 "With an arrow selected, drag the middle diamond to bend it and the ends to lengthen or shorten it (Ctrl turns it). Alt releases the 15° snap. On an equilibrium, right-click to change the shift and the place of the shorter arrow."),
         });
         note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         root.Children.Add(note);

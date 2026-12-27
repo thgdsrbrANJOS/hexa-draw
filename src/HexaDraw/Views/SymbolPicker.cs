@@ -109,7 +109,7 @@ public sealed class SymbolPicker : ToolFlyout
     {
         var grid = new Grid { Width = Cell - 8, Height = 28, Children = { face } };
         var cdx = CdxSymbols.In(text).Count == 0;
-        if (!cdx) grid.Children.Add(new Shapes.Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromRgb(0xE8, 0x8A, 0x2E)), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false });
+        if (!cdx) grid.Children.Add(CdxDot());
         var b = new Button { Content = grid, Width = Cell, Height = 36, Tag = text };
         b.SetResourceReference(FrameworkElement.StyleProperty, "TileButton");
         b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(cdx ? pt : pt + "\nNão existe no formato CDX", cdx ? en : en + "\nNot available in the CDX format") });

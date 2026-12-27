@@ -75,11 +75,14 @@ public partial class MainWindow : Window
         };
         SizeChanged += (_, _) => UpdateMaximizedMargin();
         PreviewKeyDown += OnPreviewKeyDown;
-        // Os botões e as abas não tiram o foco da caixa de texto: um clique neles confirma antes o que foi escrito.
+        // Os botões e as abas não tiram o foco da caixa de texto: um clique neles confirma antes o que foi escrito. A caixa de
+        // ferramentas e os painéis dela são a exceção: o texto continua aberto, para receber um símbolo, por exemplo.
         PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (Canvas.IsEditingText && !(e.OriginalSource is DependencyObject d && Canvas.IsAncestorOf(d))) Canvas.CommitEditors();
+            if (Canvas.IsEditingText && !(e.OriginalSource is DependencyObject d && (Canvas.IsAncestorOf(d) || InToolbox(d)))) Canvas.CommitEditors();
         };
+        foreach (var popup in ToolPopups()) popup.Closed += (_, _) => { if (IsActive) Canvas.FocusEditor(); };
+        TextEditorBox.PanelOpen = () => ToolPopups().Any(p => p.IsOpen);
         Closing += OnClosing;
         L.Changed += OnLanguageChanged;
         // A cor da aba é mais fraca no tema escuro: ao trocar de tema, os pincéis são refeitos.
@@ -324,7 +327,7 @@ public partial class MainWindow : Window
     private void OnActiveWindowChanged(DocumentWindow? w)
     {
         var has = w is not null;
-        Toolbox.IsEnabled = has && WebTab.IsChecked != true;
+        UpdateToolbox();
         CascadeButton.IsEnabled = Workspace.Windows.Count > 1;
         if (_ready) StatusText.Text = has ? ToolHint(_tool) : "";   // a mensagem era do desenho de antes
         if (w is null)
@@ -347,6 +350,8 @@ public partial class MainWindow : Window
     /// <summary>Fecha uma janela, perguntando antes se houver alterações. Devolve false se o usuário cancelou.</summary>
     internal void CloseForTest(DocumentWindow w) => CloseDocument(w);
     internal void ShowStartForTest() => StartTab.IsChecked = true;
+    internal void ShowWebForTest() => WebTab.IsChecked = true;
+    internal void ShowDrawingForTest() => DrawTab.IsChecked = true;
 
     internal bool CloseDocument(DocumentWindow w)
     {
@@ -660,6 +665,8 @@ public partial class MainWindow : Window
                     // Seta cheia no verde do programa por cima do contorno tracejado, com um fio da cor do fundo em volta.
                     var arrow = new Shapes.Path { Data = Geometry.Parse(pointer), Width = 20, Height = 20, StrokeThickness = 1.2, StrokeLineJoin = PenLineJoin.Round };
                     arrow.SetResourceReference(Shapes.Shape.FillProperty, "B.Accent");
+                    // Sem documento o botão fica todo cinza, a seta também.
+                    button.IsEnabledChanged += (_, _) => arrow.SetResourceReference(Shapes.Shape.FillProperty, button.IsEnabled ? "B.Accent" : "B.TextMuted");
                     arrow.SetResourceReference(Shapes.Shape.StrokeProperty, "B.Window");
                     button.Content = new Grid { Children = { shape, arrow } };
                 }
@@ -780,6 +787,7 @@ public partial class MainWindow : Window
     }
 
     internal void SelectToolForTest(Tool tool) => SelectTool(tool);
+    internal IReadOnlyList<Tool> ToolsForTest() => [.. _toolButtons.Keys];
 
     private Molecule? _template;
     private FormatPanel? _format;
@@ -852,6 +860,7 @@ public partial class MainWindow : Window
             L.T("Clique num símbolo para copiar. Com um texto aberto para edição, ele entra no texto. O triângulo no canto do botão indica que ele abre opções.",
                 "Click a symbol to copy it. With a text open for editing, it goes into the text. The triangle in the button's corner means it opens options."));
         _symbolButton.ToolTip = tip;
+        ToolTipService.SetShowOnDisabled(_symbolButton, true);
         ToolTipService.SetInitialShowDelay(_symbolButton, 300);
         // Rosto sorridente e um ômega: emoji e caracteres.
         var face = new Shapes.Path { Data = Geometry.Parse("M8,2.2 A5.8,5.8 0 1 1 7.99,2.2 M6,6.6 L6,7.4 M10,6.6 L10,7.4 M5.2,9.6 Q8,12.4 10.8,9.6"), StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };
@@ -882,6 +891,8 @@ public partial class MainWindow : Window
         c.ArrowKind = _arrowPicker.Current.Kind;
         c.ArrowHead = _arrowPicker.Current.Head;
         c.ArrowBend = _arrowPicker.Current.Bend;
+        c.ArrowRatio = _arrowPicker.Current.Ratio;
+        c.ArrowSide = _arrowPicker.Current.Side;
         c.Template = _template;
         c.ApparatusPart = _apparatusPart;
     }
@@ -901,6 +912,25 @@ public partial class MainWindow : Window
     {
         foreach (var w in Workspace.Windows) SyncCanvasOptions(w.Canvas);
         SyncCanvasOptions(_placeholder);
+    }
+
+    /// <summary>Os painéis que abrem dos botões da caixa de ferramentas.</summary>
+    private IEnumerable<System.Windows.Controls.Primitives.Popup> ToolPopups() =>
+        [_templates.Popup, _shapePicker.Popup, _glassware.Popup, _arrowPicker.Popup, _chargePicker.Popup, _dashPicker.Popup, _symbols.Popup, PeriodicTablePopup.Shared.Popup];
+
+    /// <summary>Um botão da caixa de ferramentas ou algo dentro de um painel dela (o painel é outra janela, ligada pela árvore lógica).</summary>
+    private bool InToolbox(DependencyObject? d)
+    {
+        for (; d is not null; d = (d is Visual ? VisualTreeHelper.GetParent(d) : null) ?? LogicalTreeHelper.GetParent(d))
+            if (d == Toolbox) return true;
+        return false;
+    }
+
+    /// <summary>As ferramentas só funcionam num desenho: no início, no PubChem e sem documento ficam cinza, e a escolhida é guardada.</summary>
+    private void UpdateToolbox()
+    {
+        Toolbox.IsEnabled = OnDocumentTab && Workspace.Active is not null;
+        if (!Toolbox.IsEnabled) foreach (var popup in ToolPopups()) popup.IsOpen = false;
     }
 
     private void SelectTool(Tool tool)
@@ -2473,11 +2503,11 @@ public partial class MainWindow : Window
         if (Start is not null) Start.Visibility = start ? Visibility.Visible : Visibility.Collapsed;
         // A coluna dos documentos (ou o trilho que a abre) só faz sentido com um desenho na frente.
         if (SetPanel is not null) SetPanel.Visibility = web || start || Workspace.Active is null ? Visibility.Collapsed : Visibility.Visible;
-        if (start) { Browser.Visibility = Visibility.Collapsed; Workspace.Visibility = Visibility.Collapsed; CascadeButton.Visibility = Visibility.Collapsed; Toolbox.IsEnabled = false; return; }
+        if (start) { Browser.Visibility = Visibility.Collapsed; Workspace.Visibility = Visibility.Collapsed; CascadeButton.Visibility = Visibility.Collapsed; UpdateToolbox(); return; }
         Browser.Visibility = web ? Visibility.Visible : Visibility.Collapsed;
         Workspace.Visibility = web ? Visibility.Collapsed : Visibility.Visible;
         CascadeButton.Visibility = web ? Visibility.Collapsed : Visibility.Visible;
-        Toolbox.IsEnabled = !web && Workspace.Active is not null;
+        UpdateToolbox();
     }
 
     private void OnThemeLight(object sender, RoutedEventArgs e) => SetTheme("light");

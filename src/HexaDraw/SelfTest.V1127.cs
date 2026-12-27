@@ -19,6 +19,10 @@ public static partial class SelfTest
         Try(report, "Luz: comprimento de onda, intensidade, cor e rótulo", () => LightEditTest(main, folder));
         Try(report, "Símbolos: painel, texto em edição e desenho em cores", () => SymbolsTest(main, folder));
         Try(report, "Símbolos que o CDX não tem: aviso ao salvar e cópia sem CDX", () => CdxBlockTest(main, folder));
+        Try(report, "Equilíbrio deslocado: desenho, painel, menu, .hxd, CDX e CDXML", () => EquilibriumTest(main, folder));
+        Try(report, "Vidraria: bolinha laranja e legenda", () => GlassDotTest(main, folder));
+        Try(report, "Ferramentas cinza sem documento", () => GreyToolsTest(main, folder));
+        Try(report, "Texto em edição continua aberto ao usar as ferramentas", () => TextStaysOpenTest(main));
     }
 
     private static (bool Ok, string Note) LightEditTest(MainWindow main, string folder) => Checked(check =>

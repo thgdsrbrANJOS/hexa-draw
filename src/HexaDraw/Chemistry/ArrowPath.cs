@@ -21,6 +21,59 @@ public static class ArrowPath
         return (a, b, u, new Vector(-u.Y, u.X), c);
     }
 
+    /// <summary>
+    /// As duas setas do equilíbrio, cada uma da cauda para a ponta, sobre a mesma linha (o afastamento entre elas é de quem
+    /// desenha). <paramref name="lineWidth"/> é a grossura da linha, na mesma unidade da seta. A mais longa vai de ponta a
+    /// ponta e a mais curta fica no meio, com as folgas que o formato CDX dá a ela: metade do recuo da ponta, na proporção do
+    /// deslocamento, dos dois lados quando a volta é a curta e só na ponta quando a ida é a curta. Encostada (<see cref="Arrow.Anchor"/>), ela tem
+    /// o mesmo comprimento e termina junto com a longa.
+    /// </summary>
+    public static ((Point Tail, Point Tip) Forward, (Point Tail, Point Tip) Back) Equilibrium(Arrow r, double lineWidth)
+    {
+        Point a = new(r.X1, r.Y1), b = new(r.X2, r.Y2);
+        var length = (b - a).Length;
+        if (length < 1e-9) return ((a, b), (b, a));
+        var u = (b - a) / length;
+        if (r.Shift == 1)
+        {
+            // Iguais: nas meias setas a ponta passa 1,5 grossura do fim da haste.
+            var over = r.Kind == ArrowKind.Equilibrium ? u * lineWidth * 1.5 : new Vector();
+            return ((a, b + over), (b, a - over));
+        }
+        var share = Math.Min(r.Shift, 1 / r.Shift);
+        var middle = a + u * length / 2;
+        var half = u * length * share / 2;
+        var extra = u * (1 - share) * r.EffectiveHead.Center * lineWidth / 2;
+        var (low, high) = r.Shift > 1 ? (middle - half - extra, middle + half + extra) : (middle - half, middle + half + extra);
+        var move = r.Anchor < 0 ? a - low : r.Anchor > 0 ? b - high : new Vector();
+        (low, high) = (low + move, high + move);
+        return r.Shift > 1 ? ((a, b), (high, low)) : ((low, high), (b, a));
+    }
+
+    /// <summary>
+    /// O formato CDX não tem o equilíbrio com pontas cheias (com duas hastes, ele põe as pontas no meio) nem a seta menor
+    /// encostada num lado. Esses vão como duas setas simples, nos mesmos lugares em que o HexaDraw as desenha.
+    /// </summary>
+    public static bool NeedsPair(Arrow r) => r.Kind == ArrowKind.EquilibriumFull || r.Kind == ArrowKind.Equilibrium && r.Shift != 1 && r.Anchor != 0;
+
+    public static Arrow[] Pair(Arrow r, double lineWidth)
+    {
+        var u = new Vector(r.X2 - r.X1, r.Y2 - r.Y1);
+        if (u.Length < 1e-9) return [r];
+        u.Normalize();
+        var full = r.Kind == ArrowKind.EquilibriumFull;
+        var away = new Vector(-u.Y, u.X) * lineWidth * (full ? r.EffectiveHead.Half + 0.35 : 1.5);
+        Arrow One((Point Tail, Point Tip) line, Vector off)
+        {
+            var one = r.Clone();
+            (one.Kind, one.CdxId, one.Ratio, one.Anchor) = (full ? ArrowKind.Reaction : ArrowKind.Half, null, 1, 0);
+            (one.X1, one.Y1, one.X2, one.Y2) = (line.Tail.X + off.X, line.Tail.Y + off.Y, line.Tip.X + off.X, line.Tip.Y + off.Y);
+            return one;
+        }
+        var (ahead, back) = Equilibrium(r, lineWidth);
+        return [One(ahead, -away), One(back, away)];
+    }
+
     private static double Bend(Arrow r) => r.CanBend ? Math.Clamp(r.Bend, -MaxBend, MaxBend) : 0;
 
     /// <summary>

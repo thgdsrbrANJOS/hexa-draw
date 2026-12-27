@@ -34,7 +34,7 @@ public static class CdxCompat
     private const int NodeMultiAttachment = 10, NodeVariableAttachment = 11;
     // Propriedades próprias (fora da especificação, os outros editores ignoram): a escala da leitura e o desenho do HexaDraw.
     private const ushort PRepresents = 0x000E, PInterpret = 0x0708;
-    private const ushort PTailOwn = 0x0A36, PShaftSpacing = 0x0A33, PArcSize = 0x0A21;
+    private const ushort PTailOwn = 0x0A36, PShaftSpacing = 0x0A33, PEquilibriumRatio = 0x0A34, PArcSize = 0x0A21;
     private const ushort PZOrder = 0x000A;
     private const ushort PScale = 0x7E49, PHexaDocument = 0x7E48;
     // Oval: círculo e preenchido (os outros editores desenham a forma deles com essas marcas).
@@ -1167,6 +1167,8 @@ public static class CdxCompat
             // A ponta aberta faz parte da retrossíntese: lá ela não é escolha de ponta.
             Head = a.UInt16(PHeadType, 1) switch { 2 => ArrowHead.Hollow, 3 when kind != ArrowKind.Retrosynthesis => ArrowHead.Open, _ => a.UInt16(PHeadSize, 1000) >= 1500 ? ArrowHead.Large : ArrowHead.Standard },
         };
+        // Equilíbrio deslocado: a seta de ida em centésimos da de volta.
+        if (arrow.IsEquilibrium && a.UInt16(PEquilibriumRatio, 0) is > 0 and var ratio) arrow.Ratio = ratio / 100.0;
         // Tamanho da ponta em centésimos da grossura da linha da seta (comprimento, meia largura e recuo do meio).
         if (a.Tag == ObjArrow && a.UInt16(PHeadSize, 0) is > 0 and var hl && a.UInt16(PHeadWidth, 0) is > 0 and var hw)
             arrow.HeadSize = new ArrowHeadSize(hl / 100.0, hw / 100.0, a.UInt16(PHeadCenter, 0) is > 0 and var hc ? hc / 100.0 : hl * 0.875 / 100.0);
@@ -1668,30 +1670,21 @@ public static class CdxCompat
         }
 
         // ---- setas, textos e formas
+        List<CdxObject> Pair(Arrow r)
+        {
+            var made = new List<CdxObject>();
+            foreach (var one in ArrowPath.Pair(r, style.LineWidth * (r.Width ?? 1) / style.BondLength)) made.Add(NewArrow(one, ppb, linePt, doc, ref nextId));
+            return made;
+        }
         foreach (var r in mol.Arrows)
         {
             var o = Own(r.CdxId, ObjArrow) ?? Own(r.CdxId, ObjGraphic);
-            if (o is null && r.Kind == ArrowKind.EquilibriumFull && Math.Abs(r.Bend) < 0.5)
+            if (o is null && ArrowPath.NeedsPair(r))
             {
-                // Equilíbrio com pontas cheias: o formato não tem essa seta (com duas hastes, ele põe as pontas no meio);
-                // vão duas setas simples, nos mesmos lugares em que o HexaDraw as desenha.
-                var dir = new Vector(r.X2 - r.X1, r.Y2 - r.Y1);
-                if (dir.Length > 1e-9)
-                {
-                    dir.Normalize();
-                    var nrm = new Vector(-dir.Y, dir.X);
-                    var lw = style.LineWidth * (r.Width ?? 1) / style.BondLength;
-                    var off = (r.EffectiveHead.Half + 0.35) * lw;
-                    var top = r.Clone(); top.Kind = ArrowKind.Reaction; top.CdxId = null;
-                    (top.X1, top.Y1, top.X2, top.Y2) = (r.X1 - nrm.X * off, r.Y1 - nrm.Y * off, r.X2 - nrm.X * off, r.Y2 - nrm.Y * off);
-                    var bottom = r.Clone(); bottom.Kind = ArrowKind.Reaction; bottom.CdxId = null;
-                    (bottom.X1, bottom.Y1, bottom.X2, bottom.Y2) = (r.X2 + nrm.X * off, r.Y2 + nrm.Y * off, r.X1 + nrm.X * off, r.Y1 + nrm.Y * off);
-                    var first = NewArrow(top, ppb, linePt, doc, ref nextId);
-                    page.Add(first);
-                    page.Add(NewArrow(bottom, ppb, linePt, doc, ref nextId));
-                    r.CdxId = first.Id;
-                    continue;
-                }
+                var pair = Pair(r);
+                foreach (var one in pair) page.Add(one);
+                r.CdxId = pair[0].Id;
+                continue;
             }
             if (o is null) { var created = NewArrow(r, ppb, linePt, doc, ref nextId); page.Add(created); r.CdxId = created.Id; continue; }
             var (head, tail) = ArrowEnds(ctx, o);
@@ -1701,14 +1694,15 @@ public static class CdxCompat
             var tmpArrow = new Molecule();
             var was = o.Tag == ObjArrow ? ImportArrow(ctx, o, tmpArrow) : ImportGraphicArrow(ctx, o);
             if (was is not null) { tmpArrow.Arrows.Add(was); ApplyOwnWidths(ctx.Doc, tmpArrow); }
-            var restyled = was is not null && (was.Kind != r.Kind || was.Head != r.Head || !Same(was.Color, r.Color) || Math.Abs(was.Bend - r.Bend) > 1
+            var restyled = was is not null && (was.Kind != r.Kind || was.Head != r.Head || !Same(was.Color, r.Color) || Math.Abs(was.Bend - r.Bend) > 1 || Math.Abs(was.Shift - r.Shift) > 0.006 || r.ShortSide != 0
                 || Math.Abs((was.Width ?? 1) - (r.Width ?? 1)) > 0.05);
             // Pontas mexidas numa seta curva: o arco antigo não vale mais; a seta é gravada de novo, curva.
             if (restyled || ((dh - dt).Length >= 1e-4 && Math.Abs(r.Bend) >= 0.5))
             {
                 if (twin is not null) twin.Parent?.RemoveChild(twin);
-                var fresh2 = NewArrow(r, ppb, linePt, doc, ref nextId);
-                Replace(o, fresh2);
+                var fresh2 = ArrowPath.NeedsPair(r) ? Pair(r) : [NewArrow(r, ppb, linePt, doc, ref nextId)];
+                Replace(o, fresh2[0]);
+                foreach (var second in fresh2.Skip(1)) page.Add(second);
                 continue;
             }
             if (twin is not null) { kept.Add(twin.Id); keptObjects.Add(twin); }
@@ -2340,6 +2334,7 @@ public static class CdxCompat
         o.Set(PHeadCenter, BitConverter.GetBytes((short)Math.Round(size.Center * 100)));
         o.Set(PHeadWidth, BitConverter.GetBytes((short)Math.Round(size.Half * 100)));
         if (r.Kind is ArrowKind.Equilibrium or ArrowKind.EquilibriumFull or ArrowKind.Retrosynthesis) o.Set(PShaftSpacing, BitConverter.GetBytes((short)300));
+        if (r.Shift != 1) o.Set(PEquilibriumRatio, BitConverter.GetBytes((short)Math.Round(r.Shift * 100)));
         if (r.Kind == ArrowKind.Retrosynthesis) o.Set(PHeadType, BitConverter.GetBytes((short)3));
         if (r.Kind is ArrowKind.NoReaction or ArrowKind.NoReactionHash) o.Set(PNoGo, [(byte)(r.Kind == ArrowKind.NoReaction ? 2 : 3)]);
         if (r.Kind == ArrowKind.Dipole) o.Set(PDipole, []);   // marca sem conteúdo: com um byte, o outro editor não abre o arquivo

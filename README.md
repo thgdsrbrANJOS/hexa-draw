@@ -58,6 +58,7 @@ PowerPoint. Abre e salva arquivos CDX, para trocar desenhos com quem usa outros 
 
 - Ligações simples, duplas, triplas, cunhas, tracejadas (também na dupla e na tripla), onduladas, dativas e de Haworth; anéis, cadeias, cargas,
   radicais, pares de elétrons e destaques.
+- Equilíbrio deslocado para os produtos ou para os reagentes, com a seta menor no centro ou encostada num dos lados.
 - Encaixe de ângulo, guias inteligentes e setas do teclado para mover a seleção bem de leve (Shift para passos maiores).
 - **Tabela periódica completa** num clique, com os 118 elementos.
 - **Otimizar 2D** (Ctrl+Shift+K): arruma comprimentos, ângulos, anéis e metais com anéis hápticos.

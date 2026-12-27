@@ -35,8 +35,10 @@ public static partial class SelfTest
         foreach (var key in new[] { System.Windows.Input.Key.Delete, System.Windows.Input.Key.Left, System.Windows.Input.Key.Z, System.Windows.Input.Key.C })
             check(!main.HandleKeyForTest(key, ctrl: key is System.Windows.Input.Key.Z or System.Windows.Input.Key.C, typing: true), $"{key} foi tirada do texto");
         check(!main.HandleKeyForTest(System.Windows.Input.Key.Q, ctrl: true, alt: true, typing: true), "AltGr foi tratado como atalho");
-        // Trocar de ferramenta confirma o que foi escrito.
+        // Trocar de ferramenta deixa o texto aberto; confirmar guarda o que foi escrito.
         c.Tool = c.Tool == Tool.Select ? Tool.Single : Tool.Select;
+        check(c.IsEditingText, "o texto fechou ao trocar de ferramenta");
+        c.CommitEditors();
         check(!c.IsEditingText && c.Molecule.Shapes.Any(s => s.Kind == ShapeKind.Text && s.Text!.Contains("CN")), "o texto se perdeu ao trocar de ferramenta");
         // Reabrir e fechar sem mudar não altera o documento nem apaga o refazer.
         c.SelectAll();

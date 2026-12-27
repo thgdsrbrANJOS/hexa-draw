@@ -111,6 +111,7 @@ public sealed partial class MoleculeCanvas : Canvas
 
     public Molecule Molecule => _document.Molecule;
 
+    /// <summary>Trocar de ferramenta não fecha o texto em edição: o próximo clique na página confirma.</summary>
     public Tool Tool
     {
         get => _tool;
@@ -118,7 +119,6 @@ public sealed partial class MoleculeCanvas : Canvas
         {
             _tool = value;
             Services.Diagnostics.Action("tool " + value);
-            CommitEditors();
             Cursor = ToolCursor;
             InvalidateVisual();
         }
@@ -1232,7 +1232,10 @@ public sealed partial class MoleculeCanvas : Canvas
     /// <summary>Manda um símbolo para o texto ou rótulo em edição. Falso: não há nenhum aberto.</summary>
     internal bool InsertSymbol(string symbol) => (_noteEditor ?? _labelEditor)?.Insert(symbol) == true;
 
-    /// <summary>Confirma o texto que está sendo escrito: antes de salvar, copiar, exportar, desfazer, fechar ou trocar de ferramenta.</summary>
+    /// <summary>Devolve o teclado ao texto em edição, com o cursor onde estava (depois de usar um painel de ferramenta).</summary>
+    internal void FocusEditor() => (_noteEditor ?? _labelEditor)?.FocusText();
+
+    /// <summary>Confirma o texto que está sendo escrito: antes de salvar, copiar, exportar, desfazer ou fechar.</summary>
     public void CommitEditors()
     {
         _noteEditor?.Close(true);

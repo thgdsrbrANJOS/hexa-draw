@@ -78,6 +78,7 @@ public static partial class SelfTest
                 ThemeManager.Apply(mode);
                 L.SetEnglish(english);
                 await SnapFlyout(main.SymbolsFlyout, () => { }, Path.Combine(folder, $"simbolos-{mode}.png"));
+                await SnapFlyout(main.ArrowsFlyout, () => { }, Path.Combine(folder, $"setas-{mode}.png"));
                 await SnapFlyout(main.GlasswareFlyout, () => main.GlasswareFlyout.ShowCategory(Glassware.LightCategory), Path.Combine(folder, $"biblioteca-luz-{mode}.png"));
                 Snapshot(main, Path.Combine(folder, $"janela-{mode}.png"));
             }

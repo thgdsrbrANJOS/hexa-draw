@@ -25,6 +25,9 @@ public sealed partial class MoleculeCanvas
     public ArrowKind ArrowKind { get; set; } = ArrowKind.Reaction;
     public ArrowHead ArrowHead { get; set; } = ArrowHead.Standard;
     public double ArrowBend { get; set; }
+    /// <summary>Equilíbrio deslocado: a proporção entre as duas setas e o lado da menor na página (−1 esquerda, 0 centro, 1 direita).</summary>
+    public double ArrowRatio { get; set; } = 1;
+    public int ArrowSide { get; set; }
 
     private const double HandleRadius = 0.24;
 
@@ -136,7 +139,7 @@ public sealed partial class MoleculeCanvas
     /// <summary>Seta nova com o tipo do painel.</summary>
     private Arrow NewArrow(Point a, Point b) => new()
     {
-        X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y, Kind = ArrowKind, Head = ArrowHead, Bend = ArrowBend,
+        X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y, Kind = ArrowKind, Head = ArrowHead, Bend = ArrowBend, Ratio = ArrowRatio, ShortSide = ArrowSide,
     };
 
     /// <summary>Alças da seta selecionada e, enquanto arrasta, o ângulo ao lado do mouse.</summary>

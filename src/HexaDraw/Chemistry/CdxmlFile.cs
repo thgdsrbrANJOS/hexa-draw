@@ -211,7 +211,8 @@ public static class CdxmlFile
             }
         }
 
-        foreach (var r in mol.Arrows)
+        // A seta menor encostada num lado e as pontas cheias de tamanhos diferentes não existem no formato: vão como duas setas.
+        foreach (var r in mol.Arrows.SelectMany(r => r.Shift != 1 && ArrowPath.NeedsPair(r) ? ArrowPath.Pair(r, style.LineWidth * (r.Width ?? 1) / style.BondLength) : [r]))
         {
             var arrow = ++id;
             // O gráfico simples é para os programas antigos; os atuais leem o objeto de seta e pulam o gráfico.
@@ -297,6 +298,7 @@ public static class CdxmlFile
             new XAttribute("ArrowheadCenterSize", I(r.EffectiveHead.Center * 100)),
             new XAttribute("ArrowheadWidth", I(r.EffectiveHead.Half * 100)));
         if (r.Kind is ArrowKind.Equilibrium or ArrowKind.EquilibriumFull or ArrowKind.Retrosynthesis) e.Add(new XAttribute("ArrowShaftSpacing", "300"));
+        if (r.Shift != 1) e.Add(new XAttribute("ArrowEquilibriumRatio", I(r.Shift * 100)));
         if (r.Kind is ArrowKind.NoReaction or ArrowKind.NoReactionHash) e.Add(new XAttribute("NoGo", r.Kind == ArrowKind.NoReaction ? "Cross" : "Hash"));
         if (r.Kind == ArrowKind.Dipole) e.Add(new XAttribute("Dipole", "yes"));
         e.Add(new XAttribute("Head3D", P3(head)), new XAttribute("Tail3D", P3(tail)));
@@ -582,6 +584,7 @@ public static class CdxmlFile
             X1 = tail.X, Y1 = tail.Y, X2 = head.X, Y2 = head.Y, Kind = kind, Color = color,
             Head = type switch { "Hollow" => ArrowHead.Hollow, "Angle" when kind != ArrowKind.Retrosynthesis => ArrowHead.Open, _ => Number(e.Attribute("HeadSize")) >= 1500 ? ArrowHead.Large : ArrowHead.Standard },
         };
+        if (arrow.IsEquilibrium && Number(e.Attribute("ArrowEquilibriumRatio")) is > 0 and < 100000 and var ratio) arrow.Ratio = ratio / 100;
         // Seta curva: dos dois lados possíveis, o que passa pelo meio do arco do arquivo.
         var sweep = Number(e.Attribute("AngularSize"));
         if (Math.Abs(sweep) >= 1 && arrow.CanBend && Numbers((string?)e.Attribute("Center3D")) is { Length: >= 2 } c)

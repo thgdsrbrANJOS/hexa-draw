@@ -14,7 +14,7 @@ namespace HexaDraw;
 /// </summary>
 public partial class MainWindow
 {
-    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _ratioMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem, _stereoItem, _isotopeMenu, _coordinateItem, _aromaticMenu, _hydrogenMenu;
+    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _ratioMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem, _stereoItem, _isotopeMenu, _coordinateItem, _shiftMenu, _aromaticMenu, _hydrogenMenu;
 
     private void BuildSelectionMenus(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
     {
@@ -38,6 +38,7 @@ public partial class MainWindow
         {
             (r.X1, r.Y1, r.X2, r.Y2) = (r.X2, r.Y2, r.X1, r.Y1);
             r.Bend = -r.Bend;   // a curva continua do mesmo lado depois de trocar as pontas
+            r.Anchor = -r.Anchor;   // e a seta menor do equilíbrio, no mesmo lugar
         }, "Sentido das setas invertido.", "Arrow direction reversed."), "\uE8CB"));
         _arrowMenu.Items.Add(item("Pontas nos dois lados", "Heads on both ends", "", (_, _) => ArrowEdit(r => r.Kind = ArrowKind.Resonance,
             "Setas com ponta nos dois lados.", "Arrows with heads on both ends."), "\uE8AB"));
@@ -56,6 +57,26 @@ public partial class MainWindow
         })
             kinds.Items.Add(item(pt, en, "", (_, _) => ArrowEdit(r => { r.Kind = kind; if (!r.CanBend) r.Bend = 0; }, $"Tipo: {pt}.", $"Type: {en}."), ""));
         _arrowMenu.Items.Add(kinds);
+        // Equilíbrio deslocado: quanto e para que lado, e onde fica a seta menor. O Tag diz o que marcar ao abrir.
+        _shiftMenu = item("Deslocamento do equilíbrio", "Equilibrium shift", "", (_, _) => { }, "");
+        void Ratio(double ratio, string pt, string en)
+        {
+            var choice = item(pt, en, "", (_, _) => ShiftEdit(r => r.Ratio = ratio, $"Equilíbrio: {pt}.", $"Equilibrium: {en}."), "");
+            choice.Tag = ratio;
+            _shiftMenu.Items.Add(choice);
+        }
+        Ratio(1, "Setas iguais", "Equal arrows");
+        foreach (var n in new[] { 1.5, 2.5, 5, 10 }) Ratio(n, FormattableString.Invariant($"Para os produtos, {n}×").Replace('.', ','), FormattableString.Invariant($"Toward the products, {n}×"));
+        foreach (var n in new[] { 1.5, 2.5, 5, 10 }) Ratio(1 / n, FormattableString.Invariant($"Para os reagentes, {n}×").Replace('.', ','), FormattableString.Invariant($"Toward the reactants, {n}×"));
+        _shiftMenu.Items.Add(item("Personalizado…", "Custom…", "", (_, _) => AskShift(), ""));
+        _shiftMenu.Items.Add(new Separator());
+        foreach (var (side, pt, en) in new[] { (0, "Seta menor no centro", "Shorter arrow centered"), (-1, "Seta menor à esquerda", "Shorter arrow on the left"), (1, "Seta menor à direita", "Shorter arrow on the right") })
+        {
+            var choice = item(pt, en, "", (_, _) => ShiftEdit(r => r.ShortSide = side, $"{pt}.", $"{en}."), "");
+            choice.Tag = side;
+            _shiftMenu.Items.Add(choice);
+        }
+        _arrowMenu.Items.Add(_shiftMenu);
         var heads = item("Ponta", "Head", "", (_, _) => { }, "");
         foreach (var (head, pt, en) in new (ArrowHead, string, string)[]
         {
@@ -347,6 +368,18 @@ public partial class MainWindow
             : view == MoleculeCanvas.HydrogenView.Hidden ? L.T("Hidrogênios escondidos.", "Hydrogens hidden.") : L.T("Hidrogênios à vista.", "Hydrogens shown.");
     }
 
+    private void ShiftEdit(Action<Arrow> change, string pt, string en) => ArrowEdit(r => { if (r.IsEquilibrium) change(r); }, pt, en);
+
+    internal MenuItem ShiftMenuForTest => _shiftMenu!;
+
+    private void AskShift()
+    {
+        var text = Dialog.Prompt(this, L.T("Deslocamento do equilíbrio", "Equilibrium shift"), L.T("Seta de ida e seta de volta, como 3:1 (para os produtos) ou 1:3 (para os reagentes), até 10:1:", "Forward and reverse arrows, such as 3:1 (toward the products) or 1:3 (toward the reactants), up to 10:1:"), "3:1");
+        if (text is null) return;
+        if (ShapeRatio.Parse(text) is { } p) ShiftEdit(r => r.Ratio = Math.Clamp(p.W / p.H, 0.1, 10), $"Equilíbrio: {ShapeRatio.Text(p)}.", $"Equilibrium: {ShapeRatio.Text(p)}.");
+        else Dialog.Warn(this, L.T("Proporção não reconhecida", "Ratio not recognized"), L.T("Escreva dois números maiores que zero separados por dois-pontos, como 3:1.", "Type two numbers greater than zero separated by a colon, such as 3:1."));
+    }
+
     private void ArrowEdit(Action<Arrow> change, string pt, string en) { if (Canvas.ApplyFormat(arrow: change)) StatusText.Text = L.T(pt, en); }
     private void ShapeEdit(Action<Shape> change, string pt, string en) { if (Canvas.ApplyFormat(shape: s => { if (!Glassware.IsApparatus(s) && !Hoses.IsHose(s)) change(s); })) StatusText.Text = L.T(pt, en); }
     private void AtomEdit(Action<Atom> change, string pt, string en) { if (Canvas.ApplyFormat(atom: change)) StatusText.Text = L.T(pt, en); }
@@ -370,6 +403,14 @@ public partial class MainWindow
         if (_hydrogenMenu.Items[2] is MenuItem hide) hide.IsEnabled = canHide;
         _bondMenu!.Visibility = V(bonds.Count > 0 && c.SelectedArrows.Count == 0 && c.SelectedShapes.Count == 0);
         _arrowMenu!.Visibility = V(c.SelectedArrows.Count > 0);
+        var balances = c.SelectedArrows.Where(r => r.IsEquilibrium).ToList();
+        _shiftMenu!.Visibility = V(balances.Count > 0);
+        foreach (var m in _shiftMenu.Items.OfType<MenuItem>())
+        {
+            if (m.Tag is double ratio) m.IsChecked = balances.Count > 0 && balances.All(r => Math.Abs(r.Shift / ratio - 1) < 0.01);
+            // Com as duas iguais não há seta menor para mudar de lugar.
+            if (m.Tag is int side) (m.IsEnabled, m.IsChecked) = (balances.Any(r => r.Shift != 1), balances.Any(r => r.Shift != 1) && balances.All(r => r.ShortSide == side));
+        }
         _shapeMenu!.Visibility = V(plainShapes);
         _bracketMenu!.Visibility = V(c.SelectedShapes.Any(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens));
         var cycle = c.SelectedShapes.Count == 1 && CatalyticCycle.Converts(c.SelectedShapes.First()) ? c.SelectedShapes.First() : null;

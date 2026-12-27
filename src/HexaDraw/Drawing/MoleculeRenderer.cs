@@ -1582,14 +1582,16 @@ public static partial class MoleculeRenderer
                     var u = b - a; u.Normalize();
                     var n = new Vector(-u.Y, u.X);
                     var half = arrow.Kind == ArrowKind.Equilibrium;
-                    // Nas meias setas a ponta passa 1,5 grossura do fim da haste, como no formato CDX.
-                    var over = half ? u * pen.Thickness * 1.5 : new Vector();
-                    var top = new List<Point> { a - n * gap, b - n * gap + over };
-                    var bottom = new List<Point> { b + n * gap, a + n * gap - over };
-                    Shaft(dc, pen, top, headLength, arrow.Head);
-                    Head(dc, pen, top, headLength, headHalf, arrow.Head, half ? -1 : 0, notch);
-                    Shaft(dc, pen, bottom, headLength, arrow.Head);
-                    Head(dc, pen, bottom, headLength, headHalf, arrow.Head, half ? -1 : 0, notch);
+                    var (ahead, back) = ArrowPath.Equilibrium(arrow, pen.Thickness / k);
+                    var top = new List<Point> { new Point(ahead.Tail.X * k, ahead.Tail.Y * k) - n * gap, new Point(ahead.Tip.X * k, ahead.Tip.Y * k) - n * gap };
+                    var bottom = new List<Point> { new Point(back.Tail.X * k, back.Tail.Y * k) + n * gap, new Point(back.Tip.X * k, back.Tip.Y * k) + n * gap };
+                    foreach (var line in new[] { top, bottom })
+                    {
+                        // Setas cheias: a menor encolhe a própria ponta, como uma seta simples desse tamanho.
+                        var fit = half ? 1 : Math.Min(1, (line[1] - line[0]).Length * 2 / 3 / Math.Max(1e-9, headLength));
+                        Shaft(dc, pen, line, headLength * fit, arrow.Head);
+                        Head(dc, pen, line, headLength * fit, headHalf * fit, arrow.Head, half ? -1 : 0, notch);
+                    }
                     return;
                 }
             case ArrowKind.Retrosynthesis:

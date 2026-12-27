@@ -152,6 +152,13 @@ public sealed class Arrow
     public ArrowKind Kind { get; set; }
     public ArrowHead Head { get; set; }
     public double Bend { get; set; }
+    /// <summary>
+    /// Equilíbrio deslocado: comprimento da seta de ida dividido pelo da volta. 1 = iguais; 2 = a ida tem o dobro (para os
+    /// produtos); 0,5 = a volta tem o dobro (para os reagentes). A mais longa ocupa o comprimento todo.
+    /// </summary>
+    public double Ratio { get; set; } = 1;
+    /// <summary>Onde fica a seta menor do equilíbrio deslocado: 0 = no meio, −1 = junto da cauda da ida, 1 = junto da ponta dela.</summary>
+    public int Anchor { get; set; }
     public int Group { get; set; }
     public string? Color { get; set; }
     public double? Width { get; set; }
@@ -171,12 +178,26 @@ public sealed class Arrow
     /// </summary>
     public ArrowHeadSize EffectiveHead => OwnHead ?? (Head == ArrowHead.Large ? new ArrowHeadSize(16, 4, 14) : new ArrowHeadSize(10, 2.5, 8.75));
 
+    public bool IsEquilibrium => Kind is ArrowKind.Equilibrium or ArrowKind.EquilibriumFull;
+
+    /// <summary>Deslocamento que vale: só no equilíbrio e até 10 vezes para cada lado.</summary>
+    public double Shift => IsEquilibrium && double.IsFinite(Ratio) && Ratio > 0 ? Math.Clamp(Ratio, 0.1, 10) : 1;
+
+    /// <summary>A posição da seta menor como se vê na página: −1 = à esquerda (ou em cima, na vertical), 0 = no centro, 1 = à direita.</summary>
+    public int ShortSide
+    {
+        get => Shift == 1 ? 0 : Math.Sign(Anchor) * (PointsRight ? 1 : -1);
+        set => Anchor = Math.Sign(value) * (PointsRight ? 1 : -1);
+    }
+
+    private bool PointsRight => Math.Abs(X2 - X1) > 1e-6 ? X2 > X1 : Y2 >= Y1;
+
     /// <summary>Setas duplas (equilíbrio, retrossíntese) ficam retas: a curva vale para as simples.</summary>
     public bool CanBend => Kind is ArrowKind.Reaction or ArrowKind.Half or ArrowKind.Resonance or ArrowKind.NoReaction or ArrowKind.NoReactionHash or ArrowKind.Dipole;
 
     public Arrow Clone() => new()
     {
-        X1 = X1, Y1 = Y1, X2 = X2, Y2 = Y2, Kind = Kind, Head = Head, Bend = Bend, Group = Group, Color = Color, Width = Width, CdxId = CdxId, HeadSize = HeadSize,
+        X1 = X1, Y1 = Y1, X2 = X2, Y2 = Y2, Kind = Kind, Head = Head, Bend = Bend, Ratio = Ratio, Anchor = Anchor, Group = Group, Color = Color, Width = Width, CdxId = CdxId, HeadSize = HeadSize,
     };
 }
 
