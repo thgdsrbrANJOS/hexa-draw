@@ -50,8 +50,15 @@ public sealed class SetupWindow : Window
     public sealed record SystemCheck(string Pt, string En, string ValuePt, string ValueEn, CheckState State, string? Link = null);
     public enum CheckState { Ok, Optional, Problem }
 
-    /// <summary>Precisa mostrar? (termos ainda não aceitos nesta versão).</summary>
-    public static bool Needed => Settings.Current.TermsAccepted < TermsVersion;
+    /// <summary>
+    /// Precisa mostrar? Só na primeira vez: quem nunca aceitou os termos neste computador. Depois de atualizar o
+    /// programa a janela da instalação não aparece mais — se os termos mudaram, quem avisa é a faixa no alto da
+    /// janela principal (<see cref="MainWindow.CheckTerms"/>), sem interromper o trabalho.
+    /// </summary>
+    public static bool Needed => Settings.Current.TermsAccepted == 0;
+
+    /// <summary>Os termos mudaram desde o que a pessoa aceitou (mas ela já usa o programa).</summary>
+    public static bool TermsChanged => Settings.Current.TermsAccepted is > 0 and < TermsVersion;
 
     public SetupWindow()
     {
@@ -178,7 +185,7 @@ public sealed class SetupWindow : Window
         Bullets(p,
             ("Instalado só para o seu usuário, sem pedir senha de administrador.", "Installed for your user only, without an administrator password."),
             ("Avisa quando há versão nova, se você quiser (dá para desligar depois em Configurações).", "Tells you about new versions if you want (you can turn this off later in Settings)."),
-            ("Desinstala por Configurações > Aplicativos do Windows ou pelo atalho \"Desinstalar HexaDraw\" na pasta do programa.", "Uninstalls from Windows Settings > Apps or from the \"Uninstall HexaDraw\" shortcut in the program folder."));
+            ("Desinstala por Configurações > Aplicativos do Windows ou pelo uninstall.exe, na pasta do programa (current).", "Uninstalls from Windows Settings > Apps or with uninstall.exe, in the program folder (current)."));
         return p;
     }
 

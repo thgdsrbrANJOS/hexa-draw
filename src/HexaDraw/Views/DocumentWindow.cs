@@ -20,6 +20,9 @@ public sealed class DocumentWindow : Border
 {
     public const double TitleHeight = 32;
 
+    /// <summary>Nasceu antes de a área de trabalho ter tamanho: o primeiro layout dá o tamanho de verdade.</summary>
+    internal bool NeedsInitialBounds { get; set; }
+
     private readonly TextBlock _title = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Border _titleBar = new() { Height = TitleHeight, CornerRadius = new CornerRadius(8, 8, 0, 0) };
     private readonly Border _activeMark = new() { Height = 2, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(8, 8, 0, 0) };
@@ -110,10 +113,15 @@ public sealed class DocumentWindow : Border
         buttons.Children.Add(minimize);
         buttons.Children.Add(_maximizeButton);
         buttons.Children.Add(close);
+        _embeddedBadge.SetResourceReference(BackgroundProperty, "B.AccentSoft");
+        _embeddedBadgeText.SetResourceReference(TextBlock.ForegroundProperty, "B.AccentSoftText");
+        _embeddedBadge.Child = _embeddedBadgeText;
         var titleDock = new DockPanel();
         DockPanel.SetDock(buttons, Dock.Right);
         titleDock.Children.Add(buttons);
         titleDock.Children.Add(icon);
+        DockPanel.SetDock(_embeddedBadge, Dock.Right);
+        titleDock.Children.Add(_embeddedBadge);
         titleDock.Children.Add(_title);
 
         // A barra inteira é a alça de arrastar (um Thumb por baixo dos botões).
@@ -172,10 +180,19 @@ public sealed class DocumentWindow : Border
         // Clicar em qualquer ponto ativa a janela.
         PreviewMouseDown += (_, _) => ActivateRequested?.Invoke(this);
         Document.Changed += UpdateTitle;
-        L.Changed += () => { UpdateTitle(); UpdateMaximizeButton(); };
+        L.Changed += OnLanguage;
         ApplyView();
         UpdateTitle();
         SetActive(false);
+    }
+
+    private void OnLanguage() { UpdateTitle(); UpdateMaximizeButton(); }
+
+    /// <summary>A janela saiu do programa: deixa de ouvir a troca de idioma, senão ficaria na memória até o fim.</summary>
+    internal void Detach()
+    {
+        L.Changed -= OnLanguage;
+        Document.Changed -= UpdateTitle;
     }
 
     public DrawingDocument Document { get; }
@@ -321,7 +338,14 @@ public sealed class DocumentWindow : Border
         style.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "B.TextMuted");
         _title.Inlines.Add(style);
         ToolTip = Document.FilePath;
+        // Objeto do Word ou do PowerPoint: o selo lembra que o desenho é salvo direto lá, e não num arquivo.
+        var host = Document.Embedded?.HostApp;
+        _embeddedBadge.Visibility = host is null ? Visibility.Collapsed : Visibility.Visible;
+        _embeddedBadgeText.Text = host is null ? "" : L.T($"salvo direto no {host}", $"saved straight into {host}");
     }
+
+    private readonly TextBlock _embeddedBadgeText = new() { FontSize = 10.5 };
+    private readonly Border _embeddedBadge = new() { CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 1, 8, 1), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
 
     private void UpdateMaximizeButton()
     {

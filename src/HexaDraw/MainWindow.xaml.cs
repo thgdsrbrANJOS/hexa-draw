@@ -58,14 +58,20 @@ public partial class MainWindow : Window
         SetupStartScreen();
         SetupResponsive();
         // O Windows está desligando ou saindo da conta: guarda tudo nos recentes antes de qualquer pergunta.
-        if (Application.Current is { } app) app.SessionEnding += (_, _) => { foreach (var w in Workspace.Windows) RecentDrawings.Save(w.Document); };
+        if (Application.Current is { } app) app.SessionEnding += (_, _) => SaveAllToRecents();
 
         var english = L.IsEnglish;
         (english ? EnButton : PtButton).IsChecked = true;
         (ThemeManager.IsDark ? DarkButton : LightButton).IsChecked = true;
 
         StateChanged += (_, _) => { UpdateMaximizeButton(); UpdateMaximizedMargin(); };
-        Closed += (_, _) => { _updateWindow?.CloseForGood(); if (_restartOnClose && Environment.ProcessPath is { } exe) try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false }); } catch { } };
+        Closed += (_, _) =>
+        {
+            _updateWindow?.CloseForGood();
+            if (!_restartOnClose || Environment.ProcessPath is not { } exe) return;
+            SingleInstance.Stop();   // antes de abrir a cópia nova: senão ela acharia esta ainda de pé e fecharia
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false }); } catch { }
+        };
         SizeChanged += (_, _) => UpdateMaximizedMargin();
         PreviewKeyDown += OnPreviewKeyDown;
         // Os botões e as abas não tiram o foco da caixa de texto: um clique neles confirma antes o que foi escrito.
@@ -75,6 +81,8 @@ public partial class MainWindow : Window
         };
         Closing += OnClosing;
         L.Changed += OnLanguageChanged;
+        // A cor da aba é mais fraca no tema escuro: ao trocar de tema, os pincéis são refeitos.
+        ThemeManager.Changed += () => { SyncDocTabs(); SyncSetPanel(rebuild: true); };
 
         UpdateMaximizeButton();
         SelectTool(Tool.Single);
@@ -106,6 +114,20 @@ public partial class MainWindow : Window
         yield return new PreloadStep(L.T("menus do botão direito e de organizar", "right-click and arrange menus"), () => { WarmMenus(); return Task.CompletedTask; });
         yield return new PreloadStep(L.T("janela 3D, campo de força e renderizador", "3D window, force field and renderer"), () => { _viewer3D.Warm(Inorganic.Build("ferrocene")!); return Task.CompletedTask; }, 2);
         yield return Start;
+        yield return SetPanel;
+        yield return new Infrastructure.Dependencies.Preload();
+        yield return Views.DonateWindow.Shared;
+        yield return new PreloadStep(L.T("conjuntos de documentos, salvamento automático e abas coloridas", "document sets, AutoSave and colored tabs"), () =>
+        {
+            // Lê e grava um conjunto de mentira: o primeiro "Salvar conjunto" não espera nada carregar.
+            var demo = Chemistry.SmilesReader.Read("c1ccccc1");
+            var json = Chemistry.DocumentFile.SerializeSet([new Chemistry.DocumentFile.SetItem("a", demo, DrawingStyle.Acs1996, Views.TabColors.All[0].Hex)]);
+            _ = Chemistry.DocumentFile.IsSet(json);
+            _ = Chemistry.DocumentFile.DeserializeSet(json);
+            _ = Chemistry.DocumentFile.ReadTabColor(json);
+            foreach (var (hex, _, _) in Views.TabColors.All) _ = Views.TabColors.Brush(hex);
+            return Task.CompletedTask;
+        });
         yield return new PreloadStep(L.T("cópia para o Word (vetor EMF e CDX)", "copy to Word (EMF vector and CDX)"), () =>
         {
             // Aquece o GDI+ e o gravador de CDX: o primeiro Ctrl+C não espera nada carregar.
@@ -323,17 +345,75 @@ public partial class MainWindow : Window
 
     /// <summary>Fecha uma janela, perguntando antes se houver alterações. Devolve false se o usuário cancelou.</summary>
     internal void CloseForTest(DocumentWindow w) => CloseDocument(w);
+    internal void ShowStartForTest() => StartTab.IsChecked = true;
 
     internal bool CloseDocument(DocumentWindow w)
     {
         Workspace.Activate(w);
         w.Canvas.CommitEditors();
-        if (w.Document.Embedded is not null) { CloseEmbeddedWindow(w); return true; }
+        if (w.Document.Embedded is not null) return CloseEmbeddedWindow(w);
+        if (w.Document.Set is { } set)
+        {
+            // O arquivo é do conjunto inteiro: fechar um documento não pode tirá-lo de lá sem a pessoa saber.
+            if (set.Documents.Count <= 1) return CloseWholeSet(set);
+            var name = w.Document.DisplayName;
+            return Dialog.Show(this, L.T("Fechar o conjunto ou só tirar o documento?", "Close the set or just take the document out?"),
+                L.T($"\"{name}\" faz parte do conjunto \"{set.DisplayName}\", que é um arquivo só. Dá para fechar o conjunto inteiro ou excluir este documento dele (ele continua nos desenhos recentes).",
+                    $"\"{name}\" belongs to the set \"{set.DisplayName}\", which is a single file. You can close the whole set or delete this document from it (it stays in the recent drawings)."),
+                DialogKind.Question,
+                [L.T("Fechar o conjunto", "Close the set"), L.T("Excluir do conjunto", "Delete from the set"), L.T("Cancelar", "Cancel")], 0, 2) switch
+            {
+                0 => CloseWholeSet(set),
+                1 => DeleteFromSet(w.Document),
+                _ => false,
+            };
+        }
         if (!ConfirmDiscard(w)) return false;
-        RecentDrawings.Save(w.Document);   // mesmo com "Não salvar", o desenho fica nos recentes da tela inicial
-        Workspace.Remove(w);
+        CloseNow(w);
         return true;
     }
+
+    /// <summary>Fecha a janela de um desenho solto sem perguntar. Mesmo com "Não salvar", ele fica nos recentes.</summary>
+    private void CloseNow(DocumentWindow w)
+    {
+        RecentDrawings.Save(w.Document);
+        _autosaved.Remove(w.Document);
+        Workspace.Remove(w);
+        SyncSetPanel(rebuild: true);
+        SyncDocTabs();
+    }
+
+    /// <summary>
+    /// Pergunta tudo o que falta salvar antes de fechar qualquer coisa: cancelar na última pergunta não pode encontrar os
+    /// primeiros desenhos já fechados. Um conjunto é uma pergunta só. False: a pessoa cancelou.
+    /// </summary>
+    private bool ConfirmCloseAll()
+    {
+        foreach (var set in _sets.ToList())
+        {
+            if (set.IsDirty && Workspace.Windows.FirstOrDefault(x => x.Document.Set == set) is { } first) { Workspace.Activate(first); DrawTab.IsChecked = true; }
+            if (!ConfirmDiscardSet(set)) return false;
+        }
+        foreach (var w in Workspace.Windows.ToList())
+        {
+            if (w.Document.Set is not null || w.Document.Embedded is not null || !w.Document.IsDirty || w.Document.Molecule.IsEmpty) continue;
+            Workspace.Activate(w);
+            DrawTab.IsChecked = true;
+            if (!ConfirmDiscard(w)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Guarda nos recentes tudo o que está aberto (um cartão por conjunto).</summary>
+    private void SaveAllToRecents()
+    {
+        foreach (var set in _sets) RecentDrawings.SaveSet(set);
+        foreach (var w in Workspace.Windows) if (w.Document.Set is null) RecentDrawings.Save(w.Document);
+    }
+
+    /// <summary>A janela é um desenho novo em branco, que pode receber o arquivo aberto em vez de sobrar vazia?</summary>
+    private static bool IsBlank(DocumentWindow w) =>
+        w.Document is { Molecule.IsEmpty: true, IsDirty: false, FilePath: null, Set: null, Embedded: null };
 
     private void OnCascade(object sender, RoutedEventArgs e) => Workspace.CascadeAll();
 
@@ -346,7 +426,7 @@ public partial class MainWindow : Window
     {
         Start.NewRequested += () =>
         {
-            if (Workspace.Active is not { } a || !a.Document.Molecule.IsEmpty || a.Document.FilePath is not null) NewDocument();
+            if (Workspace.Active is not { } a || !a.Document.Molecule.IsEmpty || a.Document.FilePath is not null || a.Document.Set is not null || a.Document.Embedded is not null) NewDocument();
             DrawTab.IsChecked = true;
         };
         Start.OpenRequested += () => OnOpen(this, new RoutedEventArgs());
@@ -356,6 +436,9 @@ public partial class MainWindow : Window
         _autosave.Start();
         // A tela inicial sempre aparece ao abrir o programa sem arquivo (a opção de escondê-la saiu na 1.7).
         if (!Services.Ole.OleServer.LaunchedForEmbedding) StartTab.IsChecked = true;
+        SetupSets();
+        SetupAutoSave();
+        SetupTray();
         SetupEmbedding();
         SetupUpdates();
         SetupIntegration();
@@ -370,14 +453,14 @@ public partial class MainWindow : Window
             var d = w.Document;
             if (d.Molecule.IsEmpty || (_autosaved.TryGetValue(d, out var rev) && rev == d.Revision)) continue;
             if (!_autosaved.ContainsKey(d) && !d.IsDirty) continue;   // arquivo recém-aberto, sem mudanças
-            RecentDrawings.Save(d);
-            _autosaved[d] = d.Revision;
+            RecentDrawings.Save(d);   // documento de conjunto: guarda o conjunto inteiro, uma vez
+            foreach (var x in d.Set?.Documents ?? [d]) _autosaved[x] = x.Revision;
         }
     }
 
     internal void OpenRecent(RecentEntry entry)
     {
-        var open = Workspace.Windows.FirstOrDefault(w => w.Document.RecoveryId == entry.Id);
+        var open = Workspace.Windows.FirstOrDefault(w => (w.Document.Set is { } s ? s.RecoveryId : w.Document.RecoveryId) == entry.Id);
         if (open is not null) { Workspace.Activate(open); DrawTab.IsChecked = true; return; }
         try
         {
@@ -399,7 +482,9 @@ public partial class MainWindow : Window
                 if (useFile)
                 {
                     OpenFile(saved);
-                    if (Workspace.Active is { } w && string.Equals(w.Document.FilePath, saved, StringComparison.OrdinalIgnoreCase))
+                    if (Workspace.Active?.Document.Set is { } set && string.Equals(set.FilePath, saved, StringComparison.OrdinalIgnoreCase))
+                        set.RecoveryId ??= entry.Id;
+                    else if (Workspace.Active is { } w && string.Equals(w.Document.FilePath, saved, StringComparison.OrdinalIgnoreCase))
                     {
                         w.Document.RecoveryId ??= entry.Id;
                         _autosaved[w.Document] = w.Document.Revision;
@@ -427,10 +512,25 @@ public partial class MainWindow : Window
     private void OpenSnapshot(RecentEntry entry, bool asCopy)
     {
         {
-            var mol = RecentDrawings.Read(entry, out var style);
             var path = !asCopy && entry.FilePath is { } p && File.Exists(p) ? p : null;
+            // Outra aba já está com esse arquivo aberto: a recuperação abre como cópia, para as duas não gravarem por cima.
+            if (path is not null && FindOpen(path) is not null) path = null;
+            if (entry.IsSet)
+            {
+                var opened = OpenSet(RecentDrawings.ReadSet(entry), path);
+                if (path is null) opened.CustomName = entry.Name;
+                opened.RecoveryId = entry.Id;
+                if (entry.Unsaved || path is null) foreach (var d in opened.Documents) d.IsDirty = true;
+                OnDocumentChanged();
+                SyncSetPanel(rebuild: true);
+                SyncDocTabs();
+                return;
+            }
+            var mol = RecentDrawings.Read(entry, out var style);
+            // Cartão de um documento só cujo arquivo é um conjunto: salvar por cima apagaria os outros documentos.
+            if (path is not null && path.EndsWith(DocumentFile.Extension, StringComparison.OrdinalIgnoreCase) && DocumentFile.IsSet(File.ReadAllText(path))) path = null;
             DocumentWindow target;
-            if (Workspace.Active is { } active && active.Document.Molecule.IsEmpty && !active.Document.IsDirty && active.Document.FilePath is null)
+            if (Workspace.Active is { } active && IsBlank(active))
             {
                 active.Document.Style = style;
                 active.Document.Replace(mol, path);
@@ -439,7 +539,11 @@ public partial class MainWindow : Window
             }
             else target = NewDocument(mol, path, style);
             target.Document.RecoveryId = entry.Id;
+            target.Document.TabColor = DocumentFile.ReadTabColor(File.ReadAllText(entry.DataPath));
+            // Desenho sem arquivo com nome dado pela pessoa: o nome volta junto.
+            if (path is null && entry.Number == 0 && entry.Name.Length > 0) target.Document.CustomName = entry.Name;
             target.Document.IsDirty = entry.Unsaved || path is null;
+            target.RefreshTitle();
             _autosaved[target.Document] = target.Document.Revision;
             OnActiveWindowChanged(target);
             DrawTab.IsChecked = true;
@@ -461,6 +565,9 @@ public partial class MainWindow : Window
         DragLengthSwitch.IsChecked = MoleculeCanvas.BondLengthFromDrag = s.BondLengthFromDrag;
         (s.ExportLook switch { "screen" => LookScreen, "light" => LookLight, _ => LookAsk }).IsChecked = true;
         (s.SaveFormat == "hxd" ? SaveHxd : SaveCdx).IsChecked = true;
+        KeepRunningSwitch.IsChecked = s.KeepRunning;
+        ShowRightPanel(s.RightPanelOpen);
+        SetPanel.SetOpen(s.SetPanelOpen);
     }
 
     private void OnViewSettingChanged(object sender, RoutedEventArgs e)
@@ -1111,7 +1218,8 @@ public partial class MainWindow : Window
                 Item("Recortar", "Cut", "Ctrl+X", OnCut, "\uE8C6"),
                 Item("Copiar como SMILES", "Copy as SMILES", "", (_, _) => { var m = CurrentSelectionOrAll(); if (m.Atoms.Count == 0) StatusText.Text = L.T("Não há molécula para escrever em SMILES.", "There is no molecule to write as SMILES."); else { try { Clipboard.SetText(Smiles.Write(m)); StatusText.Text = L.T("SMILES copiado.", "SMILES copied."); } catch (Exception ex) { StatusText.Text = L.T("Não foi possível copiar: ", "Could not copy: ") + ex.Message; } } }, ""),
                 Item("Colar", "Paste", "Ctrl+V", OnPaste, "\uE77F"),
-                Item("Excluir", "Delete", "Del", (_, _) => Canvas.DeleteSelection(), "\uE74D"),
+                Item("Duplicar", "Duplicate", "Ctrl+D", (_, _) => Duplicate(), "\uE8C8"),
+                Item("Excluir", "Delete", "Del", (_, _) => Canvas.DeleteSelection(bondOnly: true), "\uE74D"),
                 new Separator(),
                 Item("Selecionar tudo", "Select all", "Ctrl+A", (_, _) => { SelectTool(Tool.Select); Canvas.SelectAll(); }, "\uE8B3"),
                 Item("Identificar no PubChem", "Identify on PubChem", "", OnIdentify, "\uE721"),
@@ -1163,6 +1271,7 @@ public partial class MainWindow : Window
         if (DocTabs is not null) SyncDocTabs();
         Title = $"{_document.DisplayName} - HexaDraw";
         StyleStatus.Text = $"{_document.Style.Name} · {_document.Style.BondLength * 72 / 96:0.#} pt";
+        if (SetPanel is not null) SyncSetPanel();
         UpdateProperties();
     }
 
@@ -1531,7 +1640,7 @@ public partial class MainWindow : Window
 
     private void OnOpenPubChem(object sender, RoutedEventArgs e)
     {
-        if (_lastCompound is null) return;
+        if (_lastCompound is null || !RequireWebView()) return;
         Browser.Navigate(_lastCompound.PageUrl);
         WebTab.IsChecked = true;
     }
@@ -1579,6 +1688,7 @@ public partial class MainWindow : Window
         if (!w.Document.IsDirty || w.Document.Molecule.IsEmpty) return true;
         var answer = Dialog.AskSave(this, w.Document.DisplayName);
         if (answer is null) return false;
+        Workspace.Activate(w);   // Salvar grava o documento da frente: tem de ser este
         return answer == false || Save(false);
     }
 
@@ -1588,8 +1698,8 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Filter = L.T("Desenhos (*.cdx;*.hxd;*.mol;*.sdf)|*.cdx;*.hxd;*.mol;*.sdf|CDX (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd|MOL/SDF (*.mol;*.sdf)|*.mol;*.sdf",
-                         "Drawings (*.cdx;*.hxd;*.mol;*.sdf)|*.cdx;*.hxd;*.mol;*.sdf|CDX (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd|MOL/SDF (*.mol;*.sdf)|*.mol;*.sdf"),
+            Filter = L.T("Desenhos (*.hxd;*.cdxml;*.cdx;*.mol;*.sdf)|*.hxd;*.cdxml;*.cdx;*.mol;*.sdf|HexaDraw (*.hxd)|*.hxd|CDXML (*.cdxml)|*.cdxml|CDX (*.cdx)|*.cdx|MOL/SDF (*.mol;*.sdf)|*.mol;*.sdf",
+                         "Drawings (*.hxd;*.cdxml;*.cdx;*.mol;*.sdf)|*.hxd;*.cdxml;*.cdx;*.mol;*.sdf|HexaDraw (*.hxd)|*.hxd|CDXML (*.cdxml)|*.cdxml|CDX (*.cdx)|*.cdx|MOL/SDF (*.mol;*.sdf)|*.mol;*.sdf"),
             Multiselect = true,
         };
         if (dialog.ShowDialog(this) != true) return;
@@ -1599,15 +1709,33 @@ public partial class MainWindow : Window
     /// <summary>Abre o arquivo numa janela nova (ou na ativa, se ela estiver vazia e sem alterações).</summary>
     public void OpenFile(string path)
     {
-        var existing = Workspace.Windows.FirstOrDefault(w => string.Equals(w.Document.FilePath, path, StringComparison.OrdinalIgnoreCase));
-        if (existing is not null) { Workspace.Activate(existing); DrawTab.IsChecked = true; return; }
+        try { path = Path.GetFullPath(path); } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }
+        if (FindOpen(path) is { } existing)
+        {
+            if (existing.IsMinimized) Workspace.ToggleMinimize(existing);
+            Workspace.Activate(existing);
+            DrawTab.IsChecked = true;
+            return;
+        }
         try
         {
             Molecule mol;
             DrawingStyle style;
-            string? docPath, problem = null;
+            string? docPath, problem = null, tabColor = null, notice = null;
             var records = 1;
-            if (path.EndsWith(".cdx", StringComparison.OrdinalIgnoreCase))
+            if (DocumentFormats.IsCdxml(path))
+            {
+                // CDXML: o CDX em XML, o formato de arquivo dos editores atuais. De outro editor, abre como desenho novo.
+                (mol, style, tabColor) = DocumentFormats.ReadCdxml(File.ReadAllText(path), out var own);
+                docPath = own ? path : null;
+                if (!own)
+                {
+                    if (!new Rect(_placeholder.PageCenter.X * -0.02, 0, _placeholder.PageCenter.X * 2.02, _placeholder.PageCenter.Y * 2).Contains(mol.Bounds())) Editing.CenterAt(mol, _placeholder.PageCenter);
+                    notice = L.T($"{Path.GetFileName(path)} aberto como um desenho novo: salve com outro nome para guardar as mudanças.",
+                                 $"{Path.GetFileName(path)} opened as a new drawing: save it under another name to keep your changes.");
+                }
+            }
+            else if (path.EndsWith(".cdx", StringComparison.OrdinalIgnoreCase))
             {
                 // CDX: salvo pelo HexaDraw, traz o desenho completo dentro; de outro editor, lê o que o formato tem.
                 (mol, style) = DocumentFormats.ReadCdx(File.ReadAllBytes(path), out problem);
@@ -1616,7 +1744,23 @@ public partial class MainWindow : Window
             else if (path.EndsWith(DocumentFile.Extension, StringComparison.OrdinalIgnoreCase))
             {
                 var json = File.ReadAllText(path);
+                // Arquivo com vários documentos dentro: abre o conjunto inteiro, cada documento na sua janela.
+                if (DocumentFile.IsSet(json))
+                {
+                    var newer = DocumentFile.IsNewer(json);
+                    var opened = OpenSet(DocumentFile.DeserializeSet(json), newer ? null : path);
+                    if (!newer) return;
+                    opened.CustomName = Path.GetFileNameWithoutExtension(path);
+                    foreach (var d in opened.Documents) d.IsDirty = true;
+                    SyncSetPanel(rebuild: true);
+                    SyncDocTabs();
+                    Dialog.Warn(this, L.T("Conjunto de uma versão mais nova", "Set from a newer version"), Path.GetFileName(path) + "\n\n"
+                        + L.T("Este conjunto foi feito numa versão mais nova do HexaDraw. Abriu como um conjunto novo, porque salvar por cima perderia o que esta versão não conhece.",
+                              "This set was made in a newer version of HexaDraw. It opened as a new set, because saving over it would lose what this version does not know."));
+                    return;
+                }
                 mol = DocumentFile.Deserialize(json, out style);
+                tabColor = DocumentFile.ReadTabColor(json);
                 docPath = path;
                 if (DocumentFile.IsNewer(json))
                 {
@@ -1631,18 +1775,33 @@ public partial class MainWindow : Window
                 Editing.CenterAt(mol, _placeholder.PageCenter);
                 style = DrawingStyle.Acs1996;
                 docPath = null;
+                notice = records > 1
+                    ? L.T($"{records} moléculas abertas do arquivo SDF.", $"{records} molecules opened from the SDF file.")
+                    : L.T($"{Path.GetFileName(path)} aberto como um desenho novo.", $"{Path.GetFileName(path)} opened as a new drawing.");
             }
             DocumentFile.CheckCoordinates(mol);
-            if (Workspace.Active is { } active && active.Document.Molecule.IsEmpty && !active.Document.IsDirty && active.Document.FilePath is null)
+            // Sem arquivo próprio, o documento fica com o nome do arquivo de onde veio.
+            var name = docPath is null ? CleanName(Path.GetFileNameWithoutExtension(path)) : null;
+            if (Workspace.Active is { } active && IsBlank(active))
             {
                 active.Document.Style = style;
                 active.Document.Replace(mol, docPath);
+                active.Document.TabColor = tabColor;
+                active.Document.CustomName = name;
+                active.RefreshTitle();
                 active.Canvas.UpdateSize();
                 OnActiveWindowChanged(active);
             }
-            else NewDocument(mol, docPath, style);
+            else
+            {
+                var opened = NewDocument(mol, docPath, style);
+                opened.Document.TabColor = tabColor;
+                opened.Document.CustomName = name;
+                opened.RefreshTitle();
+            }
+            SyncDocTabs();
             DrawTab.IsChecked = true;
-            if (records > 1) StatusText.Text = L.T($"{records} moléculas abertas do arquivo SDF.", $"{records} molecules opened from the SDF file.");
+            if (notice is not null) StatusText.Text = notice;
             if (problem is not null)
             {
                 _document.IsDirty = !mol.IsEmpty;
@@ -1654,6 +1813,36 @@ public partial class MainWindow : Window
             Dialog.Warn(this, L.T("Não foi possível abrir", "Could not open"), Path.GetFileName(path) + "\n\n" + Reason(ex));
         }
     }
+
+    /// <summary>A janela que já está com esse arquivo aberto (num conjunto, o primeiro documento dele).</summary>
+    private DocumentWindow? FindOpen(string path) => Workspace.Windows.FirstOrDefault(w =>
+        string.Equals(w.Document.Set is { } set ? set.FilePath : w.Document.FilePath, path, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Salvar por cima de um arquivo que está aberto em outra aba deixaria as duas brigando pelo mesmo arquivo.</summary>
+    private bool OpenElsewhere(string path, DrawingDocument? doc, DocumentSet? set)
+    {
+        if (Workspace.Windows.All(w => ReferenceEquals(w.Document, doc) || (set is not null && w.Document.Set == set)
+            || !string.Equals(w.Document.Set is { } s ? s.FilePath : w.Document.FilePath, path, StringComparison.OrdinalIgnoreCase))) return false;
+        Dialog.Warn(this, L.T("Este arquivo está aberto em outra aba", "This file is open in another tab"),
+            L.T($"\"{Path.GetFileName(path)}\" está aberto em outra aba. Feche aquela aba ou escolha outro nome.",
+                $"\"{Path.GetFileName(path)}\" is open in another tab. Close that tab or choose another name."));
+        return true;
+    }
+
+    /// <summary>
+    /// O nome escolhido com a extensão de um formato que o programa grava. Escrevendo "x.mol" na janela de salvar, o
+    /// arquivo sairia com o conteúdo de um formato e a extensão de outro. Null: já existe e a pessoa não quis substituir.
+    /// </summary>
+    private string? WithKnownExtension(string path, string extension)
+    {
+        if (DocumentFormats.IsCdx(path) || DocumentFormats.IsCdxml(path) || path.EndsWith(DocumentFile.Extension, StringComparison.OrdinalIgnoreCase)) return path;
+        return ConfirmReplace(path + extension) ? path + extension : null;
+    }
+
+    /// <summary>Pergunta antes de substituir um arquivo que a janela de salvar do Windows não chegou a ver.</summary>
+    private bool ConfirmReplace(string path) => !File.Exists(path) || Dialog.Show(this, L.T("Substituir o arquivo?", "Replace the file?"),
+        L.T($"\"{Path.GetFileName(path)}\" já existe nesta pasta.", $"\"{Path.GetFileName(path)}\" already exists in this folder."),
+        DialogKind.Warning, [L.T("Substituir", "Replace"), L.T("Cancelar", "Cancel")], 0, 1) == 0;
 
     private void OnSave(object sender, RoutedEventArgs e) { if (CanSaveHere()) Save(false); }
 
@@ -1672,6 +1861,8 @@ public partial class MainWindow : Window
     private bool Save(bool askPath)
     {
         Canvas.CommitEditors();
+        // Documento de um conjunto: o arquivo é um só, então salvar grava o conjunto inteiro.
+        if (_document.Set is not null) return SaveSet(askPath);
         if (!askPath && _document.Embedded is not null)
         {
             FlushEmbedded();
@@ -1690,28 +1881,34 @@ public partial class MainWindow : Window
         {
             // Formato padrão nas Configurações: CDX (abre nos outros editores de estruturas) ou o do HexaDraw.
             var cdx = Settings.Current.SaveFormat != "hxd";
-            var name = Path.GetFileNameWithoutExtension(_document.DisplayName);
+            var name = CleanName(_document.DisplayName);
             var dialog = new SaveFileDialog
             {
+                // Ordem: o formato do HexaDraw (ou o escolhido nas Configurações) primeiro, depois o CDXML, que é o
+                // formato de arquivo dos editores de estruturas atuais, e então o CDX, que todos ainda abrem.
                 Filter = cdx
-                    ? L.T("CDX, abre em outros editores de estruturas (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd", "CDX, opens in other structure editors (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd")
-                    : L.T("HexaDraw (*.hxd)|*.hxd|CDX, abre em outros editores de estruturas (*.cdx)|*.cdx", "HexaDraw (*.hxd)|*.hxd|CDX, opens in other structure editors (*.cdx)|*.cdx"),
+                    ? L.T("CDX, abre em outros editores de estruturas (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd|CDXML, o CDX em XML (*.cdxml)|*.cdxml",
+                          "CDX, opens in other structure editors (*.cdx)|*.cdx|HexaDraw (*.hxd)|*.hxd|CDXML, CDX in XML (*.cdxml)|*.cdxml")
+                    : L.T("HexaDraw (*.hxd)|*.hxd|CDXML, o CDX em XML (*.cdxml)|*.cdxml|CDX, abre em outros editores de estruturas (*.cdx)|*.cdx",
+                          "HexaDraw (*.hxd)|*.hxd|CDXML, CDX in XML (*.cdxml)|*.cdxml|CDX, opens in other structure editors (*.cdx)|*.cdx"),
                 FileName = name,
                 DefaultExt = cdx ? ".cdx" : DocumentFile.Extension,
                 AddExtension = true,
             };
             if (dialog.ShowDialog(this) != true) return false;
-            path = dialog.FileName;
+            path = WithKnownExtension(dialog.FileName, cdx ? ".cdx" : DocumentFile.Extension);
+            if (path is null || OpenElsewhere(path, _document, null)) return false;
         }
         try
         {
-            DocumentFormats.Write(path, _document.Molecule, _document.Style);
+            DocumentFormats.Write(path, _document.Molecule, _document.Style, _document.TabColor);
             _document.FilePath = path;
             _document.IsDirty = false;
             RecentDrawings.Save(_document);
             _autosaved[_document] = _document.Revision;
             OnDocumentChanged();
-            StatusText.Text = L.T("Salvo em ", "Saved to ") + path;
+            StatusText.Text = L.T("Salvo em ", "Saved to ") + path + (DocumentFormats.IsCdxml(path) && _document.Molecule.Shapes.Any(s => Glassware.IsApparatus(s) || Hoses.IsHose(s))
+                ? L.T(". Outros editores não mostram a vidraria; reaberto aqui, o desenho volta inteiro.", ". Other editors do not show the glassware; reopened here, the drawing comes back complete.") : "");
             return true;
         }
         catch (Exception ex)
@@ -1728,7 +1925,7 @@ public partial class MainWindow : Window
         var mol = CurrentSelectionOrAll();
         if (mol.IsEmpty) { StatusText.Text = L.T("Nada para exportar: a página está vazia.", "Nothing to export: the page is empty."); return; }
         // A página inteira (ou só a seleção) como imagem, vetor ou estrutura; o formato sai da janela de salvar.
-        var dialog = new SaveFileDialog { Filter = PageExport.Filter, FileName = _document.DisplayName, AddExtension = true };
+        var dialog = new SaveFileDialog { Filter = PageExport.Filter, FileName = CleanName(_document.DisplayName), AddExtension = true };
         if (dialog.ShowDialog(this) != true) return;
         try
         {
@@ -1809,6 +2006,11 @@ public partial class MainWindow : Window
         StatusText.Text = L.T("Recortado. Ctrl+V cola.", "Cut. Ctrl+V pastes.");
     }
 
+    /// <summary>Ctrl+D: uma cópia da seleção ao lado dela, já selecionada para arrastar.</summary>
+    private void Duplicate() => StatusText.Text = Canvas.DuplicateSelection()
+        ? L.T("Duplicado. A cópia está selecionada: arraste para o lugar.", "Duplicated. The copy is selected: drag it into place.")
+        : L.T("Selecione o que quer duplicar.", "Select what you want to duplicate.");
+
     private bool CopyNow()
     {
         Canvas.CommitEditors();
@@ -1872,6 +2074,8 @@ public partial class MainWindow : Window
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         var alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+        // Com um cartão da coluna selecionado, copiar, colar e excluir são do documento, não do desenho.
+        if (SetPanel.IsKeyboardFocusWithin && SetPanel.HandleKey(e.Key, ctrl && !shift && !alt, !ctrl && !shift && !alt)) { e.Handled = true; return; }
         e.Handled = HandleKey(e.Key == Key.System ? e.SystemKey : e.Key, ctrl, shift, alt, Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase);
     }
 
@@ -1928,6 +2132,7 @@ public partial class MainWindow : Window
                 case Key.X: OnCut(this, e); break;
                 case Key.V: OnPaste(this, e); break;
                 case Key.A: SelectTool(Tool.Select); Canvas.SelectAll(); break;
+                case Key.D: Duplicate(); break;
                 case Key.R: ToggleRuler(); break;
                 case Key.G when shift: Arrange(c => c.UngroupSelection(), "Desagrupado.", "Ungrouped."); break;
                 case Key.G: Arrange(c => c.GroupSelection(), "Agrupado: agora se move e alinha como uma peça só.", "Grouped: it now moves and aligns as one piece."); break;
@@ -1941,7 +2146,7 @@ public partial class MainWindow : Window
             return true;
         }
         if (Canvas.IsPressed) return false;
-        if (key == Key.Delete && Canvas.HasSelection) { Canvas.DeleteSelection(); return true; }
+        if (key is Key.Delete or Key.Back && Canvas.HasSelection) { Canvas.DeleteSelection(bondOnly: true); return true; }
         if (key == Key.Escape) { Canvas.ClearSelection(); SelectTool(Tool.Select); return true; }
         if (Canvas.HasSelection && (key is Key.Left or Key.Right or Key.Up or Key.Down))
         {
@@ -2136,8 +2341,19 @@ public partial class MainWindow : Window
     private void OnCanvasWheel(object sender, MouseWheelEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
-        ZoomSlider.Value += e.Delta > 0 ? 15 : -15;
         e.Handled = true;
+        if (Workspace.Active is not { } w) return;
+        // O ponto do desenho sob o mouse fica parado: o zoom aproxima do que a pessoa está olhando.
+        var before = w.Canvas.Zoom;
+        var on = e.GetPosition(w.Canvas);
+        var seen = e.GetPosition(w.Scroller);
+        ZoomSlider.Value += e.Delta > 0 ? 15 : -15;
+        if (w.Canvas.Zoom == before || !new Rect(w.Scroller.RenderSize).Contains(seen)) return;
+        w.Scroller.UpdateLayout();
+        var k = w.Canvas.Zoom / before;
+        var now = w.Canvas.TranslatePoint(new Point(on.X * k, on.Y * k), w.Scroller);
+        w.Scroller.ScrollToHorizontalOffset(w.Scroller.HorizontalOffset + now.X - seen.X);
+        w.Scroller.ScrollToVerticalOffset(w.Scroller.VerticalOffset + now.Y - seen.Y);
     }
 
     private void OnTabChanged(object sender, RoutedEventArgs e)
@@ -2147,6 +2363,16 @@ public partial class MainWindow : Window
         if (DocTabs is not null) SyncDocTabs();
         var web = WebTab.IsChecked == true;
         var start = StartTab.IsChecked == true;
+        // Sem o WebView2 a aba do navegador abriria vazia: explica e oferece o download, e fica onde estava.
+        if (web && !Dependencies.WebViewOk)
+        {
+            RequireWebView();
+            if (!Dependencies.WebViewOk)
+            {
+                if (Workspace.Windows.Count > 0) DrawTab.IsChecked = true; else StartTab.IsChecked = true;
+                return;
+            }
+        }
         foreach (var b in new[] { TitleSaveButton, SaveAsButton, ExportButton }) if (b is not null) b.IsEnabled = !web && !start;
         if (Clean2DButton is not null) UpdateCleanButton();
         if (NameButton is not null) NameButton.IsEnabled = !web && !start;
@@ -2154,6 +2380,8 @@ public partial class MainWindow : Window
         foreach (var b in new Button?[] { CheckButton, IdentifyButton, View3DButton, ArrangeButton, CopyWordButton, PasteButton }) if (b is not null) b.IsEnabled = !start;
         if (!start) UpdateProperties();
         if (Start is not null) Start.Visibility = start ? Visibility.Visible : Visibility.Collapsed;
+        // A coluna dos documentos (ou o trilho que a abre) só faz sentido com um desenho na frente.
+        if (SetPanel is not null) SetPanel.Visibility = web || start || Workspace.Active is null ? Visibility.Collapsed : Visibility.Visible;
         if (start) { Browser.Visibility = Visibility.Collapsed; Workspace.Visibility = Visibility.Collapsed; CascadeButton.Visibility = Visibility.Collapsed; Toolbox.IsEnabled = false; return; }
         Browser.Visibility = web ? Visibility.Visible : Visibility.Collapsed;
         Workspace.Visibility = web ? Visibility.Collapsed : Visibility.Visible;
@@ -2204,10 +2432,10 @@ public partial class MainWindow : Window
     private void OnLangRestart(object sender, RoutedEventArgs e)
     {
         SettingsPopup.IsOpen = false;
+        // Reiniciar é sair e voltar: não pergunta se é para sair nem fica em segundo plano, só o que falta salvar.
         _restartOnClose = true;
+        _exitingForGood = true;
         Close();
-        // Se o usuário cancelou o fechamento (documento sem salvar), não reinicia depois.
-        if (IsLoaded && IsVisible) _restartOnClose = false;
     }
 
     // ================================================================== janela
@@ -2244,13 +2472,31 @@ public partial class MainWindow : Window
         if (s.Maximized) WindowState = WindowState.Maximized;
     }
 
+    /// <summary>O fechamento está em andamento (com alguma pergunta na tela): um segundo pedido para sair não começa outro.</summary>
+    private bool _closingNow;
+
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        _closingNow = true;
+        try { CloseOrHide(e); }
+        finally { _closingNow = false; }
+    }
+
+    private void CloseOrHide(System.ComponentModel.CancelEventArgs e)
+    {
         foreach (var w in Workspace.Windows.ToList()) w.Canvas.CommitEditors();
-        CloseAllEmbedded();
-        // Uma pergunta por documento alterado; cancelar em qualquer uma mantém o programa aberto.
-        foreach (var w in Workspace.Windows.ToList())
-            if (!_installing && w.Document.IsDirty && !w.Document.Molecule.IsEmpty && !CloseDocument(w)) { e.Cancel = true; return; }
+        void Stay() { _exitingForGood = _restartOnClose = false; e.Cancel = true; }
+        switch (AskQuit())
+        {
+            case QuitChoice.Cancel: Stay(); return;
+            case QuitChoice.Quit: _exitingForGood = true; break;
+        }
+        // Uma pergunta por documento alterado, todas antes de fechar o primeiro; cancelar em qualquer uma mantém tudo aberto.
+        if (!_installing && !ConfirmCloseAll()) { Stay(); return; }
+        // Objetos do Word: se ele não aceitar o desenho agora, a janela fica, para nada se perder.
+        if (!CloseAllEmbedded() && !_installing && !_sessionEnding) { Stay(); return; }
+        // "Manter aberto em segundo plano": fecha os documentos e esconde a janela, sem fechar o programa.
+        if (HideToTray(e)) { Settings.Save(); return; }
         var s = Settings.Current;
         var r = RestoreBounds;
         if (!r.IsEmpty)
@@ -2261,10 +2507,12 @@ public partial class MainWindow : Window
             s.Height = r.Height;
         }
         s.Maximized = WindowState == WindowState.Maximized;
-        Settings.Save();
-        foreach (var w in Workspace.Windows) RecentDrawings.Save(w.Document);
+        // A cópia que o Word abriu não regrava as configurações: levaria embora o que a outra janela mudou nesse meio-tempo.
+        if (!Services.Ole.OleServer.LaunchedForEmbedding) Settings.Save();
+        SaveAllToRecents();
         Chemistry.QuantumTools.StopAll();
         _licenses.CloseForGood();
+        Views.DonateWindow.Shared.CloseForGood();
         _reportWindow?.CloseForGood();
         _properties.CloseForGood();
         _setup?.CloseForGood();

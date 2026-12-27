@@ -25,9 +25,9 @@ public partial class MainWindow
         AboutVersion.Text = $"HexaDraw {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         var w = new SettingsWindow(
         [
-            new("general", "\uE713", L.T("Geral", "General"), L.T("Idioma da interface. Os nomes químicos ficam sempre em inglês.", "Interface language. Chemical names always stay in English."), SecGeneral),
+            new("general", "\uE713", L.T("Geral", "General"), L.T("Idioma, componentes do Windows e o que acontece ao fechar a janela.", "Language, Windows components and what happens when you close the window."), SecGeneral),
             new("compat", "\uE71B", L.T("Compatibilidade e Word", "Compatibility and Word"), L.T("Como os desenhos vão para o Word e como os CDX de outros editores são abertos.", "How drawings go to Word and how CDX files from other editors are opened."), SecCompat),
-            new("files", "\uE8B7", L.T("Arquivos e exportação", "Files and export"), L.T("Formato padrão ao salvar e aparência das imagens exportadas.", "Default save format and the look of exported images."), SecFiles),
+            new("files", "\uE8B7", L.T("Arquivos e exportação", "Files and export"), L.T("Salvamento automático, formato padrão ao salvar e aparência das imagens exportadas.", "AutoSave, default save format and the look of exported images."), SecFiles),
             new("updates", "\uE895", L.T("Atualizações", "Updates"), L.T("Versões novas do HexaDraw, procuradas depois da abertura e baixadas quando você clica em Baixar.", "New HexaDraw versions, checked after startup and downloaded when you click Download."), SecUpdates),
             new("privacy", "\uE72E", L.T("Privacidade e relatos", "Privacy and reports"), L.T("O que fica registrado, só neste computador, e como relatar um problema.", "What is recorded, on this computer only, and how to report a problem."), SecPrivacy),
             new("about", "\uE946", L.T("Sobre", "About"), L.T("Versão, página do projeto e licenças.", "Version, project page and licenses."), SecAbout),
@@ -36,6 +36,7 @@ public partial class MainWindow
         {
             if (key == "compat") { CdxSwitch.IsChecked = OleRegistration.CdxCompatibility; RefreshCompat(); }
             if (key == "updates") RefreshUpdateStatus();
+            if (key == "files") AutoSaveSetting.IsChecked = _autoSave;
         };
         return w;
     }
@@ -50,6 +51,19 @@ public partial class MainWindow
         SettingsPopup.IsOpen = false;
         SettingsButton.IsChecked = false;
         ReportWin.Present(_settingsWindow is { IsVisible: true } ? _settingsWindow : this);
+    }
+
+    /// <summary>"Manter aberto em segundo plano": liga ou desliga o ícone ao lado do relógio na hora.</summary>
+    private void OnKeepRunningChanged(object sender, RoutedEventArgs e)
+    {
+        Settings.Current.KeepRunning = KeepRunningSwitch.IsChecked == true;
+        Settings.Save();
+        ApplyKeepRunning();
+        // Com a opção ligada, esta cópia também passa a atender o Word; desligada, para de atender.
+        try { OleServer.UpdateBackgroundRegistration(Settings.Current.KeepRunning); } catch { }
+        StatusText.Text = Settings.Current.KeepRunning
+            ? L.T("O HexaDraw vai continuar aberto ao lado do relógio quando você fechar a janela.", "HexaDraw will stay next to the clock when you close the window.")
+            : L.T("Fechar a janela volta a fechar o HexaDraw.", "Closing the window closes HexaDraw again.");
     }
 
     private void OnRecordTextChanged(object sender, RoutedEventArgs e)
@@ -81,7 +95,27 @@ public partial class MainWindow
     }
 
     /// <summary>Abre as Configurações numa seção (usado também pelo autoteste).</summary>
-    internal void OpenSettings(string section) => SettingsWin.Present(this, section);
+    internal void OpenSettings(string section)
+    {
+        RefreshDepSetting();
+        SettingsWin.Present(this, section);
+    }
+
+    /// <summary>Linha das Configurações que diz se o que o HexaDraw usa do computador está instalado.</summary>
+    internal void RefreshDepSetting()
+    {
+        if (DepStateText is null) return;
+        var ok = Infrastructure.Dependencies.WebViewOk;
+        DepStateText.Text = ok
+            ? L.T($"{Infrastructure.Dependencies.MissingName}: instalado (versão {Infrastructure.Dependencies.WebViewVersion})",
+                  $"{Infrastructure.Dependencies.MissingName}: installed (version {Infrastructure.Dependencies.WebViewVersion})")
+            : L.T($"{Infrastructure.Dependencies.MissingName}: não encontrado", $"{Infrastructure.Dependencies.MissingName}: not found");
+        DepWhyText.Text = ok
+            ? L.T("É o que faz o navegador embutido (busca no PubChem e páginas dentro do programa).",
+                  "This is what powers the embedded browser (PubChem search and pages inside the program).")
+            : Infrastructure.Dependencies.MissingWhy;
+        DepGetButton.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private void OnCompatModeChanged(object sender, RoutedEventArgs e) => SetCompatibilityMode(CompatModeSwitch.IsChecked == true);
 

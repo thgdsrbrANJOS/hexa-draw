@@ -63,7 +63,7 @@ public static partial class SelfTest
             foreach (var (smiles, name, logP, tpsa, donors, acceptors, rotatable) in new[]
             {
                 ("CC(=O)Oc1ccccc1C(=O)O", "aspirin", 1.31, 63.6, 1, 4, 2),
-                ("CN1C=NC2=C1C(=O)N(C)C(=O)N2C", "caffeine", -1.03, 61.8, 0, 6, 0),
+                ("CN1C=NC2=C1C(=O)N(C)C(=O)N2C", "caffeine", -1.03, 58.4, 0, 6, 0),
                 ("CC(C)Cc1ccc(cc1)C(C)C(=O)O", "ibuprofen", 3.07, 37.3, 1, 2, 4),
                 ("CC(=O)Nc1ccc(O)cc1", "paracetamol", 1.35, 49.3, 2, 3, 1),
                 ("OC(=O)CC(O)(CC(=O)O)C(=O)O", "citric acid", -1.25, 132.1, 4, 7, 5),

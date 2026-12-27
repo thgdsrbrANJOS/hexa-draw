@@ -92,6 +92,14 @@ public static class Editing
         anchor.Group = tip.Group = bond.A.Group;
     }
 
+    /// <summary>Apaga uma ligação, com as perpendiculares que passavam por ela (sem a ligação, não têm onde se apoiar).</summary>
+    public static void RemoveBond(Molecule mol, Bond bond)
+    {
+        var crossing = bond.Stereo == BondStereo.Variable ? [] : mol.Bonds.Where(b => b.Stereo == BondStereo.Variable && Coordination.Crossed(mol, b) == bond).ToList();
+        foreach (var b in crossing) mol.RemoveBond(b);
+        mol.RemoveBond(bond);
+    }
+
     public static Bond? BondNear(Molecule mol, Point p, double radius = 0.16) =>
         mol.Bonds.Where(b => b.Stereo != BondStereo.Hidden).Select(b => (b, d: DistanceToSegment(p, b.A.Position, b.B.Position))).Where(t => t.d <= radius)
            .OrderBy(t => t.d).Select(t => t.b).FirstOrDefault();

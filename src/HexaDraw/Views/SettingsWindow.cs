@@ -103,7 +103,7 @@ public sealed class SettingsWindow : Window
         Content = frame;
 
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Hide(); };
-        Closing += (_, e) => { if (!_reallyClose && !Dispatcher.HasShutdownStarted && Application.Current?.MainWindow is { IsVisible: true }) { e.Cancel = true; Hide(); } };
+        Closing += (_, e) => { if (!_reallyClose && !Dispatcher.HasShutdownStarted) { e.Cancel = true; Hide(); } };
         SourceInitialized += (_, _) => WindowFit.PaintFrame(this);
         WindowFit.KeepOwnerVisible(this);
         if (_items.Count > 0) Select(_items[0].Section.Key);

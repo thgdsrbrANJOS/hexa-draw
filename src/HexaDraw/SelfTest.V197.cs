@@ -27,15 +27,17 @@ public static partial class SelfTest
         w.UpdateLayout();
         var (track, fill) = w.BarForTest;
         double low = double.MaxValue, high = double.MinValue;
-        for (var i = 0; i < 90; i++)
+        // Acompanha a animação até ver as duas pontas; com a máquina ocupada, uma volta inteira demora mais.
+        for (var i = 0; i < 250; i++)
         {
             Thread.Sleep(20);
             w.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => { });
             var x = ((TranslateTransform)fill.RenderTransform).X;
             low = Math.Min(low, x);
             high = Math.Max(high, x);
-            if (i == 80) ((TranslateTransform)fill.RenderTransform).BeginAnimation(TranslateTransform.XProperty, null);
+            if (low < 0 && high > track.ActualWidth * 0.8) break;
         }
+        ((TranslateTransform)fill.RenderTransform).BeginAnimation(TranslateTransform.XProperty, null);
         check(track.Clip is RectangleGeometry c && Math.Abs(c.Rect.Width - track.ActualWidth) < 0.5, "o trilho não corta o que passa dele");
         check(high <= track.ActualWidth + 0.5 && high > track.ActualWidth * 0.8, $"o trecho vai até {high:0} num trilho de {track.ActualWidth:0}");
         check(low < 0, "o trecho não entra pela ponta esquerda");

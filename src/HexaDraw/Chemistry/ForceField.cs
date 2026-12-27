@@ -660,7 +660,47 @@ public sealed class ForceField
             var other = Run(p);
             if (other.Energy < result.Energy - 1e-4 && other.Converged) result = other with { Steps = other.Steps + result.Steps };
         }
+        // Um H empurrado para dentro de uma gaiola fica preso num mínimo torto e a conta diz "convergiu". Antes de dar a
+        // estrutura por boa, confere se não há dois átomos sem ligação encostados; se houver, tenta de novo com esse átomo
+        // puxado para fora, e só então desiste.
+        // O desenho plano de uma gaiola (cubano) nasce com os átomos quase em cima uns dos outros, e dali a otimização cai
+        // num mínimo torto. Um empurrão ao acaso para fora do plano, algumas vezes, acha a gaiola de verdade.
+        if (Touching(s, result.Positions) is not null)
+        {
+            var shake = new Random(29);
+            var start = s.Positions();
+            var tries = s.Atoms.Count <= 40 ? 8 : 3;
+            for (var attempt = 0; attempt < tries && !cancel.IsCancellationRequested; attempt++)
+            {
+                var p = (V3[])start.Clone();
+                for (var i = 0; i < p.Length; i++)
+                    p[i] += new V3((shake.NextDouble() - 0.5) * 0.6, (shake.NextDouble() - 0.5) * 0.6, (shake.NextDouble() - 0.5) * 2.4);
+                var other = Run(p);
+                if (Touching(s, other.Positions) is not null) continue;
+                if (Touching(s, result.Positions) is not null || other.Energy < result.Energy - 1e-4) result = other;
+            }
+        }
+        if (Touching(s, result.Positions) is not null) result = result with { Converged = false };
         s.SetPositions(result.Positions);
         return result;
+    }
+
+    /// <summary>
+    /// Dois átomos sem ligação entre si a menos de 1,3 Å (um H atravessou uma face da gaiola). Devolve o átomo preso
+    /// (o mais leve) e o vizinho dele, para recomeçar dali.
+    /// </summary>
+    private static (int Near, int Far)? Touching(Structure3D s, V3[] p)
+    {
+        for (var i = 0; i < s.Atoms.Count; i++)
+        {
+            if (s.Atoms[i].Element != "H") continue;
+            var bonded = s.SigmaNeighbors(i).ToHashSet();
+            for (var j = 0; j < s.Atoms.Count; j++)
+            {
+                if (i == j || bonded.Contains(j) || s.Atoms[j].IsMetal) continue;
+                if ((p[i] - p[j]).Length < 1.3) return (bonded.FirstOrDefault(-1) is var n && n >= 0 ? n : j, i);
+            }
+        }
+        return null;
     }
 }

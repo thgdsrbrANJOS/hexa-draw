@@ -156,7 +156,7 @@ public static partial class SelfTest
         DocumentFormats.Write(hxd, m, DrawingStyle.Acs1996);
         main.OpenFile(hxd);
         var d = main.Workspace.Active!.Document;
-        check(!d.IsDirty && d.FilePath == hxd, "o .hxd de agora foi tratado como de versão mais nova");
+        check(!d.IsDirty && d.FilePath == hxd, $"o .hxd de agora foi tratado como de versão mais nova ({d.FilePath ?? "sem arquivo"} em vez de {hxd}, alterado: {d.IsDirty})");
         RecentDrawings.Save(d);
         var entry = RecentDrawings.All.First(e => e.Id == d.RecoveryId);
         main.CloseDocument(main.Workspace.Active!);

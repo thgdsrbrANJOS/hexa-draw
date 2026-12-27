@@ -87,7 +87,7 @@ public sealed class UpdateWindow : Window
 
         KeyDown += (_, e) => { if (e.Key == Key.Escape && _buttons.Children.Count > 0) Hide(); };
         // Fechar só esconde: a janela fica pronta para a próxima vez.
-        Closing += (_, e) => { if (!_reallyClose && !Dispatcher.HasShutdownStarted && Application.Current?.MainWindow is { IsVisible: true }) { e.Cancel = true; Hide(); } };
+        Closing += (_, e) => { if (!_reallyClose && !Dispatcher.HasShutdownStarted) { e.Cancel = true; Hide(); } };
         SourceInitialized += (_, _) => WindowFit.PaintFrame(this);
         WindowFit.KeepOwnerVisible(this);
         Closed += (_, _) => Progress(false, null);
@@ -256,10 +256,10 @@ public sealed class UpdateWindow : Window
         Footer();
     }
 
-    public void SetFailed(string detail)
+    public void SetFailed(string detail, string? title = null)
     {
-        State("\uE7BA", L.T("Não deu para procurar atualizações", "Could not check for updates"),
-            L.T($"Confira a internet e tente de novo.\n\n{detail}", $"Check your internet connection and try again.\n\n{detail}"), "B.Danger");
+        State("\uE7BA", title ?? L.T("Não deu para procurar atualizações", "Could not check for updates"),
+            L.T($"Confira a internet e tente de novo.\n\n{detail}", $"Check your internet connection and try again.\n\n{detail}").TrimEnd(), "B.Danger");
         Progress(false, null);
         AddButton("OK", true, Hide);
         Footer();

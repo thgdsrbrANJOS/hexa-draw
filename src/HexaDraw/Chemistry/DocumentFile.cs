@@ -22,7 +22,14 @@ public static class DocumentFile
     private sealed record HaptoDto(List<int> Atoms, int Metal, bool Circle = false, uint? Cx = null, bool Var = false, bool De = false);
     private sealed record RingFillDto(List<int> Atoms, string Color, uint? Cx = null);
     private sealed record Dto(string Format, int Version, string Style, List<AtomDto> Atoms, List<BondDto> Bonds, List<ArrowDto> Arrows,
-        List<ShapeDto>? Shapes = null, List<HaptoDto>? Haptos = null, List<RingFillDto>? RingFills = null, Drawing.StyleData? S = null, bool Raw = false, bool Rs = false);
+        List<ShapeDto>? Shapes = null, List<HaptoDto>? Haptos = null, List<RingFillDto>? RingFills = null, Drawing.StyleData? S = null, bool Raw = false, bool Rs = false,
+        string? Name = null, List<Dto>? More = null, string? Tab = null);
+
+    /// <summary>Versão do formato com um conjunto de documentos dentro ("more"): as mais antigas abrem só o primeiro.</summary>
+    private const int SetFormatVersion = 4;
+
+    /// <summary>Um documento dentro de um conjunto (.hxd com vários desenhos num arquivo só).</summary>
+    public sealed record SetItem(string Name, Molecule Molecule, Drawing.DrawingStyle Style, string? TabColor = null);
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -33,12 +40,77 @@ public static class DocumentFile
     };
 
     /// <summary>Grava o desenho com uma cópia completa do estilo (as mudanças feitas em Propriedades do documento vão junto).</summary>
-    public static string Serialize(Molecule mol, Drawing.DrawingStyle style) => Serialize(mol, style.Id, Drawing.StyleData.From(style));
+    public static string Serialize(Molecule mol, Drawing.DrawingStyle style, string? tabColor = null) =>
+        JsonSerializer.Serialize(BuildDto(mol, style.Id, Drawing.StyleData.From(style), FormatVersion) with { Tab = tabColor }, Options);
 
-    public static string Serialize(Molecule mol, string style = "ACS1996", Drawing.StyleData? data = null)
+    public static string Serialize(Molecule mol, string style = "ACS1996", Drawing.StyleData? data = null) =>
+        JsonSerializer.Serialize(BuildDto(mol, style, data, FormatVersion), Options);
+
+    /// <summary>
+    /// Grava um conjunto: vários documentos num arquivo .hxd só (como as pastas de espectros). O primeiro documento fica
+    /// na raiz, para que uma versão antiga do programa ainda abra pelo menos ele; os outros vão em "more".
+    /// </summary>
+    public static string SerializeSet(IReadOnlyList<SetItem> docs)
+    {
+        if (docs.Count == 0) throw new InvalidOperationException("conjunto vazio");
+        var first = BuildDto(docs[0].Molecule, docs[0].Style.Id, Drawing.StyleData.From(docs[0].Style), SetFormatVersion) with
+        {
+            Name = docs[0].Name,
+            Tab = docs[0].TabColor,
+            More = docs.Skip(1).Select(d => BuildDto(d.Molecule, d.Style.Id, Drawing.StyleData.From(d.Style), SetFormatVersion) with { Name = d.Name, Tab = d.TabColor }).ToList(),
+        };
+        return JsonSerializer.Serialize(first, Options);
+    }
+
+    /// <summary>Cor de aba válida ("#RRGGBB"), ou null: nada do arquivo vira pincel sem conferência.</summary>
+    private static string? Color(string? value) =>
+        value is { Length: 7 } v && v[0] == '#' && v[1..].All(Uri.IsHexDigit) ? v : null;
+
+    /// <summary>A cor da aba guardada num .hxd comum (um documento só).</summary>
+    public static string? ReadTabColor(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("tab", out var t) && t.ValueKind == JsonValueKind.String ? Color(t.GetString()) : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>O arquivo guarda um conjunto de documentos (e não um desenho só)?</summary>
+    public static bool IsSet(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            // Um conjunto que ficou com um documento só continua sendo um conjunto ("more" existe, vazio).
+            return doc.RootElement.TryGetProperty("more", out var more) && more.ValueKind == JsonValueKind.Array;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    /// <summary>Lê todos os documentos do arquivo (um só, nos arquivos comuns).</summary>
+    public static List<SetItem> DeserializeSet(string json)
+    {
+        var dto = JsonSerializer.Deserialize<Dto>(json, Options) ?? throw new FormatException(Infrastructure.L.T("Documento vazio.", "Empty document."));
+        if (dto.Format != "hexadraw") throw new FormatException(Infrastructure.L.T("Não é um documento do HexaDraw.", "Not a HexaDraw document."));
+        var list = new List<SetItem>();
+        var n = 0;
+        foreach (var d in new[] { dto }.Concat(dto.More ?? []))
+        {
+            n++;
+            var mol = Build(d);
+            CheckCoordinates(mol);
+            var style = d.S?.ToStyle() ?? Drawing.DrawingStyle.ById(d.Style ?? "ACS1996");
+            list.Add(new SetItem(string.IsNullOrWhiteSpace(d.Name) ? Infrastructure.L.T("Documento ", "Document ") + n : d.Name!, mol, style, Color(d.Tab)));
+        }
+        return list;
+    }
+
+    private static Dto BuildDto(Molecule mol, string style, Drawing.StyleData? data, int version)
     {
         var index = mol.Atoms.Select((a, i) => (a, i)).ToDictionary(t => t.a, t => t.i);
-        var dto = new Dto("hexadraw", FormatVersion, style,
+        return new Dto("hexadraw", version, style,
             mol.Atoms.Select(a => new AtomDto(a.Element, Math.Round(a.X, 4), Math.Round(a.Y, 4), a.Charge, a.Radicals, a.Group, a.Color, a.Font, a.FontSize, a.LonePairs, a.CircledCharge, a.Highlight,
                 a.CdxId, a.Label, a.LabelBox is { } lb ? [lb.X, lb.Y, lb.Width, lb.Height] : null, a.LabelFor, a.ShowLabel, a.Interpret, a.Isotope)).ToList(),
             mol.Bonds.Select(b => new BondDto(index[b.A], index[b.B], b.Order, b.Stereo, b.Color, b.Width, b.Dashes, b.FlipSide, b.CdxId, b.Side, b.Bold)).ToList(),
@@ -47,7 +119,6 @@ public static class DocumentFile
             mol.Haptos.Count == 0 ? null : mol.Haptos.Select(h => new HaptoDto(h.Atoms.Select(a => index[a]).ToList(), index[h.Metal], h.Circle, h.CdxId, h.Variable, h.Delocalized)).ToList(),
             mol.RingFills.Count == 0 ? null : mol.RingFills.Select(f => new RingFillDto(f.Atoms.Select(a => index[a]).ToList(), f.Color, f.CdxId)).ToList(),
             data, mol.KeepTextRaw, mol.ShowStereo);
-        return JsonSerializer.Serialize(dto, Options);
     }
 
     /// <summary>Lê o desenho e o estilo: a cópia guardada no arquivo ou, nos arquivos antigos, o estilo pronto de mesmo nome.</summary>
@@ -61,7 +132,7 @@ public static class DocumentFile
     /// <summary>Feito numa versão mais nova, com um formato que esta não conhece por inteiro?</summary>
     public static bool IsNewer(string json)
     {
-        try { using var doc = JsonDocument.Parse(json); return doc.RootElement.TryGetProperty("version", out var v) && v.TryGetInt32(out var n) && n > FormatVersion; }
+        try { using var doc = JsonDocument.Parse(json); return doc.RootElement.TryGetProperty("version", out var v) && v.TryGetInt32(out var n) && n > SetFormatVersion; }
         catch (JsonException) { return false; }
     }
 
@@ -81,6 +152,12 @@ public static class DocumentFile
         if (dto.Format != "hexadraw") throw new FormatException(Infrastructure.L.T("Não é um documento do HexaDraw.", "Not a HexaDraw document."));
         style = dto.Style ?? "ACS1996";
         data = dto.S;
+        return Build(dto);
+    }
+
+    /// <summary>Monta a molécula de um documento lido do arquivo.</summary>
+    private static Molecule Build(Dto dto)
+    {
         var mol = new Molecule { KeepTextRaw = dto.Raw, ShowStereo = dto.Rs };
         foreach (var a in dto.Atoms ?? []) mol.Atoms.Add(new Atom { Element = string.IsNullOrWhiteSpace(a.E) ? "C" : a.E, Isotope = Math.Clamp(a.Iso, 0, 300), ShowLabel = a.Sl, Interpret = a.In, X = a.X, Y = a.Y, Charge = a.C, Radicals = a.R, Group = a.G, Color = a.Col, Font = a.F, FontSize = a.Fs, LonePairs = a.Lp, CircledCharge = a.Cc, Highlight = a.Hl,
             CdxId = a.Cx, Label = a.Lt, LabelBox = a.Lbx is { Length: 4 } lb ? new Rect(lb[0], lb[1], lb[2], lb[3]) : null, LabelFor = a.Lf });

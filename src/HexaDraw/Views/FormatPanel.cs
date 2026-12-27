@@ -155,10 +155,15 @@ public sealed class FormatPanel : Border
         reset.SetBinding(ContentControl.ContentProperty, Loc("Restaurar a formatação do estilo", "Reset to style formatting"));
         reset.Click += (_, _) => Run(c =>
         {
+            c.Document.BeginGroup();   // letras, linhas e fundo dos anéis voltam com um Ctrl+Z só
+            try
+            {
             var ok = c.ApplyFormat(a => { a.Color = null; a.Font = null; a.FontSize = null; a.Highlight = null; }, b => { b.Color = null; b.Width = null; },
                 r => { r.Color = null; r.Width = null; }, s => { s.Color = null; s.Width = null; s.Fill = null; });
             c.FillRings(null);
             return ok;
+            }
+            finally { c.Document.EndGroup(); }
         }, "Formatação restaurada para a do estilo do documento.", "Formatting reset to the document style.");
         _body.Children.Add(reset);
         foreach (var slider in new[] { _width, _alpha }) OneUndoStep(slider);

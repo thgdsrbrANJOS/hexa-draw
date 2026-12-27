@@ -35,6 +35,17 @@ public sealed class Settings
     /// <summary>Mostra a tela inicial (desenhos recentes) ao abrir o programa.</summary>
     /// <summary>Sem uso desde a 1.7 (a tela inicial sempre aparece); fica para ler configurações antigas.</summary>
     public bool ShowStartScreen { get; set; } = true;
+    /// <summary>
+    /// Manter o programa carregado em segundo plano: fechar a janela não fecha o HexaDraw, que continua ao lado do
+    /// relógio, sem documento nenhum aberto, pronto para abrir na hora. Desligado de início.
+    /// </summary>
+    public bool KeepRunning { get; set; }
+
+    /// <summary>A coluna de formatação fica como a pessoa deixou: recolhida continua recolhida na próxima abertura.</summary>
+    public bool RightPanelOpen { get; set; } = true;
+
+    /// <summary>A coluna dos documentos (a da esquerda, com as prévias) também fica como a pessoa deixou.</summary>
+    public bool SetPanelOpen { get; set; } = true;
     /// <summary>Procura e baixa versões novas sozinho (na versão instalada), depois da abertura.</summary>
     public bool AutoUpdate { get; set; } = true;
     /// <summary>Modo de compatibilidade (padrão): CDX de outros editores abrem e voltam como foram feitos, e a cópia para o Word vai em CDX

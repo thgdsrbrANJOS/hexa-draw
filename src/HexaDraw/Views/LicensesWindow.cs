@@ -48,6 +48,10 @@ public static class ThirdParty
         new("Tabela de constantes do formato CDX", "2025", "BSD-3-Clause",
             "Especificação publicada (só os números de objetos e propriedades), consultada para o modo de compatibilidade. Nenhum código copiado.",
             "Published specification (object and property numbers only), consulted for the compatibility mode. No code copied.", "cdx-constants-BSD-3-Clause.txt", "CDX format constants table"),
+        new("Código QR (ISO/IEC 18004)", "2024", "Norma publicada",
+            "O código QR da janela de apoio é desenhado por código nosso, escrito a partir da norma. Nenhum código de terceiros, nenhum pacote. \"QR Code\" é marca registrada da DENSO WAVE INCORPORATED.",
+            "The QR code in the support window is drawn by our own code, written from the specification. No third-party code, no package. \"QR Code\" is a registered trademark of DENSO WAVE INCORPORATED.",
+            "qrcode-ISO-IEC-18004.txt", "QR Code (ISO/IEC 18004)"),
     ];
 
     public static string Folder => Path.Combine(AppContext.BaseDirectory, "licenses");
@@ -77,6 +81,9 @@ public sealed class LicensesWindow : Window
 
     /// <summary>Para o autoteste: a página Sobre cabe na janela, sem barra de rolagem.</summary>
     internal bool AboutFitsForTest => _aboutPanel is ScrollViewer sv && sv.ExtentHeight <= sv.ViewportHeight + 1;
+
+    /// <summary>Quanto o conteúdo do "Sobre" passa da altura visível (0 = cabe), para o autoteste dizer o tamanho.</summary>
+    internal double AboutOverflowForTest => _aboutPanel is ScrollViewer sv ? Math.Max(0, sv.ExtentHeight - sv.ViewportHeight) : 0;
 
     internal void CloseForTest() => HideAndReturn();
 
@@ -232,9 +239,10 @@ public sealed class LicensesWindow : Window
             return t;
         }
         var version = ThirdParty.All[0].Version;
-        var root = new StackPanel { Margin = new Thickness(36, 32, 36, 28), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
+        // Margens justas: o conteúdo do "Sobre" tem de caber sem rolagem também nas telas mais baixas (o autoteste mede).
+        var root = new StackPanel { Margin = new Thickness(36, 22, 36, 18), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
 
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 22) };
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/logo-256.png")), Width = 84, Height = 84, Margin = new Thickness(0, 0, 22, 0) };
         RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
         DockPanel.SetDock(logo, Dock.Left);

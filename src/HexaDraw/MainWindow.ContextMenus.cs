@@ -284,7 +284,8 @@ public partial class MainWindow
             : L.T("Selecione um círculo (elipse) para converter.", "Select a circle (ellipse) to convert.");
     }
 
-    private void BondEdit(Action<Bond> change, string pt, string en) { if (Canvas.ApplyFormat(bond: change)) StatusText.Text = L.T(pt, en); }
+    /// <summary>Tipo da ligação pelo menu. As perpendiculares e os apoios delas ficam como estão: não são duplas nem cunhas.</summary>
+    private void BondEdit(Action<Bond> change, string pt, string en) { if (Canvas.ApplyFormat(bond: b => { if (b.Stereo is not (BondStereo.Variable or BondStereo.Hidden)) change(b); })) StatusText.Text = L.T(pt, en); }
     private void ArrowEdit(Action<Arrow> change, string pt, string en) { if (Canvas.ApplyFormat(arrow: change)) StatusText.Text = L.T(pt, en); }
     private void ShapeEdit(Action<Shape> change, string pt, string en) { if (Canvas.ApplyFormat(shape: s => { if (!Glassware.IsApparatus(s) && !Hoses.IsHose(s)) change(s); })) StatusText.Text = L.T(pt, en); }
     private void AtomEdit(Action<Atom> change, string pt, string en) { if (Canvas.ApplyFormat(atom: change)) StatusText.Text = L.T(pt, en); }

@@ -37,8 +37,12 @@ public static partial class SelfTest
             var (ok, note) = test();
             report.AppendLine($"{name}: {note} {(ok ? "OK" : "FALHA")}");
         }
-        catch (Exception ex) { report.AppendLine($"{name}: FALHA {ex.Message}"); }
+        catch (Exception ex) { report.AppendLine($"{name}: FALHA {ex.Message} [{ex.GetType().Name} em {Where(ex)}]"); }
     }
+
+    /// <summary>Onde a exceção aconteceu: a primeira linha do nosso código na pilha (o resto é WPF e .NET).</summary>
+    private static string Where(Exception ex) =>
+        (ex.StackTrace ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Contains("HexaDraw."))?.Replace("   em ", "").Replace("   at ", "") ?? "?";
 
     private static double AngleDiff(double x, double y) { var d = Math.Abs((x - y) % 360); return d > 180 ? 360 - d : d; }
 
@@ -703,7 +707,7 @@ public static partial class SelfTest
         var acs = DrawingStyle.Acs1996;
         var portrait = acs.PageHeightCm > acs.PageWidthCm && Math.Abs(acs.PageWidthCm - 21.59) < 1e-9;
         var ok = ownerBehind && fits && swallowed && onlyOnce && itemClose && overlay && portrait;
-        return (ok, $"principal logo atrás do Sobre {ownerBehind}{(between.Count > 0 ? $" (no meio: {string.Join(", ", between)})" : "")}, Sobre sem rolagem {fits}, " +
+        return (ok, $"principal logo atrás do Sobre {ownerBehind}{(between.Count > 0 ? $" (no meio: {string.Join(", ", between)})" : "")}, Sobre sem rolagem {fits} (sobra {lic.AboutOverflowForTest:0} px), " +
                     $"menu não reabre {swallowed}/{onlyOnce} (fechou {closedAfterFirst}x), fechar por item não conta {itemClose}, carregamento do PubChem montado {overlay}, ACS em pé {portrait}");
     }
 

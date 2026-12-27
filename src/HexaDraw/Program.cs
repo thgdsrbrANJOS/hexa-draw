@@ -20,6 +20,7 @@ public static class Program
             {
                 try { if (Services.Ole.OleRegistration.CdxCompatibility) Services.Ole.OleRegistration.SetCdxCompatibility(false); } catch { }
                 try { Services.Ole.OleRegistration.Unregister(); } catch { }
+                try { Services.FileTypes.Unregister(); } catch { }
             })
             .Run();
 

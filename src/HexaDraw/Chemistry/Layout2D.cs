@@ -86,13 +86,17 @@ public static class Layout2D
         foreach (var r in rings.Where(r => r.Any(free.Contains)))
         {
             var n = r.Count;
+            // Anel em ponte (compartilha três átomos ou mais com outro): em 2D não dá para os dois serem polígonos
+            // regulares, e insistir nisso dobrava o desenho em cima de si mesmo. Aqui o polígono é só uma sugestão.
+            var bridged = rings.Any(o => o != r && o.Count(r.Contains) >= 3);
+            var strength = bridged ? 0.12 : 0.5;
             var side = Enumerable.Range(0, n).Average(i => Ideal(r[i], r[(i + 1) % n]));
             for (var i = 0; i < n; i++)
                 for (var j = i + 2; j < n; j++)
                 {
                     var k = Math.Min(j - i, n - (j - i));
                     if (k < 2) continue;
-                    rules.Add(new Rule(nodes[r[i]], nodes[r[j]], side * Math.Sin(Math.PI * k / n) / Math.Sin(Math.PI / n), 0.5));
+                    rules.Add(new Rule(nodes[r[i]], nodes[r[j]], side * Math.Sin(Math.PI * k / n) / Math.Sin(Math.PI / n), strength));
                 }
         }
 
@@ -118,15 +122,18 @@ public static class Layout2D
             }
         }
 
-        // Ninguém encostado: átomos sem regra entre si ficam a pelo menos 0,8.
-        var paired = new HashSet<(Atom, Atom)>();
-        foreach (var r in rules)
-            if (r.A.Atom is { } x && r.B.Atom is { } y) { paired.Add((x, y)); paired.Add((y, x)); }
+        // Ninguém encostado: dois átomos sem ligação entre si ficam a pelo menos 0,8 um do outro. Vale também para quem já
+        // tem outra regra (os anéis em ponte da morfina e do adamantano pediam 2D impossível e acabavam um em cima do outro).
+        var bonded = new HashSet<(Atom, Atom)>();
+        foreach (var b in mol.Bonds) { bonded.Add((b.A, b.B)); bonded.Add((b.B, b.A)); }
         var list = mol.Atoms.ToList();
         for (var i = 0; i < list.Count; i++)
             for (var j = i + 1; j < list.Count; j++)
-                if ((free.Contains(list[i]) || free.Contains(list[j])) && !paired.Contains((list[i], list[j])))
-                    rules.Add(new Rule(nodes[list[i]], nodes[list[j]], 0.8, 0.4, MinOnly: true));
+            {
+                if (!free.Contains(list[i]) && !free.Contains(list[j])) continue;
+                if (bonded.Contains((list[i], list[j])) || (haptoRing.Contains(list[i]) && haptoRing.Contains(list[j]))) continue;
+                rules.Add(new Rule(nodes[list[i]], nodes[list[j]], 0.8, 0.4, MinOnly: true));
+            }
 
         for (var it = 0; it < iterations; it++)
         {

@@ -53,7 +53,7 @@ public sealed partial class MoleculeCanvas
             foreach (var r in _riders) { r.X1 += lift.X; r.X2 += lift.X; r.Y1 += lift.Y; r.Y2 += lift.Y; }
         }
         _adjustLabel = AdjustText(s);
-        _document.RaiseChanged();
+        InvalidateVisual();
     }
 
     private bool EndAdjustHandle()
@@ -62,6 +62,7 @@ public sealed partial class MoleculeCanvas
         _adjusting = null;
         _riders = [];
         _adjustLabel = null;
+        if (_movedOnce) _document.RaiseChanged();
         return true;
     }
 

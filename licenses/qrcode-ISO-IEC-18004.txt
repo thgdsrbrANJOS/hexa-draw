@@ -1,0 +1,48 @@
+QR Code symbol generator / Gerador de código QR
+===============================================
+
+HexaDraw 1.12.0 draws the QR code of the "Support the project" window with its own
+code (src/HexaDraw/Services/QrCode.cs), written from the published specification:
+
+  ISO/IEC 18004 - Information technology - Automatic identification and data capture
+  techniques - QR Code bar code symbology specification.
+
+Only the specification was used: the symbol versions and their alignment pattern
+centres, the Reed-Solomon error correction over GF(256) with the primitive polynomial
+0x11D, the BCH codes of the format and version information, the eight data masks and
+the four penalty rules. No third-party code, table file or image was copied, and the
+generator needs no package at build time or at run time.
+
+"QR Code" is a registered trademark of DENSO WAVE INCORPORATED in Japan and other
+countries. The trademark is mentioned here only to name the symbology; HexaDraw is
+not affiliated with, endorsed by or sponsored by DENSO WAVE INCORPORATED.
+
+During development, the Python library segno (BSD-3-Clause, Copyright (c) 2016-2024
+Lars Heuer, https://github.com/heuer/segno) was used once, on the developer's machine,
+to print a reference symbol that our own self-test matrix was compared against. It is
+not part of HexaDraw, is not redistributed, is not needed to build or run the program,
+and none of its code was copied. The self-test that ships with HexaDraw reads the
+generated symbol back on its own, without any third-party library.
+
+-----------------------------------------------------------------------------
+
+O HexaDraw 1.12.0 desenha o código QR da janela "Apoie o projeto" com código próprio
+(src/HexaDraw/Services/QrCode.cs), escrito a partir da norma publicada ISO/IEC 18004.
+
+Foi usada só a norma: as versões do símbolo e os centros das marcas de alinhamento, a
+correção de erros Reed-Solomon em GF(256) com o polinômio 0x11D, os códigos BCH das
+informações de formato e de versão, as oito máscaras e as quatro regras de penalidade.
+Nenhum código, tabela ou imagem de terceiros foi copiado, e o gerador não depende de
+pacote nenhum, nem para compilar, nem para rodar.
+
+"QR Code" é marca registrada da DENSO WAVE INCORPORATED no Japão e em outros países.
+A marca é citada aqui só para nomear a simbologia; o HexaDraw não tem ligação com a
+DENSO WAVE INCORPORATED, nem é endossado ou patrocinado por ela.
+
+Durante o desenvolvimento, a biblioteca Python segno (BSD-3-Clause, Copyright (c)
+2016-2024 Lars Heuer, https://github.com/heuer/segno) foi usada uma vez, na máquina do
+desenvolvedor, para imprimir um símbolo de referência com o qual a matriz do nosso
+autoteste foi comparada. Ela não faz parte do HexaDraw, não é distribuída, não é
+necessária para compilar nem para rodar o programa, e nenhum código dela foi copiado.
+O autoteste que vai junto com o HexaDraw lê o símbolo gerado por conta própria, sem
+biblioteca de terceiros.

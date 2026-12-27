@@ -47,6 +47,8 @@ public static class Arrangement
             return item;
         }
         var seen = new HashSet<Atom>();
+        // As moléculas são achadas uma vez só: procurar a de cada átomo deixava um documento grande lento a cada clique.
+        var fragments = FragmentMap(mol);
         foreach (var a in mol.Atoms.Where(atoms.Contains))
         {
             if (seen.Contains(a)) continue;
@@ -56,7 +58,7 @@ public static class Arrangement
                 seen.Add(a);
                 continue;
             }
-            var fragment = mol.FragmentOf(a).Where(x => atoms.Contains(x) && x.Group == 0).ToList();
+            var fragment = fragments[a].Where(x => atoms.Contains(x) && x.Group == 0).ToList();
             var item = For(0);
             item.Atoms.AddRange(fragment);
             seen.UnionWith(fragment);
@@ -64,6 +66,15 @@ public static class Arrangement
         foreach (var r in mol.Arrows.Where(arrows.Contains)) For(r.Group).Arrows.Add(r);
         foreach (var s in mol.Shapes.Where(shapes.Contains)) For(s.Group).Shapes.Add(s);
         return items;
+    }
+
+    /// <summary>De cada átomo para a lista de átomos da molécula dele.</summary>
+    internal static Dictionary<Atom, List<Atom>> FragmentMap(Molecule mol)
+    {
+        using var ix = mol.Indexed();
+        var map = new Dictionary<Atom, List<Atom>>(mol.Atoms.Count);
+        foreach (var f in mol.Fragments()) foreach (var a in f) map[a] = f;
+        return map;
     }
 
     /// <summary>Alinha as peças pela borda ou pelo centro do conjunto. Com uma peça só, alinha ao centro da página.</summary>
@@ -131,7 +142,8 @@ public static class Arrangement
     /// <summary>Junta a seleção num grupo novo. Moléculas tocadas entram inteiras, para o grupo não cortar ligações.</summary>
     public static bool Group(Molecule mol, HashSet<Atom> atoms, IReadOnlySet<Arrow> arrows, IReadOnlySet<Shape> shapes)
     {
-        foreach (var a in atoms.ToList()) atoms.UnionWith(mol.FragmentOf(a));
+        var fragments = FragmentMap(mol);
+        foreach (var f in atoms.Where(fragments.ContainsKey).Select(a => fragments[a]).Distinct().ToList()) atoms.UnionWith(f);
         var pieces = Items(mol, atoms, arrows, shapes);
         if (pieces.Count < 2) return false;
         var id = mol.NextGroup();

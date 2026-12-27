@@ -28,6 +28,7 @@ public static class PageExport
         new("Vetor SVG (navegadores, Inkscape)", "SVG vector (browsers, Inkscape)", ".svg", true),
         new("PDF vetorial", "Vector PDF", ".pdf", true),
         new("Formato CDX", "CDX format", ".cdx", false),
+        new("Formato CDXML (o CDX em XML)", "CDXML format (CDX in XML)", ".cdxml", false),
         new("SDF (uma molécula por registro)", "SDF (one molecule per record)", ".sdf", false),
         new("MOL V2000", "MOL V2000", ".mol", false),
         new("MOL V3000 (desenhos grandes)", "MOL V3000 (large drawings)", ".mol", false),
@@ -78,6 +79,9 @@ public static class PageExport
                 break;
             case ".cdx":
                 File.WriteAllBytes(path, CdxFile.Write(mol, style: style));
+                break;
+            case ".cdxml":
+                File.WriteAllText(path, CdxmlFile.Write(mol, style), new UTF8Encoding(false));
                 break;
             case ".sdf":
                 File.WriteAllText(path, Sdf(mol, title));

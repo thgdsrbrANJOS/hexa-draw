@@ -245,14 +245,24 @@ internal static class Polar
         if (a.Element is not ("N" or "O")) return 0;
         var h = c.Hydrogens(a);
         var q = a.Charge;
+        // Nitro e N-óxido escritos com cargas separadas ([N+](=O)[O-]) são a mesma coisa que N(=O)=O: a conta tem de dar o
+        // mesmo número nos dois desenhos.
+        if (Nitro(c, a) is { } pair)
+        {
+            if (a.Element == "O") return 17.07;
+            q = 0;
+            h = 0;
+            return pair ? 11.68 : 8.39;
+        }
         var threeRing = c.SmallestRing(a) == 3;
+        var aromatic = c.AromaticForPolar(a);
         // Num anel aromático só contam as ligações que saem dele: as do próprio anel são "aromáticas".
-        bool Own(Bond b) => c.Aromatic(a) && c.InRing(b) && c.Aromatic(b.Other(a));
+        bool Own(Bond b) => aromatic && c.InRing(b) && c.Aromatic(b.Other(a));
         var singles = c.Bonds(a).Count(b => b.Order == 1 && b.Other(a).Element != "H" && !Own(b));
         var doubles = c.Bonds(a).Count(b => b.Order == 2 && b.Other(a).Element != "H" && !Own(b));
         var triples = c.Bonds(a).Count(b => b.Order == 3 && b.Other(a).Element != "H" && !Own(b));
 
-        if (c.Aromatic(a))
+        if (aromatic)
         {
             if (a.Element == "O") return 13.14;
             if (q > 0) return h >= 1 ? 14.14 : singles + doubles > 0 ? 3.88 : 4.41;
@@ -287,5 +297,20 @@ internal static class Polar
         }
         if (h == 1) return doubles > 0 ? 23.85 : threeRing ? 21.94 : 12.03;
         return 26.02;
+    }
+
+    /// <summary>
+    /// O átomo faz parte de um nitro ou N-óxido com cargas separadas? Devolve null se não; true se é (ou pertence a) um
+    /// nitro (dois oxigênios), false se é um N-óxido.
+    /// </summary>
+    private static bool? Nitro(Context c, Atom a)
+    {
+        var n = a.Element == "N" && a.Charge == 1 ? a
+            : a.Element == "O" && a.Charge == -1 ? c.Heavy(a).FirstOrDefault(x => x.Element == "N" && x.Charge == 1 && c.Heavy(x).Count >= 2)
+            : null;
+        if (n is null || c.Hydrogens(n) > 0) return null;
+        var minus = c.Heavy(n).Count(x => x.Element == "O" && x.Charge == -1 && c.Heavy(x).Count == 1);
+        if (minus == 0) return null;
+        return minus + c.DoubleTo(n).Count(x => x.Element == "O") >= 2;
     }
 }

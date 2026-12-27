@@ -34,6 +34,32 @@
                                FontFamily="{StaticResource F.Display}" Foreground="{DynamicResource B.TitleText}" />
                     <!-- Barra de acesso rápido -->
                     <StackPanel Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+                        <!-- Salvamento automático: como no Office, fica na barra de título e vale só para esta sessão -->
+                        <ToggleButton x:Name="AutoSaveSwitch" Click="OnAutoSaveToggled" Cursor="Hand" Focusable="False" VerticalAlignment="Center" Margin="0,0,10,0"
+                                      ToolTip="{l:T 'Salvar sozinho cada alteração no arquivo do documento. Ligar vale só até fechar o programa.', 'Save every change to the document file by itself. Turning it on lasts only until you close the program.'}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <StackPanel Orientation="Horizontal" Background="Transparent">
+                                        <TextBlock x:Name="SwitchLabel" Text="{l:T 'Salvamento automático', 'AutoSave'}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                   Foreground="{DynamicResource B.TitleText}" />
+                                        <Border x:Name="Track" Width="36" Height="20" CornerRadius="10" Background="#26FFFFFF" BorderBrush="#66FFFFFF" BorderThickness="1">
+                                            <Ellipse x:Name="Knob" Width="14" Height="14" Fill="#E6FFFFFF" HorizontalAlignment="Left" Margin="2,0,0,0" />
+                                        </Border>
+                                    </StackPanel>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="Track" Property="Background" Value="#FFFFFFFF" />
+                                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                                            <Setter TargetName="Knob" Property="Margin" Value="0,0,2,0" />
+                                            <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource B.Accent}" />
+                                        </Trigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Track" Property="BorderBrush" Value="#AAFFFFFF" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
                         <Button x:Name="TitleSaveButton" Style="{StaticResource TitleButton}" Content="&#xE74E;" Click="OnSave" ToolTip="{l:T 'Salvar (Ctrl+S)', 'Save (Ctrl+S)'}" />
                         <Button x:Name="UndoButton" Style="{StaticResource TitleButton}" Content="&#xE7A7;" Click="OnUndo" ToolTip="{l:T 'Desfazer (Ctrl+Z)', 'Undo (Ctrl+Z)'}" />
                         <Button x:Name="RedoButton" Style="{StaticResource TitleButton}" Content="&#xE7A6;" Click="OnRedo" ToolTip="{l:T 'Refazer (Ctrl+Y)', 'Redo (Ctrl+Y)'}" />
@@ -73,6 +99,16 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock x:Name="UpdateBadgeIcon" Text="&#xE896;" FontFamily="{StaticResource F.Icons}" FontSize="13" Foreground="{DynamicResource B.Accent}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <TextBlock x:Name="UpdateBadgeText" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <!-- Apoie o projeto: recado, código QR e endereço da página de apoio -->
+                    <Button x:Name="DonateButton" Style="{StaticResource TitleButton}" Margin="0,0,6,0" VerticalAlignment="Center" Click="OnDonate"
+                            Width="Auto" MinWidth="38" Padding="9,0" WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="{l:T 'Apoie o projeto: o HexaDraw é gratuito e de código aberto', 'Support the project: HexaDraw is free and open source'}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xEB52;" FontFamily="{StaticResource F.Icons}" FontSize="14" Foreground="#E23B3B" VerticalAlignment="Center" />
+                            <TextBlock x:Name="DonateText" Text="{l:T 'Apoie o Projeto', 'Support the Project'}" FontSize="12" FontWeight="SemiBold" FontFamily="{StaticResource F.Text}"
+                                       VerticalAlignment="Center" Margin="7,0,1,0" />
                         </StackPanel>
                     </Button>
                     <!-- Página do projeto no GitHub (abre no navegador padrão) -->
@@ -137,6 +173,7 @@
                                     <TextBlock Text="{l:T 'Unidade da régua e da grade', 'Ruler and grid unit'}" VerticalAlignment="Center" />
                                 </DockPanel>
 
+
                                 <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,10" />
                                 <TextBlock Text="{l:T 'Cores do desenho', 'Drawing colors'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
                                 <CheckBox x:Name="DarkCanvasSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnViewSettingChanged"
@@ -172,6 +209,21 @@
                                            Text="{l:T 'A troca de idioma vale depois de reiniciar o programa. Os nomes químicos ficam sempre em inglês.', 'The language change takes effect after restarting the program. Chemical names always stay in English.'}" />
                                 <Button x:Name="LangRestartButton" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,4,0,4" Visibility="Collapsed"
                                         Click="OnLangRestart" Content="{l:T 'Reiniciar agora', 'Restart now'}" />
+                                <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,10" />
+                                <TextBlock Text="{l:T 'O que o HexaDraw usa deste computador', 'What HexaDraw uses from this computer'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <Button x:Name="DepGetButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Click="OnDepBannerGet"
+                                            Content="{l:T 'Baixar', 'Download'}" Visibility="Collapsed" />
+                                    <TextBlock x:Name="DepStateText" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+                                </DockPanel>
+                                <TextBlock x:Name="DepWhyText" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,52,6" />
+
+                                <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,10" />
+                                <TextBlock Text="{l:T 'Ao fechar a janela', 'When the window is closed'}" FontSize="12" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,0,6" />
+                                <CheckBox x:Name="KeepRunningSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnKeepRunningChanged"
+                                          Content="{l:T 'Manter o HexaDraw aberto em segundo plano', 'Keep HexaDraw running in the background'}" />
+                                <TextBlock Text="{l:T 'Ao fechar a janela, o programa pergunta se fica em segundo plano ou se sai de vez. Em segundo plano, os documentos são fechados (ele pergunta o que salvar) e o HexaDraw fica ao lado do relógio, já carregado, para abrir na hora. Clicar no ícone traz a janela de volta; para sair, use Sair no botão direito do ícone. Vem desligado e, enquanto espera, usa um pouco de memória.', 'When you close the window, the program asks whether to stay in the background or quit. In the background, the documents are closed (it asks what to save) and HexaDraw stays next to the clock, already loaded, ready to open instantly. Clicking the icon brings the window back; to quit, use Quit on the icon''s right-click menu. It is off by default and, while it waits, it uses some memory.'}"
+                                           TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,0,52,6" />
                         </StackPanel>
                         <StackPanel x:Name="SecPrivacy">
                                 <TextBlock Text="{l:T 'As suas moléculas não entram nos registros e nada é enviado sozinho. Quando algo dá errado, o programa guarda uma anotação técnica neste computador, para melhorar as próximas versões se você decidir relatar.', 'Your molecules do not go into the records and nothing is sent on its own. When something goes wrong, the program keeps a technical note on this computer, to improve the next versions if you decide to report it.'}"
@@ -201,6 +253,11 @@
                                            Text="{l:T 'Desenhos colados no Word por outros editores de estruturas (formato CDX) passam a abrir aqui com clique duplo. Eles continuam no formato original, então quem usa o outro programa segue editando normalmente. Desligue para o clique duplo voltar a abrir o programa de origem. Vale só para o seu usuário do Windows.', 'Drawings pasted into Word by other structure editors (CDX format) open here with a double-click. They keep their original format, so people using the other program keep editing them normally. Turn it off to make double-click open the original program again. Applies to your Windows user only.'}" />
                         </StackPanel>
                         <StackPanel x:Name="SecFiles">
+                                <CheckBox x:Name="AutoSaveSetting" Style="{StaticResource Switch}" Margin="0,4" Click="OnAutoSaveSetting"
+                                          Content="{l:T 'Salvamento automático (só nesta sessão)', 'AutoSave (this session only)'}" />
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,52,8"
+                                           Text="{l:T 'Cada alteração vai sozinha para o arquivo do documento. É o mesmo interruptor da barra de cima, que some quando a janela está estreita.', 'Every change goes to the document file by itself. It is the same switch as the one on the title bar, which goes away when the window is narrow.'}" />
+                                <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,8,0,10" />
                                 <TextBlock Text="{l:T 'Formato padrão ao salvar', 'Default format when saving'}" Margin="0,4,0,6" />
                                 <Border HorizontalAlignment="Left" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
                                         Background="{DynamicResource B.Surface}">
@@ -210,7 +267,7 @@
                                     </StackPanel>
                                 </Border>
                                 <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,4,52,8"
-                                           Text="{l:T 'O CDX abre nos outros editores de estruturas, então professor e aluno trocam arquivos mesmo usando programas diferentes. O HexaDraw guarda o desenho completo dentro do CDX e reabre tudo como estava. O .hxd é texto legível, bom para versionar.', 'CDX opens in other structure editors, so teachers and students can swap files even with different programs. HexaDraw keeps the full drawing inside the CDX and reopens everything as it was. .hxd is readable text, good for version control.'}" />
+                                           Text="{l:T 'O CDX abre nos outros editores de estruturas, então professor e aluno trocam arquivos mesmo usando programas diferentes. O HexaDraw guarda o desenho completo dentro do CDX e reabre tudo como estava. O .hxd é texto legível, bom para versionar, e é o único que guarda vários documentos num arquivo só.', 'CDX opens in other structure editors, so teachers and students can swap files even with different programs. HexaDraw keeps the full drawing inside the CDX and reopens everything as it was. .hxd is readable text, good for version control, and the only one that holds several documents in a single file.'}" />
                                 <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,14,0,10" />
                                 <TextBlock Text="{l:T 'Imagem exportada com a página escura', 'Exported image with dark page'}" Margin="0,10,0,6" />
                                 <Border HorizontalAlignment="Left" BorderBrush="{DynamicResource B.Border}" BorderThickness="1" CornerRadius="6" Padding="2"
@@ -244,6 +301,9 @@
                                     <Button Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="OnLicenses">
                                         <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Sobre e licenças', 'About and licenses'}" /></StackPanel>
                                     </Button>
+                                    <Button x:Name="AboutDonate" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="OnDonate">
+                                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xEB51;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Apoie o projeto', 'Support the project'}" /></StackPanel>
+                                    </Button>
                                 </StackPanel>
                         </StackPanel>
                     </Grid>
@@ -269,8 +329,55 @@
             </v:TitleBarPanel>
         </Border>
 
-        <!-- ============== Aviso: HexaDraw não é o programa dos objetos CDX no Office ============== -->
-        <Border x:Name="OfficeBanner" Grid.Row="1" Visibility="Collapsed" Background="#FFF4C2" BorderBrush="#E8C547" BorderThickness="0,0,0,1">
+        <!-- ============== Avisos (faltando uma dependência, programa padrão do Office) ============== -->
+        <StackPanel Grid.Row="1">
+        <Border x:Name="TermsBanner" Visibility="Collapsed" Background="#E6F0FF" BorderBrush="#A9C6F0" BorderThickness="0,0,0,1">
+            <DockPanel Margin="14,6,8,6">
+                <Button x:Name="TermsBannerClose" DockPanel.Dock="Right" Width="28" Height="28" Style="{StaticResource ToolAction}" Click="OnTermsBannerClose" Foreground="#1F3C63" ToolTip="{l:T 'Fechar o aviso', 'Close the notice'}">
+                    <TextBlock Text="&#xE711;" FontFamily="{StaticResource F.Icons}" FontSize="12" Foreground="#1F3C63" />
+                </Button>
+                <Button x:Name="TermsBannerOpen" DockPanel.Dock="Right" Margin="12,0,8,0" Padding="14,4" Click="OnTermsBannerOpen"
+                        Background="#1F3C63" Foreground="White" BorderThickness="0" Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#152B48" /></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <TextBlock x:Name="TermsBannerOpenText" Text="Ver" FontWeight="SemiBold" />
+                </Button>
+                <TextBlock Text="&#xE946;" FontFamily="{StaticResource F.Icons}" FontSize="15" Foreground="#2D5894" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock x:Name="TermsBannerText" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#1F3C63" />
+            </DockPanel>
+        </Border>
+        <Border x:Name="DepBanner" Visibility="Collapsed" Background="#FFE2D6" BorderBrush="#E8A587" BorderThickness="0,0,0,1">
+            <DockPanel Margin="14,6,8,6">
+                <Button x:Name="DepBannerClose" DockPanel.Dock="Right" Width="28" Height="28" Style="{StaticResource ToolAction}" Click="OnDepBannerClose" Foreground="#5C2E00">
+                    <TextBlock Text="&#xE711;" FontFamily="{StaticResource F.Icons}" FontSize="12" Foreground="#5C2E00" />
+                </Button>
+                <Button x:Name="DepBannerGet" DockPanel.Dock="Right" Margin="12,0,8,0" Padding="14,4" Click="OnDepBannerGet"
+                        Background="#5C2E00" Foreground="White" BorderThickness="0" Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#401F00" /></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <TextBlock x:Name="DepBannerGetText" Text="Baixar" FontWeight="SemiBold" />
+                </Button>
+                <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource F.Icons}" FontSize="15" Foreground="#8A3D00" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock x:Name="DepBannerText" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#3D1E00" />
+            </DockPanel>
+        </Border>
+        <Border x:Name="OfficeBanner" Visibility="Collapsed" Background="#FFF4C2" BorderBrush="#E8C547" BorderThickness="0,0,0,1">
             <DockPanel Margin="14,6,8,6">
                 <Button x:Name="OfficeBannerClose" DockPanel.Dock="Right" Width="28" Height="28" Style="{StaticResource ToolAction}" Click="OnOfficeBannerClose" Foreground="#5C4500">
                     <TextBlock Text="&#xE711;" FontFamily="{StaticResource F.Icons}" FontSize="12" Foreground="#5C4500" />
@@ -294,6 +401,7 @@
                            Text="O HexaDraw não é o programa padrão para abrir as estruturas químicas no Word e no PowerPoint." />
             </DockPanel>
         </Border>
+        </StackPanel>
 
         <!-- ============================ Barra de comandos ============================ -->
         <Border Grid.Row="2" Background="{DynamicResource B.Window}" BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
@@ -301,10 +409,13 @@
                 <Button x:Name="NewButton" Style="{StaticResource CmdButton}" Click="OnNew" ToolTip="{l:T 'Novo desenho numa janela nova (Ctrl+N)', 'New drawing in a new window (Ctrl+N)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A5;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Novo', 'New'}" /></StackPanel>
                 </Button>
-                <Button x:Name="OpenButton" Style="{StaticResource CmdButton}" Click="OnOpen" ToolTip="{l:T 'Abrir um desenho do HexaDraw, MOL, SDF ou CDX (Ctrl+O)', 'Open a HexaDraw drawing, MOL, SDF or CDX (Ctrl+O)'}">
+                <Button x:Name="OpenButton" Style="{StaticResource CmdButton}" Click="OnOpen" ToolTip="{l:T 'Abrir um desenho do HexaDraw, CDX, CDXML, MOL ou SDF (Ctrl+O)', 'Open a HexaDraw drawing, CDX, CDXML, MOL or SDF (Ctrl+O)'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Abrir', 'Open'}" /></StackPanel>
                 </Button>
-                <Button x:Name="SaveAsButton" Style="{StaticResource CmdButton}" Click="OnSaveAs" ToolTip="{l:T 'Salvar com outro nome, em CDX ou no formato do HexaDraw (Ctrl+Shift+S). Para imagem, SDF ou MOL, use Exportar.', 'Save under another name, as CDX or in HexaDraw format (Ctrl+Shift+S). For an image, SDF or MOL, use Export.'}">
+                <Button x:Name="SetButton" Style="{StaticResource CmdButton}" Click="OnSetMenu" ToolTip="{l:T 'Conjunto de documentos: vários desenhos num arquivo .hxd só', 'Document set: several drawings in a single .hxd file'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8F4;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Conjunto', 'Set'}" /><TextBlock Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="9" Margin="7,1,0,0" /></StackPanel>
+                </Button>
+                <Button x:Name="SaveAsButton" Style="{StaticResource CmdButton}" Click="OnSaveAs" ToolTip="{l:T 'Salvar com outro nome, no formato do HexaDraw, em CDX ou em CDXML (Ctrl+Shift+S). Para imagem, PDF, SDF ou MOL, use Exportar.', 'Save under another name, in HexaDraw format, CDX or CDXML (Ctrl+Shift+S). For an image, PDF, SDF or MOL, use Export.'}">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE792;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Salvar como', 'Save as'}" /></StackPanel>
                 </Button>
                 <Border Style="{StaticResource Separator}" />
@@ -364,8 +475,9 @@
         <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="96" />
+                <ColumnDefinition x:Name="SetColumn" Width="Auto" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="310" />
+                <ColumnDefinition x:Name="RightColumn" Width="310" />
             </Grid.ColumnDefinitions>
 
             <!-- Caixa de ferramentas -->
@@ -373,18 +485,30 @@
                 <WrapPanel x:Name="Toolbox" Width="88" HorizontalAlignment="Center" Margin="0,8" />
             </ScrollViewer>
 
+            <!-- Documentos do conjunto aberto (.hxd com vários documentos) -->
+            <v:DocumentSetPanel x:Name="SetPanel" Grid.Column="1" Visibility="Collapsed" />
+
             <!-- Espaço de trabalho: abas Desenho / PubChem -->
-            <Border Grid.Column="1" Background="{DynamicResource B.Surface}" BorderBrush="{DynamicResource B.Border}"
+            <Border Grid.Column="2" Background="{DynamicResource B.Surface}" BorderBrush="{DynamicResource B.Border}"
                     BorderThickness="1,0,1,0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <Button x:Name="CascadeButton" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,4,10,0" Style="{StaticResource CmdButton}"
-                            Click="OnCascade" ToolTip="{l:T 'Organizar as janelas em cascata', 'Cascade the windows'}">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A9;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Cascata', 'Cascade'}" /></StackPanel>
-                    </Button>
+                    <StackPanel x:Name="TabsRight" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,4,10,0">
+                        <Button x:Name="CascadeButton" Style="{StaticResource CmdButton}"
+                                Click="OnCascade" ToolTip="{l:T 'Organizar as janelas em cascata', 'Cascade the windows'}">
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A9;" Margin="0,0,7,0" /><TextBlock Text="{l:T 'Cascata', 'Cascade'}" /></StackPanel>
+                        </Button>
+                        <Button x:Name="PanelButton" Style="{StaticResource CmdButton}" Margin="6,0,0,0" Click="OnToggleRightPanel"
+                                ToolTip="{l:T 'Recolher ou mostrar a coluna de formatação e propriedades', 'Collapse or show the formatting and properties column'}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="PanelButtonIcon" Style="{StaticResource Icon}" Text="&#xE76C;" Margin="0,0,7,0" />
+                                <TextBlock x:Name="PanelButtonText" Text="{l:T 'Formatação', 'Formatting'}" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                     <Border x:Name="TabsHost" />
                     <StackPanel Orientation="Horizontal" Margin="10,6,0,0" HorizontalAlignment="Left">
                         <RadioButton x:Name="StartTab" Style="{StaticResource TabButton}" Checked="OnTabChanged">
@@ -422,8 +546,8 @@
                 </Grid>
             </Border>
 
-            <!-- Painel direito -->
-            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Background="{DynamicResource B.Window}">
+            <!-- Painel direito (formatação e propriedades): recolhe e volta pelo botão na barra de abas -->
+            <ScrollViewer x:Name="RightScroll" Grid.Column="3" VerticalScrollBarVisibility="Auto" Background="{DynamicResource B.Window}">
                 <StackPanel x:Name="RightPanel" Margin="12,10,12,12">
                     <Border Style="{StaticResource Card}">
                         <StackPanel>

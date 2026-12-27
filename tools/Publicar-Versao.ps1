@@ -16,10 +16,14 @@ Remove-Item $pub, $out -Recurse -Force -ErrorAction SilentlyContinue
 dotnet publish "$root\src\HexaDraw" -c Release -r win-x64 --self-contained true -o $pub
 if ($LASTEXITCODE) { throw "dotnet publish falhou" }
 
+# O desinstalador fica ao lado do programa, dentro de current: é o mesmo executável com outro nome (ele se
+# reconhece e abre a janela de remoção). Assim não há atalho .lnk num idioma só na pasta raiz.
+Copy-Item "$pub\HexaDraw.exe" "$pub\uninstall.exe" -Force
+
 # A versão anterior publicada, para o vpk gerar o delta (atualização só com o que mudou).
 vpk download github --repoUrl $repo -o $out --token (gh auth token)
 vpk pack -u HexaDraw -v $v -p $pub -e HexaDraw.exe --packTitle "HexaDraw" --packAuthors "Thiago Anjos" `
-    -i "$root\src\HexaDraw\Assets\hexadraw.ico" --splashImage "$root\src\HexaDraw\Assets\logo-256.png" -o $out
+    -i "$root\src\HexaDraw\Assets\hexadraw.ico" -o $out
 if ($LASTEXITCODE) { throw "vpk pack falhou" }
 
 $files = @("$out\HexaDraw-win-Setup.exe", "$out\releases.win.json", "$out\RELEASES") +

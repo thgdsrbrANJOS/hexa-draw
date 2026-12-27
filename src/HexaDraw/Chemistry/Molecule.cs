@@ -404,16 +404,37 @@ public sealed class Molecule
 
     public void RemoveAtom(Atom a)
     {
+        // Apoios invisíveis de ligações perpendiculares que perdem o anel ou a ponta: saem junto, senão ficariam no
+        // desenho (e na fórmula) sem ninguém ver.
+        var anchors = a.Element == "*" ? [] : Bonds.Where(b => b.Has(a) && b.Stereo is BondStereo.Variable or BondStereo.Hidden).Select(b => b.Other(a)).Where(x => x.Element == "*").ToList();
         Bonds.RemoveAll(b => b.Has(a));
         Haptos.RemoveAll(h => h.Metal == a || h.Atoms.Contains(a));
         RingFills.RemoveAll(f => f.Atoms.Contains(a));
         Atoms.Remove(a);
+        foreach (var x in anchors) RemoveAnchor(x);
+    }
+
+    /// <summary>Tira o apoio invisível de uma ligação perpendicular e a ponta dela, se for só um carbono que ficou solto.</summary>
+    public void RemoveAnchor(Atom anchor)
+    {
+        var tips = Bonds.Where(b => b.Has(anchor) && b.Stereo == BondStereo.Variable).Select(b => b.Other(anchor)).ToList();
+        Bonds.RemoveAll(b => b.Has(anchor));
+        Atoms.Remove(anchor);
+        foreach (var t in tips) if (t.Element == "C" && t.Charge == 0 && Degree(t) == 0) Atoms.Remove(t);
     }
 
     /// <summary>Remove a ligação e os carbonos que ficaram soltos.</summary>
     public void RemoveBond(Bond bond)
     {
         Bonds.Remove(bond);
+        // A coordenação perpendicular a uma dupla não existe sem a dupla.
+        Haptos.RemoveAll(h => h.Crossed && h.Atoms.Count == 2 && h.Atoms.Contains(bond.A) && h.Atoms.Contains(bond.B));
+        if (bond.Stereo == BondStereo.Variable && (bond.A.Element == "*" ? bond.A : bond.B.Element == "*" ? bond.B : null) is { } anchor)
+        {
+            RemoveAnchor(anchor);
+            if (bond.Other(anchor) is { Element: "C", Charge: 0 } tip && Degree(tip) == 0) Atoms.Remove(tip);
+            return;
+        }
         foreach (var end in new[] { bond.A, bond.B })
             if (end.Element == "C" && end.Charge == 0 && Degree(end) == 0) Atoms.Remove(end);
     }

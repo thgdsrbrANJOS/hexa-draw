@@ -120,9 +120,22 @@ public sealed class UninstallWindow : Window
         AddButton(L.T("Desinstalar", "Uninstall"), true, async () => await Remove());
     }
 
+    private static bool HexaDrawRunning()
+    {
+        var all = System.Diagnostics.Process.GetProcessesByName("HexaDraw");
+        try { return all.Any(p => p.Id != Environment.ProcessId); }
+        finally { foreach (var p in all) p.Dispose(); }
+    }
+
     private async Task Remove()
     {
         var wipe = _wipe.IsChecked == true;
+        // A remoção fecha o programa à força: com ele aberto, um desenho por salvar se perderia.
+        while (HexaDrawRunning())
+            if (Dialog.Show(this, L.T("Feche o HexaDraw primeiro", "Close HexaDraw first"),
+                    L.T("O HexaDraw está aberto (pode ser ao lado do relógio ou editando um objeto do Word). Salve os seus desenhos, feche o programa e continue.",
+                        "HexaDraw is open (it may be next to the clock or editing a Word object). Save your drawings, close the program and continue."),
+                    DialogKind.Warning, [L.T("Continuar", "Continue"), L.T("Cancelar", "Cancel")], 0, 1) != 0) return;
         State("\uE895", "B.Accent", L.T("Removendo o HexaDraw…", "Removing HexaDraw…"),
             L.T("Tirando o registro do Word e do PowerPoint e os atalhos.", "Removing the Word and PowerPoint registration and the shortcuts."));
         _wipe.Visibility = Visibility.Collapsed;

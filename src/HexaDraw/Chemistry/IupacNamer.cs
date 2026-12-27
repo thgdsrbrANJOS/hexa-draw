@@ -154,7 +154,9 @@ public static class IupacNamer
             Perceive();
             _principal = _groups.Values.SelectMany(g => g).Cast<G?>().DefaultIfEmpty(null).Min();
             foreach (var (c, gs) in _groups)
-                if (gs.Any(g => IsTerminalCarbonGroup(g)) && !gs.Contains(_principal ?? 0) && c.Carbons.Any()) _excluded.Add(c);
+                // O carbono do aldeído fica na cadeia (3-oxopropanoic acid, e não "formylacetic acid"); os outros grupos
+                // terminais que não são o principal viram prefixo (carboxy, cyano, carbamoyl).
+                if (gs.Any(g => IsTerminalCarbonGroup(g) && g != G.Aldehyde) && !gs.Contains(_principal ?? 0) && c.Carbons.Any()) _excluded.Add(c);
 
             // Éster: o lado do álcool vira a primeira palavra ("ethyl acetate").
             string? esterWord = null;
@@ -469,7 +471,7 @@ public static class IupacNamer
                 }
                 if (_groups.TryGetValue(a, out var gs))
                     foreach (var g in gs.Where(g => g != _principal))
-                        if (g is G.Ketone) prefixes.Add((loc, new Sub("oxo")));
+                        if (g is G.Ketone or G.Aldehyde) prefixes.Add((loc, new Sub("oxo")));
             }
 
             // Carbono do sufixo do anel (carboxamida, carboxílico...): os heteroátomos dele e os substituintes do N.
@@ -634,7 +636,8 @@ public static class IupacNamer
         private Sub SubstituentName(N start, N from, List<N>? parentAtoms)
         {
             if (!start.IsC) throw new NotSupportedException("hetero-substituent");
-            if (_excluded.Contains(start) && from.IsC) return ExcludedPrefix(start);
+            // Um CHO num ramo é "formil", nunca "oxometil".
+            if (from.IsC && (_excluded.Contains(start) || (_groups.TryGetValue(start, out var own) && own.Contains(G.Aldehyde) && start.Carbons.Count() == 1))) return ExcludedPrefix(start);
             if (RingOf(start) is { } ring) return RingSubstituent(ring, start, from, parentAtoms);
 
             // Cadeia a partir do ponto de ligação: a mais longa (depois mais ligações múltiplas, depois menores localizadores).
@@ -897,19 +900,20 @@ public static class IupacNamer
             if (pg is null) return "";
             var k = principal.Count;
             var locs = string.Join(",", principal.Select(p => p.Loc).OrderBy(x => x));
-            var m = Mult(k);
             var carbo = principal.Any(p => p.CarboSuffix);
+            // O "a" do prefixo multiplicativo cai antes de vogal: tetrol, tetrone, tetramine (mas tetracarboxylic acid).
+            string M(string s) => Mult(k) is var p && p.EndsWith('a') && "aeiou".Contains(s[0]) ? p[..^1] + s : p + s;
             string word = pg switch
             {
-                G.Acid => carbo ? m + "carboxylic acid" : m + "oic acid",
-                G.Ester => carbo ? m + "carboxylate" : m + "oate",
-                G.Amide => carbo ? m + "carboxamide" : m + "amide",
-                G.Nitrile => carbo ? m + "carbonitrile" : m + "nitrile",
-                G.Aldehyde => carbo ? m + "carbaldehyde" : m + "al",
-                G.Ketone => m + "one",
-                G.Alcohol => m + "ol",
-                G.Thiol => m + "thiol",
-                G.Amine => m + "amine",
+                G.Acid => carbo ? Mult(k) + "carboxylic acid" : M("oic acid"),
+                G.Ester => carbo ? Mult(k) + "carboxylate" : M("oate"),
+                G.Amide => carbo ? Mult(k) + "carboxamide" : M("amide"),
+                G.Nitrile => carbo ? Mult(k) + "carbonitrile" : Mult(k) + "nitrile",
+                G.Aldehyde => carbo ? Mult(k) + "carbaldehyde" : M("al"),
+                G.Ketone => M("one"),
+                G.Alcohol => M("ol"),
+                G.Thiol => Mult(k) + "thiol",
+                G.Amine => M("amine"),
                 _ => "",
             };
             var terminal = IsTerminalCarbonGroup(pg.Value) && !carbo;

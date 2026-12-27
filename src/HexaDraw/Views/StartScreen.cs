@@ -56,15 +56,19 @@ public sealed class StartScreen : Border, IPreloadable
         _clear.Click += (_, _) =>
         {
             var answer = Dialog.Show(Window.GetWindow(this), L.T("Limpar desenhos recentes", "Clear recent drawings"),
-                L.T("Tirar todos os desenhos da lista de recentes? Os que não foram salvos em arquivo se perdem, e isso não pode ser desfeito.",
-                    "Remove all drawings from the recent list? Those not saved to a file are lost, and this cannot be undone."),
+                L.T("Tirar todos os desenhos da lista de recentes? Nenhum arquivo salvo no disco é apagado; só esta lista de recuperação. Os desenhos que nunca foram salvos em arquivo se perdem, e isso não pode ser desfeito.",
+                    "Remove all drawings from the recent list? No file saved on disk is deleted, only this recovery list. Drawings never saved to a file are lost, and this cannot be undone."),
                 DialogKind.Warning, [L.T("Limpar", "Clear"), L.T("Cancelar", "Cancel")], 1, 1);
             if (answer == 0) RecentDrawings.Clear();
         };
         recentTitle.SetBinding(TextBlock.TextProperty, Loc("Desenhos recentes", "Recent drawings"));
         var recentNote = Muted("Guardados automaticamente enquanto você desenha, mesmo se fechar sem salvar.",
             "Saved automatically while you draw, even if you close without saving.", 12);
-        recentNote.Margin = new Thickness(0, 0, 0, 10);
+        recentNote.Margin = new Thickness(0, 0, 0, 2);
+        // Deixa claro que esta lista não é a pasta dos arquivos salvos: é uma cópia de recuperação deste computador.
+        var recentWarn = Muted("Esta lista não são os seus arquivos salvos: é uma cópia de recuperação guardada neste computador. Limpar a lista não apaga nenhum arquivo do disco.",
+            "This list is not your saved files: it is a recovery copy kept on this computer. Clearing the list deletes no file from your disk.", 11.5);
+        recentWarn.Margin = new Thickness(0, 0, 0, 10);
         _empty.SetBinding(TextBlock.TextProperty, Loc("Nenhum desenho ainda. O que você desenhar aparece aqui.", "No drawings yet. What you draw shows up here."));
         _empty.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
 
@@ -78,6 +82,7 @@ public sealed class StartScreen : Border, IPreloadable
         recentHeader.Children.Add(_clear);
         stack.Children.Add(recentHeader);
         stack.Children.Add(recentNote);
+        stack.Children.Add(recentWarn);
         stack.Children.Add(_tiles);
         stack.Children.Add(_empty);
 
@@ -92,7 +97,8 @@ public sealed class StartScreen : Border, IPreloadable
         TextElementForeground(card);
         Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = card };
 
-        RecentDrawings.Changed += () => _dirty = true;
+        // Mudou a lista (limpar, remover, salvamento automático): se a tela está à vista, remonta na hora.
+        RecentDrawings.Changed += () => { _dirty = true; if (IsVisible) Refresh(); };
         L.Changed += () => _dirty = true;
         IsVisibleChanged += (_, _) => { if (IsVisible) Refresh(); };
     }
@@ -129,7 +135,8 @@ public sealed class StartScreen : Border, IPreloadable
         paper.SetResourceReference(Border.BorderBrushProperty, "B.Border");
 
         var name = new TextBlock { Text = entry.DisplayName, FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 6, 2, 0) };
-        var when = new TextBlock { Text = Ago(entry.When) + (entry.Formula.Length > 0 ? " · " + entry.Formula : ""), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 1, 2, 0) };
+        var what = entry.IsSet ? L.T($"conjunto, {entry.Count} {(entry.Count == 1 ? "documento" : "documentos")}", $"set, {entry.Count} {(entry.Count == 1 ? "document" : "documents")}") : entry.Formula;
+        var when = new TextBlock { Text = Ago(entry.When) + (what.Length > 0 ? " · " + what : ""), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 1, 2, 0) };
         when.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         var info = new StackPanel();
         info.Children.Add(paper);

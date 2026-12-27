@@ -70,6 +70,13 @@ of Medicine, NIH) - https://pubchem.ncbi.nlm.nih.gov
   Kim S. et al. PubChem 2025 update. Nucleic Acids Res. 2025;53(D1):D1516-D1525.
   Usage policy: https://www.ncbi.nlm.nih.gov/home/about/policies/
 
+PayPal (support page, since 1.12.0) - https://www.paypal.com
+  Opened in the user's own browser, only when the user clicks "Donate with PayPal" in the support window.
+  The payment happens on PayPal's site, under PayPal's own terms and privacy policy; HexaDraw receives no
+  payment data. "PayPal" is a trademark of PayPal, Inc., used here only to name where the page is hosted.
+  Aberta no navegador do usuário, só quando ele clica em "Doe pelo PayPal". O pagamento acontece no site do
+  PayPal, sob os termos e a política de privacidade dele; o HexaDraw não recebe nenhum dado de pagamento.
+
 -----------------------------------------------------------------------------
 4. Optional tools, downloaded only on request (3D optimization)
    Ferramentas opcionais, baixadas só a pedido (otimização 3D)
@@ -119,6 +126,12 @@ Rule of five (since 1.10.0): Lipinski C. A. et al. Adv. Drug Deliv. Rev. 1997, 2
 Rotatable bonds and oral absorption (since 1.10.0): Veber D. F. et al. J. Med. Chem. 2002, 45, 2615-2623.
 Electron counting, oxidation state and d configuration (since 1.10.0): the ionic (donor-pair) method as described in
   Crabtree R. H. The Organometallic Chemistry of the Transition Metals, 7th ed., Wiley, 2019.
+QR Code symbol (support window, since 1.12.0): ISO/IEC 18004, the published specification. The generator is our own
+  code (src/HexaDraw/Services/QrCode.cs); no third-party code, table or package. "QR Code" is a registered trademark
+  of DENSO WAVE INCORPORATED. Details, and the development-only use of segno (BSD-3-Clause) as a reference while
+  testing, are in qrcode-ISO-IEC-18004.txt.
+  Código QR (janela de apoio, desde a 1.12.0): norma ISO/IEC 18004. Gerador escrito no nosso código, sem código,
+  tabela ou pacote de terceiros. Veja qrcode-ISO-IEC-18004.txt.
 Journal document styles (since 1.10.0): drawing settings published by the journals themselves, used as data.
   RSC: author guidelines for RSC Advances and Chemical Science (https://www.rsc.org/publishing/). Nature: chemical
   structures guide (https://www.nature.com/documents/nr-chemical-structures-guide.pdf). Wiley: author guidelines of

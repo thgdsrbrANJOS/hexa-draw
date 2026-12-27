@@ -25,6 +25,20 @@ public static partial class SelfTest
         Try(report, "PDF vetorial", () => PdfExportTest(folder));
         Try(report, "Estilos das revistas (RSC, Nature, Wiley)", JournalStylesTest);
         Try(report, "Painel direito: propriedades, elétrons do metal e perfil de fármaco", () => ProfilePanelTest(main, folder));
+        Try(report, "Conjunto de documentos no arquivo .hxd", DocumentSetFileTest);
+        Try(report, "Conjunto aberto: coluna, prévias, ordem e salvar tudo", () => DocumentSetUiTest(main, folder));
+        Try(report, "Salvamento automático", () => AutoSaveTest(main, folder));
+        Try(report, "Coluna de formatação, janela nova e recentes", () => WorkspaceChromeTest(main, folder));
+        Try(report, "Manter aberto em segundo plano", BackgroundModeTest);
+        Try(report, "CDXML: o CDX em XML, escrito e lido de volta", () => CdxmlTest(folder));
+        Try(report, "Arquivos .hxd no Windows: duplo clique, ícone e \"Abrir com\"", FileTypeTest);
+        Try(report, "Coluna lembrada, dependências e instalação só na primeira vez", () => PanelMemoryAndDepsTest(main));
+        Try(report, "Menu do ícone ao lado do relógio", () => TrayMenuTest(main));
+        Try(report, "Documento novo nasce grande mesmo sem a área medida", () => NewDocumentSizeTest(main));
+        Try(report, "Código QR do apoio: lido de volta letra por letra", QrCodeTest);
+        Try(report, "Apoie o Projeto: botão na barra sem espremer a busca", () => DonateTest(main, folder));
+        Try(report, "Coluna dos documentos: abre e fecha sem virar conjunto", () => SetColumnTest(main));
+        Try(report, "Conjunto em CDX, abas arrastadas e renomear pela aba", () => SetSaveAndTabsTest(main, folder));
     }
 
     private static string FormulaOf(Molecule m) => MolecularProperties.Of(m).Formula;

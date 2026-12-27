@@ -30,8 +30,12 @@ PowerPoint. Abre e salva arquivos CDX, para trocar desenhos com quem usa outros 
 - [Artigos, aulas e provas](#artigos-aulas-e-provas)
 - [Vidraria de laboratório](#vidraria-de-laboratório)
 - [Orbitais e resumo gráfico](#orbitais-e-resumo-gráfico)
+- [Propriedades e perfil de fármaco](#propriedades-e-perfil-de-fármaco)
+- [Documentos, conjuntos e salvamento](#documentos-conjuntos-e-salvamento)
 - [3D](#3d)
 - [Word, PowerPoint e arquivos CDX](#word-powerpoint-e-arquivos-cdx)
+- [Fotos](#fotos)
+- [Apoie o projeto](#apoie-o-projeto)
 - [Instalar](#instalar)
 - [Compilar a partir do código](#compilar-a-partir-do-código)
 - [Licenças](#licenças)
@@ -46,6 +50,7 @@ PowerPoint. Abre e salva arquivos CDX, para trocar desenhos com quem usa outros 
 | **Word e PowerPoint** | Cola em vetor; com clique duplo, o desenho volta ao HexaDraw para editar. |
 | **Nomes em inglês** | A nomenclatura segue a IUPAC/CAS, como nas publicações, mesmo com a interface em português. |
 | **Atualização fácil** | O programa avisa quando há versão nova; um clique baixa só o que mudou. |
+| **Vários documentos num arquivo** | Conjuntos `.hxd`: uma coluna à esquerda com as prévias, abas coloridas e tudo salvo de uma vez. |
 | **Claro e escuro** | Temas claro e escuro, interface em português e inglês. |
 
 ## Desenho de estruturas
@@ -137,6 +142,42 @@ O painel direito mostra fórmula, massa molar, massa exata e análise elementar,
 - **Copiar para o [Veenna Core](https://thgdsrbranjos.github.io/veenna-core-releases/)**, do mesmo autor, para prever ADMET
   com o ADMET-AI. A molécula vai pela área de transferência; o HexaDraw não envia nada pela rede.
 
+## Documentos, conjuntos e salvamento
+
+Cada desenho abre na sua janela, com uma aba em cima. As abas podem ser arrastadas para mudar a ordem e pintadas com
+um tom pastel pelo botão direito — a cor vai junto no arquivo `.hxd`.
+
+<p align="center">
+<img src="docs/img/conjunto-claro-pt.png" alt="Conjunto de quatro documentos num arquivo .hxd, com a coluna de prévias à esquerda">
+</p>
+
+- **Conjunto de documentos:** vários desenhos num arquivo `.hxd` só, como uma pasta de trabalho. Cada conjunto é uma
+  aba só, com o nome do arquivo: a troca entre os documentos é na coluna da esquerda, que mostra uma prévia de cada um.
+  Salvar grava todos de uma vez. O botão **Conjunto** reúne os documentos abertos, acrescenta outros ou desfaz o
+  conjunto. A coluna abre e fecha pelo chevron; num desenho solto ela mostra só esse desenho, e o conjunto começa
+  quando você clica em **Novo documento**. Conjunto só existe em `.hxd`: ao salvar em CDX ou CDXML, o programa oferece
+  um arquivo para cada documento ou o conjunto inteiro em `.hxd`.
+- **Cada documento é uma peça:** na coluna, o cartão seleciona o documento inteiro para copiar e colar em outro
+  conjunto ou numa aba nova (Ctrl+C e Ctrl+V), arrastar para mudar a ordem, renomear, pintar e **excluir do conjunto** —
+  quem sai continua nos desenhos recentes. Fechar um documento do conjunto pergunta se é para fechar o conjunto inteiro
+  ou só tirar aquele documento, e cancelar não mexe em nada.
+- **Renomear com clique duplo na aba**, para desenhos, documentos salvos e conjuntos; quando o arquivo já existe, ele é
+  renomeado junto na pasta. **Ctrl+D** duplica o que está selecionado.
+- **Formatos de arquivo:** `.hxd` (o do HexaDraw, que guarda tudo), **CDXML** (o CDX em XML, formato dos editores
+  atuais), CDX, MOL/SDF e SMILES. O duplo clique num `.hxd` abre no HexaDraw, com ícone próprio de documento. Um CDXML
+  salvo aqui leva o documento inteiro dentro de um comentário, então volta com vidraria, molduras e estilos, e continua
+  sendo um CDXML comum para os outros programas.
+- **Confirmação antes de sair:** fechar a janela pergunta se você quer mesmo sair, e cancelar — inclusive no "Salvar?" —
+  mantém tudo aberto.
+- **Desenho que mora no Word:** o objeto aberto a partir do Word ou do PowerPoint abre numa aba **Word — nome do
+  arquivo**, com um selo "salvo direto no Word" na janela, para ninguém procurar um arquivo que não existe.
+- **Salvamento automático:** o interruptor na barra de título salva cada alteração no arquivo, como no Office. Vale só
+  enquanto o programa está aberto; ao abrir de novo, começa desligado.
+- **Coluna de formatação recolhível:** o botão **Formatação** devolve o espaço ao desenho; ao abrir um conjunto com
+  vários documentos, ela recolhe sozinha.
+- **Manter aberto em segundo plano** (opcional, nas Configurações): fechar a janela deixa o HexaDraw carregado ao lado
+  do relógio, sem documento aberto, e abrir um arquivo depois é instantâneo — sempre na mesma cópia do programa.
+
 ## 3D
 
 Renderização própria com esferas e cilindros exatos, sombras suaves, oclusão ambiente e contorno. Bolas e varetas,
@@ -163,9 +204,26 @@ varetas, volumes e arame. Campo de força embutido (UFF) e cálculo opcional com
 <p align="center">
 <img src="docs/img/janela-escuro-pt.png" width="49%" alt="Tema escuro em português">
 <img src="docs/img/janela-claro-en.png" width="49%" alt="Tema claro em inglês">
+<img src="docs/img/conjunto-escuro-pt.png" width="49%" alt="Conjunto de documentos no tema escuro">
 <img src="docs/img/modelos-light.png" width="49%" alt="Biblioteca de modelos">
 <img src="docs/img/vidraria-galeria-light.png" width="49%" alt="Galeria de vidraria">
+<img src="docs/img/janela-3d-light.png" width="49%" alt="Janela 3D com a aspirina">
 </p>
+
+## Apoie o projeto
+
+O HexaDraw é gratuito, de código aberto e sem anúncio, sem conta e sem cobrança — e continua assim para quem não puder
+apoiar. Quem puder ajuda a pagar o tempo de desenvolvimento e, um dia, a assinatura digital que tira o aviso do Windows
+na instalação.
+
+- No programa: o **botão com o coração** na barra de título (e outro na janela Sobre) abre a janela de apoio, com um
+  código QR e o botão **Doe pelo PayPal**, em reais, além de "Copiar o endereço".
+- O código QR é desenhado pelo próprio HexaDraw a partir da norma ISO/IEC 18004: sem pacote de terceiros, sem imagem
+  pronta e sem internet.
+- O pagamento acontece no site do PayPal, sob os termos dele. O HexaDraw não pede, não recebe e não guarda nenhum dado
+  seu, e nada no programa muda depois de uma doação: não há versão paga, recurso trancado nem propaganda.
+- Também ajuda muito, e não custa nada: [relatar um problema](https://github.com/thgdsrbrANJOS/hexa-draw/issues),
+  sugerir o que falta, ou mostrar o programa para quem desenha estruturas.
 
 ## Instalar
 
@@ -215,6 +273,12 @@ relação com a Microsoft.
 - **3D viewer** with its own renderer, built-in force field and optional xTB (GFN2 and GFN1) and PM7.
 - **Metal electron count** (the 18-electron rule), oxidation state and d configuration; **offline drug profile**: logP,
   tPSA, H donors and acceptors, rotatable bonds, Lipinski and Veber.
+- **Document sets**: several drawings in one `.hxd` file, with previews in a left-hand column, draggable and colourable
+  tabs, rename with a double click, copy and paste whole documents, and AutoSave.
+- **CDXML** files that keep the whole HexaDraw document inside, while staying ordinary CDXML for other programs.
+- **Runs in the background** by the clock (optional), opens files in the copy already running, and asks before quitting.
+- **Support the project**: a heart button opens a window with a QR code drawn by HexaDraw itself and a PayPal button.
+  Everything stays free and open source either way.
 - **Vector PDF, SVG and EMF** export; document styles for ACS 1996, RSC, Nature, Wiley and theses.
 - **CDX files**: saves CDX by default and opens `.cdx` files from other structure editors.
 - **Word and PowerPoint** objects you edit with a double-click.

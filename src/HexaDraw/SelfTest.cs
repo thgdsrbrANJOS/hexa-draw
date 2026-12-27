@@ -21,12 +21,22 @@ public static partial class SelfTest
 {
     public static async Task RunAsync(MainWindow main, string folder, PreloadPipeline pipeline, TimeSpan startup)
     {
+        folder = Path.GetFullPath(folder);
         Directory.CreateDirectory(folder);
         var report = new StringBuilder();
         report.AppendLine($"HexaDraw {typeof(SelfTest).Assembly.GetName().Version} - autoteste {DateTime.Now:s}");
         report.AppendLine($"Abertura: {startup.TotalMilliseconds:0} ms");
         report.AppendLine(pipeline.Report());
         report.AppendLine();
+
+        // Uma pergunta que nenhum teste esperava pararia tudo à espera de um clique: responde "Cancelar" e diz qual foi.
+        // No teste de cliques no menu da bandeja, não: lá as perguntas são o que se está testando.
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") != "menu")
+            Views.Dialog.AutoAnswer = (title, buttons) =>
+            {
+                File.AppendAllText(Path.Combine(folder, "perguntas.txt"), title + Environment.NewLine);
+                return buttons.Length - 1;
+            };
 
         main.DrawTab.IsChecked = true;
         main.Canvas.Insert(Aspirin());
@@ -39,6 +49,7 @@ public static partial class SelfTest
             return;
         }
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "site") { await SiteShots(main, folder); return; }
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "menu") { RunTrayClicks(main, folder, report); return; }
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "195")
         {
             Run195Tests(main, folder, report);
@@ -49,6 +60,12 @@ public static partial class SelfTest
         if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "198n")
         {
             RunNewIn198(main, folder, report);
+            File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("HEXADRAW_SELFTEST") == "112")
+        {
+            RunNewIn112(main, folder, report);
             File.WriteAllText(Path.Combine(folder, "relatorio.txt"), report.ToString());
             return;
         }

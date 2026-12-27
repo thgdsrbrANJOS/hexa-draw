@@ -26,8 +26,11 @@ public partial class MainWindow : IEmbeddingHost
     private void FlushEmbedded()
     {
         _olePush.Stop();
-        foreach (var d in _olePending.ToList()) PushEmbedded(d);
-        _olePending.Clear();
+        foreach (var d in _olePending.ToList()) if (PushEmbedded(d)) _olePending.Remove(d);
+        // O Word recusa chamadas enquanto mostra uma caixa de diálogo: o que ele não guardou é mandado de novo daqui a pouco.
+        if (_olePending.Count == 0) return;
+        _olePush.Interval = TimeSpan.FromSeconds(3);
+        _olePush.Start();
     }
 
     /// <summary>Manda o desenho ao Word. Falso: o Word não guardou, e o documento continua marcado como alterado.</summary>
@@ -46,7 +49,7 @@ public partial class MainWindow : IEmbeddingHost
         if (w is null)
         {
             var drawing = obj.Drawing;
-            if (Workspace.Active is { } active && active.Document.Molecule.IsEmpty && !active.Document.IsDirty && active.Document.FilePath is null && active.Document.Embedded is null)
+            if (Workspace.Active is { } active && IsBlank(active))
             {
                 active.Document.Style = drawing.Style;
                 active.Document.Replace(drawing.Molecule, null);
@@ -63,6 +66,7 @@ public partial class MainWindow : IEmbeddingHost
                 if (doc.Embedded is null) return;
                 _olePending.Add(doc);
                 _olePush.Stop();
+                _olePush.Interval = TimeSpan.FromMilliseconds(700);
                 _olePush.Start();
             };
             if (drawing.Cdx is { HiddenCount: > 0 } cdx)
@@ -94,15 +98,29 @@ public partial class MainWindow : IEmbeddingHost
     }
 
     /// <summary>Fecha a janela de um objeto aberto pelo usuário (botão fechar da janela de documento).</summary>
-    private void CloseEmbeddedWindow(DocumentWindow w)
+    private bool CloseEmbeddedWindow(DocumentWindow w)
     {
         w.Canvas.CommitEditors();
         var o = w.Document.Embedded!;
+        // Devolve o desenho final ao Word. Se ele não aceitar e houver mudança por guardar, a pessoa decide.
+        while (!o.Closed(force: !w.Document.IsDirty))
+        {
+            var answer = _installing || _sessionEnding ? 1 : Dialog.Show(this, L.T($"O {o.HostApp} não guardou o desenho", $"{o.HostApp} did not store the drawing"),
+                L.T($"O {o.HostApp} pode estar com uma caixa de diálogo aberta ou com o documento protegido. Feche a caixa lá e tente de novo. Fechando mesmo assim, o desenho fica nos recentes da tela inicial.",
+                    $"{o.HostApp} may have a dialog open or the document may be protected. Close the dialog there and try again. If you close anyway, the drawing stays in the recent list on the start screen."),
+                DialogKind.Warning, [L.T("Tentar de novo", "Try again"), L.T("Fechar mesmo assim", "Close anyway"), L.T("Cancelar", "Cancel")], 0, 2);
+            if (answer == 0) continue;
+            if (answer != 1) return false;
+            o.Closed(force: true);
+            w.Document.Embedded = null;
+            RecentDrawings.Save(w.Document);   // só aqui o desenho ainda existe
+            break;
+        }
         _olePending.Remove(w.Document);
-        o.Closed();   // devolve o desenho final ao Word
         w.Document.Embedded = null;
         w.Document.IsDirty = false;
         Workspace.Remove(w);
+        return true;
     }
 
     public void EmbeddingFinished()
@@ -132,9 +150,11 @@ public partial class MainWindow : IEmbeddingHost
     }
 
     /// <summary>Antes de fechar o programa: devolve ao Word os objetos abertos.</summary>
-    private void CloseAllEmbedded()
+    private bool CloseAllEmbedded()
     {
-        foreach (var w in Workspace.Windows.Where(x => x.Document.Embedded is not null).ToList()) CloseEmbeddedWindow(w);
+        foreach (var w in Workspace.Windows.Where(x => x.Document.Embedded is not null).ToList())
+            if (!CloseEmbeddedWindow(w)) return false;
+        return true;
     }
 
     /// <summary>

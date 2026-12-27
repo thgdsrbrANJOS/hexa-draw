@@ -100,8 +100,10 @@ public partial class App : Application
         L.Init(Settings.Current.Language);
         ThemeManager.Apply(Settings.Current.Theme);
 
-        // --desinstalar: o desinstalador próprio (atalho da pasta do programa e Aplicativos do Windows).
-        if (e.Args.Contains("--desinstalar"))
+        // --desinstalar, ou o programa chamado de uninstall.exe: o desinstalador próprio, que fica em current ao
+        // lado do HexaDraw.exe e também é o que Aplicativos do Windows chama.
+        var asUninstaller = string.Equals(Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? ""), "uninstall", StringComparison.OrdinalIgnoreCase);
+        if (e.Args.Contains("--desinstalar") || asUninstaller)
         {
             DispatcherUnhandledException += OnUnhandled;
             var un = new Views.UninstallWindow();
@@ -116,15 +118,32 @@ public partial class App : Application
         var selfTest = testIndex >= 0 ? (testIndex + 1 < e.Args.Length ? e.Args[testIndex + 1] : Path.Combine(Settings.Folder, "selftest")) : null;
         if (selfTest is not null) Settings.Current.Maximized = false;
         if (selfTest is not null) { RecentDrawings.Folder = Path.Combine(selfTest, "recentes"); try { Directory.Delete(RecentDrawings.Folder, true); } catch { } }
+        else RecentDrawings.BringFromOldFolder();
         // Servidor de objetos para o Word: registrado já, para o Word não esperar a abertura terminar.
         var embedding = e.Args.Any(a => a.Equals("-Embedding", StringComparison.OrdinalIgnoreCase) || a.Equals("/Embedding", StringComparison.OrdinalIgnoreCase));
         if (selfTest is null)
         {
             try { Services.Ole.OleRegistration.Register(); } catch { }
+            // Os arquivos .hxd têm de abrir com um duplo clique: confere a cada abertura e refaz se preciso.
+            try { Services.FileTypes.Register(); } catch { }
             Services.Ole.OleServer.Start(embedding);
         }
 
+        // Uma cópia só por usuário: abrir um arquivo com o HexaDraw já aberto fala com ele em vez de começar outro.
+        // A cópia do Word (-Embedding) e o autoteste ficam de fora.
+        if (selfTest is null && !embedding && !SingleInstance.TryClaim())
+        {
+            var waiting = e.Args.Where(a => !a.StartsWith('-') && File.Exists(a)).Select(Path.GetFullPath).ToList();
+            if (SingleInstance.HandOver(waiting.Count == 0 ? "show" : "open|" + string.Join('|', waiting)))
+            {
+                Shutdown(0);
+                return;
+            }
+            // A outra cópia não respondeu (travada ou fechando): segue abrindo normalmente.
+        }
+
         var splash = CreateSplash(out var setStatus, out var setProgress);
+        _splash = splash;
         if (selfTest is null) splash.Show();
         await Dispatcher.Yield(DispatcherPriority.Background);
 
@@ -194,9 +213,10 @@ public partial class App : Application
         main.Activate();
         main.Canvas.Focus();
 
-        var file = e.Args.FirstOrDefault(a => File.Exists(a));
-        if (file is not null) main.OpenFile(file);
+        foreach (var file in e.Args.Where(a => !a.StartsWith('-') && File.Exists(a))) main.OpenFile(file);
     }
+
+    private Window? _splash;
 
     private static void WritePerf(PreloadPipeline pipeline, TimeSpan total)
     {
@@ -214,6 +234,7 @@ public partial class App : Application
         // A cópia fica viva enquanto o programa está aberto; ao sair, vai de vez para a área de transferência.
         try { Services.Ole.ClipboardDataObject.FlushIfOwner(); } catch { }
         Services.Ole.OleServer.Stop();
+        SingleInstance.Stop();
         Services.Updater.ApplyOnExit();   // versão nova já baixada entra ao fechar
         base.OnExit(e);
     }
@@ -233,6 +254,8 @@ public partial class App : Application
             if (main is not null && answer == 0) main.ReportWin.Present(main);
         }
         catch { }
+        // Falhou antes de existir a janela principal: sem isto ficaria só a tela de abertura, presa na frente de tudo.
+        if (_splash is { IsVisible: true } && MainWindow is not HexaDraw.MainWindow) Shutdown(1);
     }
 
     internal static void LogError(Exception ex)

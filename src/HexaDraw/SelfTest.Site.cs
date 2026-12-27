@@ -50,8 +50,10 @@ public static partial class SelfTest
         main.WindowState = WindowState.Maximized;
         foreach (var (mode, english, name) in new[] { ("light", false, "claro-pt"), ("dark", false, "escuro-pt"), ("light", true, "claro-en"), ("dark", true, "escuro-en") })
         {
+            Settings.Current.Theme = mode;
             ThemeManager.Apply(mode);
             L.SetEnglish(english);
+            ThemeManager.Apply(mode);
             w.Document.CustomName = L.T("Acetofenona", "Acetophenone");
             w.Document.RaiseChanged();
             await Settle();
@@ -63,5 +65,29 @@ public static partial class SelfTest
         L.SetEnglish(false);
         ThemeManager.Apply("light");
         await SnapFlyout(main.TemplatesFlyout, () => main.TemplatesFlyout.ShowCategory(Templates.All.ToList().IndexOf(Templates.All.Single(k => k.NamePt.StartsWith("Bic")))), Path.Combine(folder, "modelos-light.png"));
+
+        // Conjunto de documentos: a coluna da esquerda com as prévias, as cores e a aba única do conjunto.
+        var items = new List<DocumentFile.SetItem>
+        {
+            new("Etapa 1 — redução", c.Molecule.Clone(), w.Document.Style, Views.TabColors.All[2].Hex),
+            new("Etapa 2 — proteção", SmilesReader.Read("CC(C)(C)OC(=O)Nc1ccc(cc1)C(=O)O"), w.Document.Style, Views.TabColors.All[4].Hex),
+            new("Etapa 3 — acoplamento", SmilesReader.Read("O=C(Nc1ccccc1)c1ccc(cc1)N1CCOCC1"), w.Document.Style, Views.TabColors.All[6].Hex),
+            new("Produto", SmilesReader.Read("CC(=O)Oc1ccccc1C(=O)O"), w.Document.Style, null),
+        };
+        var setPath = Path.Combine(folder, "sintese.hxd");
+        File.WriteAllText(setPath, DocumentFile.SerializeSet(items));
+        main.CloseAllForTest();
+        main.OpenFile(setPath);
+        main.SetPanelOpenForSite(true);
+        foreach (var (mode, name) in new[] { ("light", "conjunto-claro-pt"), ("dark", "conjunto-escuro-pt") })
+        {
+            Settings.Current.Theme = mode;
+            ThemeManager.Apply(mode);
+            await Settle();
+            await Settle();
+            if (ThemeManager.IsDark != (mode == "dark")) throw new InvalidOperationException("o tema não trocou");
+            Snapshot(main, Path.Combine(folder, $"{name}.png"));
+        }
+        ThemeManager.Apply("light");
     }
 }

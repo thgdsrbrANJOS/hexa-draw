@@ -99,8 +99,9 @@ public sealed class Dialog : Window
         for (var i = 0; i < buttons.Length; i++)
         {
             var index = i;
-            var b = new Button { Content = buttons[i], MinWidth = 108, Margin = new Thickness(8, 0, 0, 0), IsDefault = i == primary, IsCancel = i == cancel };
+            var b = new Button { Content = buttons[i], MinWidth = 108, Margin = new Thickness(8, 0, 0, 0), IsDefault = i == primary, IsCancel = i == cancel, Focusable = true };
             b.SetResourceReference(StyleProperty, i == primary ? "AccentButton" : "SecondaryButton");
+            if (i == primary && input is null) Loaded += (_, _) => b.Focus();   // Tab e as setas andam entre os botões
             if (index == copyButton && details is not null)
             {
                 // Copiar não fecha a janela: o texto do botão confirma.
@@ -133,9 +134,16 @@ public sealed class Dialog : Window
         WindowFit.KeepOwnerVisible(this);
     }
 
+    /// <summary>
+    /// Só para o autoteste: responde às caixas de mensagem sozinho, sem abrir janela nenhuma (recebe o título e os
+    /// botões, devolve o índice do escolhido). No programa fica sempre null.
+    /// </summary>
+    internal static Func<string, string[], int>? AutoAnswer { get; set; }
+
     /// <summary>Mostra a mensagem e devolve o índice do botão escolhido (Esc ou fechar = <paramref name="cancel"/>).</summary>
     public static int Show(Window? owner, string title, string message, DialogKind kind, string[] buttons, int primary = 0, int cancel = -1)
     {
+        if (AutoAnswer is { } auto) return auto(title, buttons);
         var d = new Dialog(title, message, kind, buttons, primary, cancel < 0 ? buttons.Length - 1 : cancel);
         if (owner is { IsVisible: true }) d.Owner = owner;
         else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;

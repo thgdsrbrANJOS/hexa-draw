@@ -401,13 +401,58 @@ public sealed class Structure3D
         var triples = BondsOf(i).Count(b => !b.Hapto && b.Order >= 3);
         int slots = triples > 0 || doubles >= 2 ? 2 : doubles == 1 || (center.Element == "B") || (center.Element == "C" && center.Charge > 0) ? 3 : 4;
         slots = Math.Max(slots, dirs.Count + n);
+        var length = Elements3D.BondLength(center.Element, "H", 1);
         foreach (var d in NewDirections(dirs, slots, n))
         {
-            var h = new Atom3D { Element = "H", P = center.P + d * Elements3D.BondLength(center.Element, "H", 1) };
+            var h = new Atom3D { Element = "H", P = center.P + Outward(i, d, dirs) * length };
             Atoms.Add(h);
             Bonds.Add(new Bond3D(i, Atoms.Count - 1, 1));
+            dirs.Add((h.P - center.P).Normalized());
         }
         Invalidate();
+    }
+
+    /// <summary>
+    /// A direção do H que não entra no esqueleto. No desenho plano de uma gaiola (cubano, prismano), os vizinhos do
+    /// carbono ficam todos no mesmo plano e a direção "sobrando" aponta para dentro: o H nasceria dentro da gaiola e a
+    /// otimização só acharia um mínimo torto. Entre a direção pedida e as saídas perpendiculares ao plano, escolhe a que
+    /// fica mais longe dos outros átomos.
+    /// </summary>
+    private V3 Outward(int i, V3 d, List<V3> taken)
+    {
+        var center = Atoms[i].P;
+        var bonded = SigmaNeighbors(i).ToHashSet();
+        bonded.Add(i);
+        double Clearance(V3 u)
+        {
+            var p = center + u * 1.1;
+            var min = double.MaxValue;
+            for (var k = 0; k < Atoms.Count; k++)
+                if (!bonded.Contains(k)) min = Math.Min(min, (Atoms[k].P - p).Length);
+            foreach (var t in taken) min = Math.Min(min, (center + t * 1.1 - p).Length);
+            return min;
+        }
+        var best = d;
+        var bestClear = Clearance(d) + 0.15;   // a direção pedida tem a preferência num empate
+        foreach (var u in Candidates(i, d))
+        {
+            var clear = Clearance(u);
+            if (clear > bestClear + 1e-6) (best, bestClear) = (u, clear);
+        }
+        return best;
+    }
+
+    private IEnumerable<V3> Candidates(int i, V3 d)
+    {
+        var dirs = SigmaNeighbors(i).Select(j => (Atoms[j].P - Atoms[i].P).Normalized()).ToList();
+        var normal = dirs.Count >= 2 ? dirs[0].Cross(dirs[1]) : d.AnyPerpendicular();
+        if (normal.Length < 1e-3) normal = d.AnyPerpendicular();
+        normal = normal.Normalized();
+        yield return normal;
+        yield return -normal;
+        // Meio-termo entre a direção pedida e a perpendicular (serve para quem tem dois vizinhos no plano).
+        yield return (d + normal).Normalized();
+        yield return (d - normal).Normalized();
     }
 
     /// <summary>Direções livres para completar uma geometria de <paramref name="slots"/> posições.</summary>

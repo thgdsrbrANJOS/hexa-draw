@@ -103,6 +103,8 @@
 
     <!-- Botões da faixa verde da barra de título. -->
     <Style x:Key="TitleButton" TargetType="Button">
+        <!-- Botões só de ícone: o leitor de tela lê a dica no lugar do desenho -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Foreground" Value="{DynamicResource B.TitleText}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="FontFamily" Value="{StaticResource F.Icons}" />
@@ -131,6 +133,8 @@
 
     <!-- Minimizar, maximizar e fechar: altura cheia da barra, sem cantos, como no Windows 11. -->
     <Style x:Key="TitleToggle" TargetType="ToggleButton">
+        <!-- Botões só de ícone: o leitor de tela lê a dica no lugar do desenho -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Foreground" Value="{DynamicResource B.TitleText}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Width" Value="38" />
@@ -155,6 +159,8 @@
         </Setter>
     </Style>
     <Style x:Key="CaptionButton" TargetType="Button">
+        <!-- Botões só de ícone: o leitor de tela lê a dica no lugar do desenho -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Foreground" Value="{DynamicResource B.TitleText}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="FontFamily" Value="{StaticResource F.Icons}" />
@@ -200,6 +206,8 @@
 
     <!-- Ferramenta da caixa à esquerda: a ativa ganha fundo e um traço verde à esquerda. -->
     <Style x:Key="ToolButton" TargetType="RadioButton">
+        <!-- Botões só de ícone: o leitor de tela lê a dica no lugar do desenho -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
         <Setter Property="Width" Value="42" />
         <Setter Property="Height" Value="38" />
@@ -233,6 +241,8 @@
 
     <!-- Aba do espaço de trabalho (Desenho / PubChem). A ativa tem traço verde embaixo. -->
     <Style x:Key="TabButton" TargetType="RadioButton">
+        <!-- Sem isto valeria o fundo branco que o RadioButton traz de fábrica, e a aba ficava branca no tema escuro. -->
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource B.TextMuted}" />
         <Setter Property="FontFamily" Value="{StaticResource F.Text}" />
         <Setter Property="FontSize" Value="12.5" />
@@ -246,6 +256,8 @@
                 <ControlTemplate TargetType="RadioButton">
                     <Grid>
                         <Border x:Name="Bd" Background="Transparent" CornerRadius="6,6,0,0" />
+                        <!-- Cor pastel escolhida pelo usuário para esta aba (transparente quando não há cor). -->
+                        <Border x:Name="Tint" Background="{TemplateBinding Background}" CornerRadius="6,6,0,0" />
                         <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
                         <Border x:Name="Mark" Height="2.5" VerticalAlignment="Bottom" Margin="12,0" CornerRadius="1.5"
                                 Background="{DynamicResource B.Accent}" Visibility="Collapsed" />
@@ -267,6 +279,8 @@
 
     <!-- Interruptor de duas opções (tema, idioma). -->
     <Style x:Key="SegButton" TargetType="RadioButton">
+        <!-- Botões só de ícone: o leitor de tela lê a dica no lugar do desenho -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Foreground" Value="{DynamicResource B.TitleText}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontFamily" Value="{StaticResource F.Text}" />
@@ -537,6 +551,8 @@
     </Style>
     <!-- ============================ Janelas de documento (desenho Fluent) ============================ -->
     <Style x:Key="DocCaptionButton" TargetType="Button">
+        <!-- Botões só de ícone: o leitor de tela lê a dica no lugar do desenho -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Foreground" Value="{DynamicResource B.TextMuted}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="FontFamily" Value="{StaticResource F.Icons}" />
@@ -771,6 +787,8 @@
 
     <!-- Ação na caixa de ferramentas (selecionar tudo): mesmo desenho das ferramentas, mas sem ficar marcada. -->
     <Style x:Key="ToolAction" TargetType="Button">
+        <!-- Botões só de ícone: o leitor de tela lê a dica no lugar do desenho -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
         <Setter Property="Width" Value="42" />
         <Setter Property="Height" Value="38" />

@@ -119,12 +119,23 @@ public static class Updater
     /// <summary>Ao fechar o programa: a versão baixada entra sem perguntar e sem reabrir.</summary>
     private static bool _handedOver;
 
+    private static bool OtherCopyRunning()
+    {
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        var others = System.Diagnostics.Process.GetProcessesByName(me.ProcessName);
+        try { return others.Any(p => p.Id != me.Id && p.SessionId == me.SessionId); }
+        finally { foreach (var p in others) p.Dispose(); }
+    }
+
     public static void ApplyOnExit()
     {
         if (_handedOver) return;
         try
         {
             var asset = _ready?.TargetFullRelease;
+            // Instalar fecha à força as outras cópias do programa: com a do Word aberta, a edição de lá se perderia. Fica
+            // para a próxima vez que o programa fechar sozinho.
+            if (asset is not null && OtherCopyRunning()) return;
             if (asset is not null) Manager.WaitExitThenApplyUpdates(asset, silent: true, restart: false);
         }
         catch (Exception ex) { App.LogError(ex); }

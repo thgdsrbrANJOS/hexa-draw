@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <Resource Include="Assets\hexadraw.ico" />
+    <!-- Ícone dos arquivos .hxd: vai solto para a pasta do programa, porque o Windows lê o .ico do disco. -->
+    <Content Include="Assets\documento.ico" Link="documento.ico" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\*.png" />
     <EmbeddedResource Include="Assets\Web\*.html" LogicalName="Web.%(Filename)%(Extension)" />
   </ItemGroup>

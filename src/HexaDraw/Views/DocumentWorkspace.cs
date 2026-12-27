@@ -22,6 +22,7 @@ public sealed class DocumentWorkspace : Canvas
         ClipToBounds = true;
         SetResourceReference(BackgroundProperty, "B.Workspace");
         SizeChanged += (_, _) => Relayout();
+        IsVisibleChanged += (_, _) => { if (IsVisible) Relayout(); };
     }
 
     public IReadOnlyList<DocumentWindow> Windows => _windows;
@@ -52,10 +53,13 @@ public sealed class DocumentWorkspace : Canvas
 
         // Nova janela: maximizada se a ativa estiver, senão em cascata a partir do canto.
         var free = _windows.Count(x => !x.IsMinimized) - 1;
-        var width = Math.Max(420, ActualWidth - 2 * Cascade - free * Cascade);
-        var height = Math.Max(300, ActualHeight - 2 * Cascade - free * Cascade);
-        if (ActualWidth <= 0) { width = 1000; height = 640; }
-        w.RestoreBounds = new Rect(Cascade * (1 + free % 6) - 12, Cascade * (1 + free % 6) - 12, width, height);
+        w.RestoreBounds = InitialBounds(free);
+        // Documento aberto com a área de trabalho ainda sem tamanho (aba escondida, programa abrindo): o tamanho de
+        // verdade sai no primeiro layout, senão a janela nasceria do tamanho mínimo e a pessoa teria que ajustar.
+        w.NeedsInitialBounds = ActualWidth < 400 || ActualHeight < 300;
+        // Sem medida ainda (aba de desenho escondida, janela voltando da bandeja): mede de novo assim que o layout
+        // passar, mesmo que o tamanho da área não mude e nenhum SizeChanged venha — senão a janela ficaria pequena.
+        if (w.NeedsInitialBounds) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, Relayout);
         Place(w, w.RestoreBounds);
         if (Active is { IsMaximized: true } || _windows.Count == 1) Maximize(w);
         Activate(w);
@@ -67,6 +71,7 @@ public sealed class DocumentWorkspace : Canvas
     {
         _windows.Remove(w);
         Children.Remove(w);
+        w.Detach();
         if (Active == w)
         {
             Active = null;
@@ -76,6 +81,30 @@ public sealed class DocumentWorkspace : Canvas
             else ActiveChanged?.Invoke(null);
         }
         Relayout();
+        WindowsChanged?.Invoke();
+    }
+
+    /// <summary>Põe a janela em outra posição da lista (a pessoa arrastou a aba ou o cartão do conjunto).</summary>
+    public void Move(DocumentWindow w, int to)
+    {
+        var from = _windows.IndexOf(w);
+        if (from < 0 || to < 0 || to >= _windows.Count || from == to) return;
+        _windows.RemoveAt(from);
+        _windows.Insert(to, w);
+        WindowsChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Põe as janelas na ordem dada (a pessoa arrastou uma aba). A lista precisa ter as mesmas janelas de agora; o
+    /// que estiver faltando fica no fim, na ordem em que estava.
+    /// </summary>
+    public void Reorder(IReadOnlyList<DocumentWindow> order)
+    {
+        var next = order.Where(_windows.Contains).Distinct().ToList();
+        foreach (var w in _windows) if (!next.Contains(w)) next.Add(w);
+        if (next.Count != _windows.Count || next.SequenceEqual(_windows)) return;
+        _windows.Clear();
+        _windows.AddRange(next);
         WindowsChanged?.Invoke();
     }
 
@@ -143,8 +172,29 @@ public sealed class DocumentWorkspace : Canvas
         Relayout();
     }
 
+    /// <summary>Tamanho de uma janela nova: quase toda a área de trabalho, descendo em cascata a cada documento.</summary>
+    private Rect InitialBounds(int free)
+    {
+        var step = Cascade * (free % 6);
+        if (ActualWidth < 400 || ActualHeight < 300) return new Rect(step, step, 1000, 640);
+        var width = Math.Max(420, ActualWidth - 2 * Cascade - step);
+        var height = Math.Max(300, ActualHeight - 2 * Cascade - step);
+        return new Rect(Cascade + step - 12, Cascade + step - 12, width, height);
+    }
+
     private void Relayout()
     {
+        // Janelas que nasceram antes da área de trabalho ter tamanho: agora dá para medi-las direito.
+        if (ActualWidth >= 400 && ActualHeight >= 300)
+        {
+            var pending = 0;
+            foreach (var w in _windows.Where(x => x.NeedsInitialBounds).ToList())
+            {
+                w.NeedsInitialBounds = false;
+                w.RestoreBounds = InitialBounds(pending++);
+                if (!w.IsMaximized && !w.IsMinimized) Place(w, w.RestoreBounds);
+            }
+        }
         var minimized = 0;
         var bottomReserve = _windows.Any(x => x.IsMinimized) ? DocumentWindow.TitleHeight + 10 : 0;
         foreach (var w in _windows)

@@ -21,6 +21,79 @@ public partial class MainWindow
         LocBinding.Bind(OfficeBannerMakeText, System.Windows.Controls.TextBlock.TextProperty, "Tornar padrão", "Make default");
         LocBinding.Bind(OfficeBannerClose, ToolTipProperty, "Fechar o aviso (ele volta na próxima abertura)", "Close the notice (it comes back next time)");
         CheckOfficeDefault();
+        LocBinding.Bind(DepBannerGetText, System.Windows.Controls.TextBlock.TextProperty, "Baixar", "Download");
+        LocBinding.Bind(DepBannerClose, ToolTipProperty, "Fechar o aviso (ele volta na próxima abertura)", "Close the notice (it comes back next time)");
+        CheckDependencies();
+        CheckTerms();
+    }
+
+    /// <summary>
+    /// Falta alguma coisa que o HexaDraw espera no computador (hoje, o WebView2 do navegador embutido)? A faixa no
+    /// alto avisa logo na abertura e leva ao download. A mesma informação fica em Configurações › Geral, e o aviso
+    /// reaparece na hora de usar o que depende dela.
+    /// </summary>
+    internal void CheckDependencies()
+    {
+        var missing = !Dependencies.WebViewOk;
+        DepBanner.Visibility = missing && !_depBannerClosed ? Visibility.Visible : Visibility.Collapsed;
+        RefreshDepSetting();
+        if (!missing) return;
+        DepBannerText.Text = L.T($"Falta o {Dependencies.MissingName} neste computador. {Dependencies.MissingWhy}",
+                                 $"The {Dependencies.MissingName} is missing on this computer. {Dependencies.MissingWhy}");
+    }
+
+    private bool _depBannerClosed;
+
+    private void OnDepBannerClose(object sender, RoutedEventArgs e)
+    {
+        _depBannerClosed = true;
+        DepBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnDepBannerGet(object sender, RoutedEventArgs e) => Dependencies.OpenDownload();
+
+    /// <summary>
+    /// Termos novos numa atualização: antes a janela da instalação voltava à frente de tudo. Agora só uma faixa, que
+    /// abre a janela quando a pessoa quiser.
+    /// </summary>
+    internal void CheckTerms()
+    {
+        TermsBanner.Visibility = Views.SetupWindow.TermsChanged && !_termsBannerClosed ? Visibility.Visible : Visibility.Collapsed;
+        TermsBannerText.Text = L.T("Os termos de uso mudaram nesta versão do HexaDraw.", "The terms of use changed in this version of HexaDraw.");
+        LocBinding.Bind(TermsBannerOpenText, System.Windows.Controls.TextBlock.TextProperty, "Ver", "Read");
+    }
+
+    private bool _termsBannerClosed;
+
+    private void OnTermsBannerClose(object sender, RoutedEventArgs e)
+    {
+        _termsBannerClosed = true;
+        TermsBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnTermsBannerOpen(object sender, RoutedEventArgs e)
+    {
+        var accepted = Setup.Ask(this);
+        CheckTerms();
+        // Recusou os termos novos: o assistente avisou que o programa fecha (com a confirmação e o "Salvar?" de sempre).
+        if (!accepted && Views.SetupWindow.TermsChanged) ExitForGood();
+    }
+
+    /// <summary>
+    /// Antes de usar algo que precisa do navegador embutido (PubChem, páginas na tela): se faltar, explica e oferece
+    /// o download em vez de deixar a tela vazia. Devolve false quando não dá para seguir.
+    /// </summary>
+    internal bool RequireWebView()
+    {
+        if (Dependencies.WebViewOk) return true;
+        // Pode ter sido instalado agora, com o programa aberto.
+        if (Dependencies.Recheck()) { CheckDependencies(); return true; }
+        var answer = Views.Dialog.Show(this, L.T($"Falta o {Dependencies.MissingName}", $"The {Dependencies.MissingName} is missing"),
+            L.T($"Esta parte do HexaDraw usa o navegador embutido, e ele precisa do {Dependencies.MissingName}, que não está neste computador.\n\n{Dependencies.MissingWhy}",
+                $"This part of HexaDraw uses the embedded browser, which needs the {Dependencies.MissingName}; it is not installed on this computer.\n\n{Dependencies.MissingWhy}"),
+            Views.DialogKind.Warning, [L.T("Baixar", "Download"), L.T("Agora não", "Not now")], 0, 1);
+        if (answer == 0) Dependencies.OpenDownload();
+        return false;
     }
 
     /// <summary>
@@ -59,6 +132,9 @@ public partial class MainWindow
     }
 
     private void OnGitHub(object sender, RoutedEventArgs e) => OpenInBrowser(GitHubUrl);
+
+    /// <summary>Apoie o projeto: a janela com o recado, o código QR e o endereço (já montada na abertura).</summary>
+    private void OnDonate(object sender, RoutedEventArgs e) => Views.DonateWindow.Shared.ShowOver(this);
 
     internal static void OpenInBrowser(string url)
     {

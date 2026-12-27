@@ -115,7 +115,8 @@ public static class OleRegistration
         }
         else
         {
-            try { Registry.CurrentUser.DeleteSubKeyTree(Key(CdxClassId), false); } catch { }
+            // Só o que este programa criou: outro editor instalado só para este usuário também usa essa chave.
+            if (CdxCompatibility) try { Registry.CurrentUser.DeleteSubKeyTree(Key(CdxClassId), false); } catch { }
         }
     }
 }

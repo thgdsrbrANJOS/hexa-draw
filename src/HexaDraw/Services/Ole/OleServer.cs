@@ -40,7 +40,9 @@ public static class OleServer
     {
         EmbeddedObject.Trace($"Start embedding={launchedForEmbedding}");
         LaunchedForEmbedding = launchedForEmbedding;
-        if (!launchedForEmbedding) return;
+        // Com "manter aberto em segundo plano" ligado, esta cópia também atende o Word: o duplo clique num objeto usa
+        // o programa que já está carregado, em vez de começar outro.
+        if (!launchedForEmbedding && !Infrastructure.Settings.Current.KeepRunning) return;
         try
         {
             Register(OleRegistration.ClassId);
@@ -61,6 +63,16 @@ public static class OleServer
     {
         Stop();
         Start(LaunchedForEmbedding);
+    }
+
+    /// <summary>
+    /// "Manter aberto em segundo plano" mudou: esta cópia passa a atender (ou deixa de atender) o duplo clique num
+    /// objeto do Word, para não começar outro HexaDraw quando já existe um carregado.
+    /// </summary>
+    public static void UpdateBackgroundRegistration(bool keepRunning)
+    {
+        Stop();
+        if (keepRunning || LaunchedForEmbedding) Start(LaunchedForEmbedding);
     }
 
     public static void Stop()
@@ -145,9 +157,8 @@ public sealed class EmbeddedObject : IOleObject, ComIDataObject, IPersistStorage
     public string HostApp { get; private set; } = "Word";
     public string HostDocument { get; private set; } = "";
 
-    public string Title => Drawing.IsCdxObject
-        ? Infrastructure.L.T($"Objeto CDX em {Name}", $"CDX object in {Name}")
-        : Infrastructure.L.T($"Objeto em {Name}", $"Object in {Name}");
+    /// <summary>Nome da aba: "Word — Relatório.docx", para a pessoa ver de onde o desenho veio e onde ele é salvo.</summary>
+    public string Title => HostDocument.Length > 0 ? $"{HostApp} — {HostDocument}" : HostApp;
 
     private string Name => HostDocument.Length > 0 ? HostDocument : HostApp;
 
@@ -175,12 +186,13 @@ public sealed class EmbeddedObject : IOleObject, ComIDataObject, IPersistStorage
         return stored;
     }
 
-    /// <summary>A janela do objeto foi fechada no HexaDraw.</summary>
-    public void Closed()
+    /// <summary>A janela do objeto foi fechada no HexaDraw. Falso: o Word não guardou o desenho, e o objeto continua aberto.</summary>
+    public bool Closed(bool force)
     {
-        if (_closed) return;
-        PushChanges();
+        if (_closed) return true;
+        if (!PushChanges() && !force) return false;
         Finish();
+        return true;
     }
 
     private void Finish()

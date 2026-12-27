@@ -32,10 +32,19 @@ public sealed class DrawingDocument
     /// <summary>Nome mostrado para um objeto do Word ("Objeto em Documento1").</summary>
     public string? EmbeddedTitle { get; set; }
 
+    /// <summary>Cor pastel da aba, escolhida no botão direito ("#FFE3E3"); null quando a aba está sem cor.</summary>
+    public string? TabColor { get; set; }
+
+    /// <summary>Conjunto (.hxd com vários documentos) a que este documento pertence; null nos desenhos soltos.</summary>
+    public DocumentSet? Set { get; set; }
+
     /// <summary>Nome dado pelo usuário à aba de um desenho ainda sem arquivo (botão direito na aba, Renomear).</summary>
     public string? CustomName { get; set; }
 
-    public string DisplayName => EmbeddedTitle is not null ? EmbeddedTitle : CustomName is not null && FilePath is null ? CustomName : FilePath is null
+    public string DisplayName => EmbeddedTitle is not null ? EmbeddedTitle
+        // Dentro de um conjunto, a janela, a barra do Windows e a coluna mostram o mesmo nome.
+        : Set is { } set && set.Documents.IndexOf(this) is >= 0 and var at ? DocumentSet.NameOf(this, at)
+        : CustomName is not null && FilePath is null ? CustomName : FilePath is null
         ? Infrastructure.L.T("Sem título", "Untitled") + "-" + Number
         : System.IO.Path.GetFileNameWithoutExtension(FilePath);
 

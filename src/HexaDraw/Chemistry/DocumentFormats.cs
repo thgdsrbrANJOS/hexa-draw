@@ -12,11 +12,35 @@ public static class DocumentFormats
 {
     public static bool IsCdx(string path) => path.EndsWith(".cdx", StringComparison.OrdinalIgnoreCase);
 
-    public static void Write(string path, Molecule mol, DrawingStyle style)
+    /// <summary>CDXML: o CDX em XML, que os editores atuais usam como formato de arquivo.</summary>
+    public static bool IsCdxml(string path) => path.EndsWith(".cdxml", StringComparison.OrdinalIgnoreCase);
+
+    public static void Write(string path, Molecule mol, DrawingStyle style, string? tabColor = null)
     {
-        var json = DocumentFile.Serialize(mol, style);
-        if (IsCdx(path)) Infrastructure.SafeFile.WriteBytes(path, CdxFile.Write(mol, null, json, style));
+        var json = DocumentFile.Serialize(mol, style, tabColor);
+        if (IsCdxml(path)) Infrastructure.SafeFile.WriteText(path, CdxmlFile.Write(mol, style, json));
+        else if (IsCdx(path)) Infrastructure.SafeFile.WriteBytes(path, CdxFile.Write(mol, null, json, style));
         else Infrastructure.SafeFile.WriteText(path, json);
+    }
+
+    /// <summary>
+    /// Abre um CDXML. O salvo aqui volta inteiro; o de outro editor (ou corrigido à mão) traz o que o formato descreve, e
+    /// <paramref name="own"/> sai falso: salvar por cima dele perderia o que o HexaDraw não lê.
+    /// </summary>
+    public static (Molecule Molecule, DrawingStyle Style, string? TabColor) ReadCdxml(string text, out bool own)
+    {
+        own = false;
+        if (CdxmlFile.OwnDocument(text) is { } json)
+        {
+            try
+            {
+                var mol = DocumentFile.Deserialize(json, out DrawingStyle style);
+                own = !DocumentFile.IsNewer(json);
+                return (mol, style, DocumentFile.ReadTabColor(json));
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or FormatException or ArgumentException or InvalidOperationException or NullReferenceException) { }
+        }
+        return (CdxmlFile.Read(text), DrawingStyle.Acs1996, null);
     }
 
     public static (Molecule Molecule, DrawingStyle Style) ReadCdx(byte[] data) => ReadCdx(data, out _);

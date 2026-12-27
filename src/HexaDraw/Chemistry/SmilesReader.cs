@@ -238,7 +238,8 @@ public static class SmilesReader
         var implied = mol.ImplicitHydrogens(a);
         // NH3, H2O e PH3 presos a um metal doam o par de elétrons: ligação dativa, que não gasta um H.
         if (implied < h && !Elements.IsMetal(a.Element) && mol.BondsOf(a).FirstOrDefault(b => b.Order == 1 && Elements.IsMetal(b.Other(a).Element)) is { } donor) donor.Stereo = BondStereo.Dative;
-        else if (radicals && implied > h) a.Radicals = Math.Min(3, implied - h);
+        // [C] tem quatro elétrons desemparelhados: com o limite em três, sobrava um H e a fórmula saía "CH".
+        else if (radicals && implied > h) a.Radicals = Math.Min(4, implied - h);
         else if (radicals && Elements.IsMetal(a.Element))
             for (var k = implied; k < Math.Min(h, 9); k++) mol.AddBond(a, mol.AddAtom(0, 0, "H"));
     }
@@ -289,11 +290,19 @@ public static class SmilesReader
             if (frag.Count > 2)
             {
                 var before = frag.Select(a => a.Position).ToList();
-                var was = Untangle.Score(mol, frag, shapes);
+                var was = Untangle.Score(mol, frag, shapes) + Mess(mol, frag);
                 Layout2D.Clean(mol, frag, 300);
                 Untangle.Run(mol, frag, shapes);
-                // A otimização pode apertar de novo o que já estava livre: vale o melhor dos dois.
-                if (Untangle.Score(mol, frag, shapes) > was + 0.01) for (var i = 0; i < frag.Count; i++) frag[i].Position = before[i];
+                // A otimização pode apertar de novo o que já estava livre, ou desmanchar a ponte de um policíclico: vale o
+                // melhor dos dois, contando átomos encostados e ligações cruzadas.
+                if (Untangle.Score(mol, frag, shapes) + Mess(mol, frag) > was + 0.01) for (var i = 0; i < frag.Count; i++) frag[i].Position = before[i];
+                // Gaiolas e pontes (cubano, biciclo[2.2.2], quinuclidina) não cabem num desenho plano: quando ainda sobra
+                // coisa em cima de coisa, vale mais a vista em perspectiva, que é como os livros desenham.
+                if (Mess(mol, frag) > 0.01)
+                {
+                    SpreadHydrogens(mol, frag);
+                    CageView(mol, frag);
+                }
             }
             foreach (var shape in shapes) TurnInRing(mol, shape);
             // Fragmentos lado a lado.
@@ -328,6 +337,208 @@ public static class SmilesReader
             if (Right()) return;
             Mirror();
         }
+    }
+
+    /// <summary>
+    /// Põe <paramref name="between"/> num arco de cordas 1 entre <paramref name="p"/> e <paramref name="q"/>, do lado mais
+    /// vazio. Com a distância grande demais para o arco, espalha em linha reta.
+    /// </summary>
+    private static void PlaceArc(Molecule mol, Atom from, Atom to, List<Atom> between, HashSet<Atom> placed)
+    {
+        var (p, q) = (from.Position, to.Position);
+        var m = between.Count + 1;                 // cordas
+        var chord = q - p;
+        var d = chord.Length;
+        if (d < 1e-6) { chord = new Vector(1, 0); d = 1e-6; }
+        var u = chord / d;
+        var nrm = new Vector(-u.Y, u.X);
+        var points = new List<Point>();
+        if (d >= m - 1e-6)
+        {
+            for (var i = 1; i <= between.Count; i++) points.Add(p + u * (d * i / m));
+        }
+        else
+        {
+            // sen(m·α)/sen(α) = d dá o raio: α é meio ângulo de cada corda.
+            double lo = 1e-6, hi = Math.PI / m - 1e-6;
+            for (var it = 0; it < 60; it++)
+            {
+                var mid = (lo + hi) / 2;
+                if (Math.Sin(m * mid) / Math.Sin(mid) > d) lo = mid; else hi = mid;
+            }
+            var alpha = (lo + hi) / 2;
+            var radius = 1 / (2 * Math.Sin(alpha));
+            var h = Math.Sqrt(Math.Max(0, radius * radius - d * d / 4));
+            var center = p + u * (d / 2) + nrm * h;
+            var a0 = Math.Atan2(p.Y - center.Y, p.X - center.X);
+            var a1 = Math.Atan2(q.Y - center.Y, q.X - center.X);
+            var step = Norm(a1 - a0) / m;
+            for (var i = 1; i <= between.Count; i++)
+                points.Add(new Point(center.X + radius * Math.Cos(a0 + step * i), center.Y + radius * Math.Sin(a0 + step * i)));
+        }
+        // O mesmo arco espelhado na corda: fica o lado que não cruza ligação nenhuma; no empate, o mais longe do resto.
+        var flipped = points.Select(x => { var v = x - p; return p + 2 * (v * u) * u - v; }).ToList();
+        var avoid = placed.Where(a => a != from && a != to).Select(a => a.Position).ToList();
+        var bonds = mol.Bonds.Where(b => placed.Contains(b.A) && placed.Contains(b.B)).ToList();
+        double Score(List<Point> set)
+        {
+            var path = new List<Point> { p };
+            path.AddRange(set);
+            path.Add(q);
+            var crossings = 0;
+            for (var i = 0; i + 1 < path.Count; i++)
+                foreach (var b in bonds)
+                {
+                    if ((i == 0 && b.Has(from)) || (i + 2 == path.Count && b.Has(to))) continue;
+                    if (Crosses(path[i], path[i + 1], b.A.Position, b.B.Position)) crossings++;
+                }
+            var close = set.Sum(x => avoid.Count(y => (y - x).Length < 0.8));
+            return crossings * 100 + close * 10 + set.Sum(x => avoid.Sum(y => 1 / (0.2 + (y - x).LengthSquared)));
+        }
+        var use = Score(points) <= Score(flipped) ? points : flipped;
+        for (var i = 0; i < between.Count; i++) between[i].Position = use[i];
+    }
+
+    /// <summary>
+    /// Vista em perspectiva de um policíclico em ponte: otimiza em 3D e projeta no plano, experimentando várias direções
+    /// de olhar e ficando com a que embola menos. Só troca o desenho se ele melhorar.
+    /// </summary>
+    private static void CageView(Molecule mol, List<Atom> frag)
+    {
+        if (frag.Count is < 4 or > 60) return;
+        var rings = new List<List<Atom>>();
+        foreach (var b in mol.Bonds)
+            if (frag.Contains(b.A) && mol.SmallestRing(b, 12) is { } r && !rings.Any(x => x.Count == r.Count && x.All(r.Contains))) rings.Add(r);
+        // Gaiola ou ponte: um átomo em três anéis (cubano, morfina) ou dois anéis com três átomos em comum (biciclo[2.2.2]).
+        var cage = frag.Any(a => rings.Count(r => r.Contains(a)) >= 3) || rings.Any(r => rings.Any(o => o != r && o.Count(r.Contains) >= 3));
+        if (!cage) return;
+        var before = Snapshot(mol, frag);
+        var best = Mess(mol, frag);
+        try
+        {
+            var s = Structure3D.FromMolecule(mol);
+            ForceField.Optimize(s, options: new OptimizationOptions { Conformers = 1 });
+            var map = s.Atoms.Where(a => a.Source is { } src && frag.Contains(src)).Select(a => (a.Source!, a.P)).ToList();
+            if (map.Count != frag.Count) return;
+            var bonds = mol.Bonds.Where(b => frag.Contains(b.A) && frag.Contains(b.B)).ToList();
+            if (bonds.Count == 0) return;
+            foreach (var (ax, ay, az) in Views())
+            {
+                // Base ortonormal com o eixo de olhar como profundidade.
+                var w = new V3(ax, ay, az).Normalized();
+                var up = Math.Abs(w.Z) > 0.9 ? new V3(0, 1, 0) : new V3(0, 0, 1);
+                var ux = up.Cross(w).Normalized();
+                var uy = w.Cross(ux).Normalized();
+                foreach (var (atom, p) in map) atom.Position = new Point(p.Dot(ux), -p.Dot(uy));
+                var scale = 1 / Math.Max(0.2, bonds.Average(b => (b.A.Position - b.B.Position).Length));
+                foreach (var (atom, _) in map) atom.Position = new Point(atom.X * scale, atom.Y * scale);
+                SpreadHydrogens(mol, frag);
+                var mess = Mess(mol, frag);
+                if (mess < best - 0.01) { best = mess; before = Snapshot(mol, frag); }
+            }
+        }
+        catch { }
+        Restore(mol, frag, before);
+    }
+
+    /// <summary>Lugar de cada átomo e cunha de cada ligação, para voltar atrás sem estragar a estereoquímica.</summary>
+    private static (List<Point> Where, List<BondStereo> Wedges) Snapshot(Molecule mol, List<Atom> frag) =>
+        (frag.Select(a => a.Position).ToList(), mol.Bonds.Select(b => b.Stereo).ToList());
+
+    private static void Restore(Molecule mol, List<Atom> frag, (List<Point> Where, List<BondStereo> Wedges) snap)
+    {
+        for (var i = 0; i < frag.Count; i++) frag[i].Position = snap.Where[i];
+        for (var i = 0; i < mol.Bonds.Count && i < snap.Wedges.Count; i++) mol.Bonds[i].Stereo = snap.Wedges[i];
+    }
+
+    /// <summary>
+    /// Na projeção, um H de estereoquímica pode cair em cima de um vizinho. Cada um vai para a direção mais livre em volta
+    /// do próprio carbono, desde que isso não mude nenhum descritor R/S nem E/Z.
+    /// </summary>
+    private static void SpreadHydrogens(Molecule mol, List<Atom> frag)
+    {
+        var hs = frag.Where(a => a.Element == "H" && mol.Degree(a) == 1).ToList();
+        if (hs.Count == 0) return;
+        var was = Stereo.Of(mol);
+        foreach (var h in hs)
+        {
+            var c = mol.Neighbors(h).First();
+            var others = frag.Where(a => a != h && a != c).ToList();
+            var used = mol.Neighbors(c).Where(n => n != h).Select(n => Math.Atan2(n.Y - c.Y, n.X - c.X)).ToList();
+            if (used.Count == 0) continue;
+            var keep = h.Position;
+            var best = double.MinValue;
+            for (var k = 0; k < 36; k++)
+            {
+                var ang = k * Math.PI / 18;
+                var p = new Point(c.X + Math.Cos(ang), c.Y + Math.Sin(ang));
+                var gap = used.Min(u => Math.Abs(Norm(ang - u)));
+                var room = others.Count == 0 ? 2.0 : others.Min(a => (a.Position - p).Length);
+                var score = Math.Min(gap, 1.2) + Math.Min(room, 1.2);
+                if (score > best) { best = score; keep = p; }
+            }
+            var old = h.Position;
+            h.Position = keep;
+            if (Same(was, Stereo.Of(mol))) continue;
+            // Do outro lado do carbono, a cunha tem de virar tracejado (e vice-versa) para dizer a mesma coisa.
+            var bond = mol.BondsOf(h).First();
+            var flip = bond.Stereo switch { BondStereo.Wedge => BondStereo.Hash, BondStereo.Hash => BondStereo.Wedge, _ => bond.Stereo };
+            if (flip != bond.Stereo)
+            {
+                var kept = bond.Stereo;
+                bond.Stereo = flip;
+                if (Same(was, Stereo.Of(mol))) continue;
+                bond.Stereo = kept;
+            }
+            h.Position = old;
+        }
+    }
+
+    private static bool Same(Stereo.Result a, Stereo.Result b) =>
+        a.Centers.Count == b.Centers.Count && a.Centers.All(x => b.Centers.TryGetValue(x.Key, out var v) && v == x.Value) &&
+        a.Bonds.Count == b.Bonds.Count && a.Bonds.All(x => b.Bonds.TryGetValue(x.Key, out var w) && w == x.Value);
+
+    /// <summary>Direções de olhar bem espalhadas (meia esfera).</summary>
+    private static IEnumerable<(double X, double Y, double Z)> Views()
+    {
+        const int count = 48;
+        for (var i = 0; i < count; i++)
+        {
+            var z = (i + 0.5) / count;                      // 0..1: meia esfera
+            var r = Math.Sqrt(Math.Max(0, 1 - z * z));
+            var phi = i * Math.PI * (3 - Math.Sqrt(5));     // ângulo de ouro
+            yield return (r * Math.Cos(phi), r * Math.Sin(phi), z);
+        }
+    }
+
+    /// <summary>Quanto o desenho está embolado: átomos encostados e ligações cruzadas, com peso.</summary>
+    internal static double Mess(Molecule mol, IReadOnlyCollection<Atom> frag)
+    {
+        var atoms = frag.Where(a => a.Element != "H" || mol.Degree(a) > 0).ToList();
+        var mess = 0.0;
+        for (var i = 0; i < atoms.Count; i++)
+            for (var j = i + 1; j < atoms.Count; j++)
+                if (mol.FindBond(atoms[i], atoms[j]) is null && (atoms[i].Position - atoms[j].Position).Length is var d && d < 0.8)
+                    mess += d < 0.5 ? 3 + (0.5 - d) * 4 : 0.8 - d;
+        var bonds = mol.Bonds.Where(b => frag.Contains(b.A) && frag.Contains(b.B)).ToList();
+        for (var i = 0; i < bonds.Count; i++)
+            for (var j = i + 1; j < bonds.Count; j++)
+                if (!bonds[i].Has(bonds[j].A) && !bonds[i].Has(bonds[j].B) &&
+                    Crosses(bonds[i].A.Position, bonds[i].B.Position, bonds[j].A.Position, bonds[j].B.Position)) mess += 3;
+        return mess;
+    }
+
+    /// <summary>Dois segmentos se cruzam (sem contar as pontas)?</summary>
+    internal static bool Crosses(Point p1, Point p2, Point q1, Point q2)
+    {
+        static double Cross(Vector a, Vector b) => a.X * b.Y - a.Y * b.X;
+        var r = p2 - p1;
+        var s = q2 - q1;
+        var den = Cross(r, s);
+        if (Math.Abs(den) < 1e-9) return false;
+        var t = Cross(q1 - p1, s) / den;
+        var w = Cross(q1 - p1, r) / den;
+        return t > 0.02 && t < 0.98 && w > 0.02 && w < 0.98;
     }
 
     private static Vector Outward(Molecule mol, Atom a, HashSet<Atom> placed)
@@ -386,6 +597,43 @@ public static class SmilesReader
             (int I, int J)? edge = null;
             for (var i = 0; i < n && edge is null; i++)
                 if (placed.Contains(ring[i]) && placed.Contains(ring[(i + 1) % n])) edge = (i, (i + 1) % n);
+            // Ponte (adamantano, morfina, cânfora): dois átomos já postos que não são vizinhos no anel. O pedaço que falta
+            // vira um arco entre eles, para fora do que já está desenhado — é assim que se desenha nos livros. Sem isso, o
+            // polígono do anel era posto por cima da estrutura.
+            // Com os átomos já postos em dois trechos separados do anel, ou num trecho de três ou mais (biciclo[2.2.2],
+            // cânfora, adamantano), o polígono não cabe: o que falta vira arco. Um lado compartilhado só (esteroides,
+            // naftaleno) continua no polígono.
+            var runs = 0;
+            var longest = 0;
+            for (var i = 0; i < n; i++)
+            {
+                if (!placed.Contains(ring[i]) || placed.Contains(ring[(i + n - 1) % n])) continue;
+                runs++;
+                var len = 0;
+                while (len < n && placed.Contains(ring[(i + len) % n])) len++;
+                longest = Math.Max(longest, len);
+            }
+            if (known.Count >= 2 && (runs >= 2 || longest >= 3))
+            {
+                var bridged = false;
+                for (var i = 0; i < n; i++)
+                {
+                    if (!placed.Contains(ring[i]) || placed.Contains(ring[(i + 1) % n])) continue;
+                    var between = new List<Atom>();
+                    var k = (i + 1) % n;
+                    while (!placed.Contains(ring[k]) && between.Count < n) { between.Add(ring[k]); k = (k + 1) % n; }
+                    if (between.Count == 0 || !placed.Contains(ring[k])) continue;
+                    PlaceArc(mol, ring[i], ring[k], between, placed);
+                    foreach (var a in between) { placed.Add(a); queue.Enqueue(a); }
+                    bridged = true;
+                }
+                if (bridged)
+                {
+                    foreach (var other in rings.Where(r => r != ring && r.Any(ring.Contains) && !r.All(placed.Contains)))
+                        if (!done.Contains(other)) todo.Enqueue(other);
+                    continue;
+                }
+            }
             Point center;
             int startIdx;
             double startAngle;

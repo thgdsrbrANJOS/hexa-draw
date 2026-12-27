@@ -198,6 +198,7 @@ public sealed partial class MoleculeCanvas : Canvas
 
     public void ClearSelection()
     {
+        _pointBond = null;
         if (!HasSelection) return;
         _selectedHaptos.Clear();
         _selectedAtoms.Clear();
@@ -238,10 +239,26 @@ public sealed partial class MoleculeCanvas : Canvas
         InvalidateVisual();
     }
 
-    public void DeleteSelection()
+    /// <summary>A ligação escolhida por um clique. A seleção são os dois átomos dela, mas excluir apaga só a ligação.</summary>
+    private Bond? _pointBond;
+
+    /// <summary>A seleção é uma ligação clicada, e nada mais?</summary>
+    internal Bond? OnlyBond => _pointBond is { } b && Molecule.Bonds.Contains(b) && _selectedAtoms.Count == 2 && _selectedAtoms.Contains(b.A) && _selectedAtoms.Contains(b.B)
+        && _selectedArrows.Count == 0 && _selectedShapes.Count == 0 && _selectedHaptos.Count == 0 ? b : null;
+
+    /// <param name="bondOnly">Com uma ligação clicada, apaga só ela (tecla e menu Excluir); recortar leva também os átomos, que foram copiados.</param>
+    public void DeleteSelection(bool bondOnly = false)
     {
         if (!HasSelection) return;
         _document.Checkpoint();
+        ForgetHover();
+        if (bondOnly && OnlyBond is { } single)
+        {
+            Editing.RemoveBond(Molecule, single);
+            ClearSelection();
+            _document.RaiseChanged();
+            return;
+        }
         foreach (var a in _selectedAtoms) Molecule.RemoveAtom(a);
         foreach (var r in _selectedArrows) Molecule.Arrows.Remove(r);
         foreach (var s in _selectedShapes) Molecule.Shapes.Remove(s);
@@ -250,12 +267,40 @@ public sealed partial class MoleculeCanvas : Canvas
         _document.RaiseChanged();
     }
 
+    /// <summary>O que estava aceso sob o mouse pode ter saído do desenho: uma tecla em cima dele não acha mais nada.</summary>
+    private void ForgetHover()
+    {
+        _hoverAtom = null;
+        _hoverBond = null;
+        _hoverNote = null;
+        _crossHover = null;
+        _eraseTarget = null;
+    }
+
+    private int _nudgeRevision = -1;
+    private long _nudgeAt;
+
+    /// <summary>Move com as setas do teclado. Toques seguidos contam como um movimento só: um Ctrl+Z desfaz todos.</summary>
     public void Nudge(double dx, double dy)
     {
         if (!HasSelection) return;
-        _document.Checkpoint();
+        if (_nudgeRevision != _document.Revision || Environment.TickCount64 - _nudgeAt > 900) _document.Checkpoint();
         MoveSelection(new Vector(dx, dy));
         _document.RaiseChanged();
+        _nudgeRevision = _document.Revision;
+        _nudgeAt = Environment.TickCount64;
+    }
+
+    /// <summary>Copia a seleção para o lado (Ctrl+D), sem passar pela área de transferência.</summary>
+    public bool DuplicateSelection()
+    {
+        if (!HasSelection) return false;
+        CommitEditors();
+        var copy = Molecule.Subset(_selectedAtoms, _selectedArrows, _selectedShapes);
+        if (copy.IsEmpty) return false;
+        var b = copy.Bounds();
+        Insert(copy, new Point(b.X + b.Width / 2 + 0.7, b.Y + b.Height / 2 + 0.7));
+        return true;
     }
 
     private void MoveSelection(Vector d)
@@ -279,6 +324,8 @@ public sealed partial class MoleculeCanvas : Canvas
         Molecule.Merge(incoming);
         _selectedAtoms.Clear();
         _selectedArrows.Clear();
+        _selectedHaptos.Clear();
+        _pointBond = null;
         _selectedAtoms.UnionWith(incoming.Atoms);
         _selectedArrows.UnionWith(incoming.Arrows);
         _selectedShapes.Clear();
@@ -365,9 +412,10 @@ public sealed partial class MoleculeCanvas : Canvas
         _movedOnce = _moving = _dragging = false;
         _hoseEnd = null;
         _hoseStart = null;
-        _handleArrow = null;
-        _adjusting = null;
+        EndArrowHandle();
+        EndAdjustHandle();
         _snapAt = null;
+        _unselect = false;
         _guides.Clear();
         _lasso.Clear();
         _startRotation.Clear();
@@ -405,6 +453,8 @@ public sealed partial class MoleculeCanvas : Canvas
         _pressed = true;
         _dragging = false;
         _movedOnce = false;
+        _unselect = false;
+        _nudgeRevision = -1;
         _down = _current = _last = p;
         (_downAtom, _downNote) = EasyTarget ? TextTarget(_down) : (Editing.AtomNear(Molecule, _down, 0.3), null);
         _downBond = _downAtom is null ? Editing.BondNear(Molecule, _down) : null;
@@ -462,12 +512,14 @@ public sealed partial class MoleculeCanvas : Canvas
                 else if (_downArrow is not null) _selectedArrows.Add(_downArrow);
                 else if (_downShape is not null) _selectedShapes.Add(_downShape);
                 else _selectedAtoms.UnionWith(PointSelection(_downAtom, _downBond, _clickCount >= 2));
+                _pointBond = _clickCount < 2 ? _downBond : null;
                 Arrangement.ExpandGroups(Molecule, _selectedAtoms, _selectedArrows, _selectedShapes);
                 SelectionChanged?.Invoke();
             }
-            _moving = true;
+            else _unselect = additive;   // Shift e clique no que já está selecionado tira da seleção (se não virar arraste)
+            // Só linhas de ligação háptica: elas seguem o metal e o anel, não há o que arrastar.
+            _moving = _selectedAtoms.Count + _selectedArrows.Count + _selectedShapes.Count > 0;
             BeginGuidedMove();
-            DetachMovingHoses();
         }
         else if (_tool == Tool.Lasso)
         {
@@ -476,26 +528,8 @@ public sealed partial class MoleculeCanvas : Canvas
         }
         else if (_tool == Tool.Select)
         {
-            var additive = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-            if (_downAtom is not null || _downBond is not null || _downArrow is not null)
-            {
-                var already = (_downAtom is not null && _selectedAtoms.Contains(_downAtom))
-                           || (_downBond is not null && _selectedAtoms.Contains(_downBond.A) && _selectedAtoms.Contains(_downBond.B))
-                           || (_downArrow is not null && _selectedArrows.Contains(_downArrow));
-                if (!already)
-                {
-                    if (!additive) { _selectedAtoms.Clear(); _selectedArrows.Clear(); }
-                    if (_downArrow is not null) _selectedArrows.Add(_downArrow);
-                    else _selectedAtoms.UnionWith(PointSelection(_downAtom, _downBond, _clickCount >= 2));
-                    SelectionChanged?.Invoke();
-                }
-                _moving = true;
-            }
-            else
-            {
-                _moving = false;
-                if (!additive) ClearSelection();
-            }
+            _moving = false;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) ClearSelection();
         }
         InvalidateVisual();
     }
@@ -525,6 +559,7 @@ public sealed partial class MoleculeCanvas : Canvas
         if (arrow is not null) _selectedArrows.Add(arrow);
         else if (shape is not null) _selectedShapes.Add(shape);
         else _selectedAtoms.UnionWith(PointSelection(atom, bond, false));
+        _pointBond = bond;
         Arrangement.ExpandGroups(Molecule, _selectedAtoms, _selectedArrows, _selectedShapes);
         SelectionChanged?.Invoke();
         InvalidateVisual();
@@ -562,10 +597,12 @@ public sealed partial class MoleculeCanvas : Canvas
             return;
         }
         if (_tool == Tool.Hose) { _snapAt = Hoses.NearestBarb(Molecule, p)?.P; InvalidateVisual(); return; }
+        if (_tool == Tool.Eraser && _dragging) { EraseAlong(_movedOnce ? _last : _down, p); _last = p; InvalidateVisual(); return; }
         if (_tool == Tool.Lasso && !_moving && (_lasso.Count == 0 || (_current - _lasso[^1]).Length > 0.08)) _lasso.Add(_current);
         if (_dragging && _tool is Tool.Select or Tool.Lasso && _moving)
         {
-            if (!_movedOnce) { _document.Checkpoint(); _movedOnce = true; }
+            // As mangueiras só se soltam quando a peça anda de verdade: um clique para selecionar não desliga nada.
+            if (!_movedOnce) { _document.Checkpoint(); _movedOnce = true; DetachMovingHoses(); }
             GuidedMove();
         }
         _last = _current;
@@ -592,6 +629,7 @@ public sealed partial class MoleculeCanvas : Canvas
         {
             _moving = false;
             _dragging = false;
+            _unselect = false;
             _guides.Clear();
             _snapAt = null;
             _startRotation.Clear();
@@ -713,6 +751,15 @@ public sealed partial class MoleculeCanvas : Canvas
         }
         switch (_tool)
         {
+            case Tool.Select or Tool.Lasso when _unselect && !_movedOnce && !_dragging:
+                if (_downHapto is not null) _selectedHaptos.Remove(_downHapto);
+                else if (_downArrow is not null) _selectedArrows.Remove(_downArrow);
+                else if (_downShape is not null) _selectedShapes.Remove(_downShape);
+                else foreach (var a in PointSelection(_downAtom, _downBond, false).ToList()) _selectedAtoms.Remove(a);
+                _lasso.Clear();
+                SelectionChanged?.Invoke();
+                return;
+
             case Tool.Lasso:
                 if (_moving)
                 {
@@ -840,7 +887,7 @@ public sealed partial class MoleculeCanvas : Canvas
                         var dir = Editing.FromAngle(Editing.Snap(Editing.AngleOf(_current - _down)));
                         side = Vector.CrossProduct(dir, nb.Position - _downAtom.Position) > 0 ? -1 : 1;
                     }
-                    var points = _dragging ? Editing.ChainPoints(first.Position, _current - first.Position, side, _document.Style.ChainAngle)
+                    var points = _dragging && (_current - first.Position).Length >= 0.3 ? Editing.ChainPoints(first.Position, _current - first.Position, side, _document.Style.ChainAngle)
                                            : [first.Position, first.Position + Editing.BestDirection(mol, first)];
                     Editing.AddChain(mol, first, points);
                     _document.RaiseChanged();
@@ -898,23 +945,43 @@ public sealed partial class MoleculeCanvas : Canvas
                 }
 
             case Tool.Eraser:
-                var downHapto = _downAtom is null && _downBond is null ? Editing.HaptoNear(mol, _down) : null;
-                if (_downAtom is null && _downBond is null && _downArrow is null && _downShape is null && downHapto is null) return;
-                _document.Checkpoint();
-                if (downHapto is not null) { mol.Haptos.Remove(downHapto); _document.RaiseChanged(); return; }
-                if (_downArrow is null && _downShape is not null && _downAtom is null && _downBond is null) { mol.Shapes.Remove(_downShape); _document.RaiseChanged(); return; }
-                if (_downAtom is not null)
-                {
-                    var neighbors = mol.Neighbors(_downAtom).ToList();
-                    mol.RemoveAtom(_downAtom);
-                    foreach (var n in neighbors.Where(n => n.Element == "C" && n.Charge == 0 && mol.Degree(n) == 0)) mol.Atoms.Remove(n);
-                }
-                else if (_downBond is not null) mol.RemoveBond(_downBond);
-                else mol.Arrows.Remove(_downArrow!);
-                _document.RaiseChanged();
+                if (!_movedOnce) EraseAt(_down);   // arrastando, o que estava no caminho já foi apagado
                 return;
         }
     }
+
+    /// <summary>Apaga o que está neste ponto. O primeiro item do gesto guarda o estado de antes; os seguintes entram no mesmo passo do desfazer.</summary>
+    private void EraseAt(Point p)
+    {
+        if (EraseTargetAt(p) is not { } target) return;
+        var mol = Molecule;
+        if (!_movedOnce) { _document.Checkpoint(); _movedOnce = true; }
+        ForgetHover();
+        switch (target)
+        {
+            case Atom a:
+                var neighbors = mol.Neighbors(a).ToList();
+                mol.RemoveAtom(a);
+                foreach (var n in neighbors.Where(n => n.Element == "C" && n.Charge == 0 && mol.Degree(n) == 0)) mol.Atoms.Remove(n);
+                break;
+            case Bond b: Editing.RemoveBond(mol, b); break;
+            case HaptoBond h: mol.Haptos.Remove(h); break;
+            case Arrow r: mol.Arrows.Remove(r); break;
+            case Shape s: mol.Shapes.Remove(s); break;
+        }
+        _document.RaiseChanged();
+    }
+
+    /// <summary>Borracha arrastada: apaga tudo o que o caminho toca, mesmo com o mouse rápido.</summary>
+    private void EraseAlong(Point from, Point to)
+    {
+        var v = to - from;
+        var steps = Math.Clamp((int)Math.Ceiling(v.Length / 0.12), 1, 400);
+        for (var i = 0; i <= steps; i++) EraseAt(from + v * i / steps);
+    }
+
+    /// <summary>O clique com Shift caiu no que já estava selecionado: soltar sem arrastar tira da seleção.</summary>
+    private bool _unselect;
 
     /// <summary>Marca da ferramenta de carga (escolhida no painel ao lado do botão).</summary>
     public ChargeMark ChargeMark { get; set; } = ChargeMark.CircledPlus;
@@ -954,6 +1021,10 @@ public sealed partial class MoleculeCanvas : Canvas
         }
     }
 
+    /// <summary>A perpendicular não vira dupla nem cunha: ela marca uma posição variável no anel.</summary>
+    private void HintVariable() => Hint?.Invoke(L.T("A ligação perpendicular marca uma posição variável no anel e não muda de tipo. Para tirá-la, use a borracha.",
+        "The perpendicular bond marks a variable position on the ring and does not change type. To remove it, use the eraser."));
+
     private void ApplyBondTool()
     {
         var mol = Molecule;
@@ -967,6 +1038,7 @@ public sealed partial class MoleculeCanvas : Canvas
         // Clique numa ligação: muda a ligação.
         if (!_dragging && _downBond is { } bond)
         {
+            if (bond.Stereo == BondStereo.Variable) { HintVariable(); return; }
             _document.Checkpoint();
             if (_tool == Tool.Single && bond.Stereo == BondStereo.None) bond.Order = bond.Order % 3 + 1;   // simples → dupla → tripla
             else if (stereo != BondStereo.None)
@@ -1025,10 +1097,20 @@ public sealed partial class MoleculeCanvas : Canvas
             || (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0) return;
         if (_hoverBond is { } hb && e.Key is Key.D1 or Key.D2 or Key.D3 or Key.NumPad1 or Key.NumPad2 or Key.NumPad3)
         {
+            e.Handled = true;
+            if (hb.Stereo == BondStereo.Variable) { HintVariable(); return; }
             _document.Checkpoint();
             hb.Order = e.Key is Key.D1 or Key.NumPad1 ? 1 : e.Key is Key.D2 or Key.NumPad2 ? 2 : 3;
             hb.Stereo = BondStereo.None;
             Editing.StraightenTriple(Molecule, hb);
+            _document.RaiseChanged();
+            return;
+        }
+        if (_hoverBond is { } erased && e.Key is Key.Delete or Key.Back && !HasSelection)
+        {
+            _document.Checkpoint();
+            ForgetHover();
+            Editing.RemoveBond(Molecule, erased);
             _document.RaiseChanged();
             e.Handled = true;
             return;
@@ -1056,11 +1138,11 @@ public sealed partial class MoleculeCanvas : Canvas
             _document.RaiseChanged();
             e.Handled = true;
         }
-        else if (e.Key == Key.Delete && !HasSelection)
+        else if (e.Key is Key.Delete or Key.Back && !HasSelection)
         {
             _document.Checkpoint();
             Molecule.RemoveAtom(atom);
-            _hoverAtom = null;
+            ForgetHover();
             _document.RaiseChanged();
             e.Handled = true;
         }

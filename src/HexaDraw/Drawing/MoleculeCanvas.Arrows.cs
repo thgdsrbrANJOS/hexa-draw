@@ -86,7 +86,7 @@ public sealed partial class MoleculeCanvas
                 _handleLabel = string.Format(CultureInfo.CurrentCulture, "{0:0.0} cm", cm);
             }
         }
-        _document.RaiseChanged();
+        InvalidateVisual();   // o resto da janela (propriedades, miniaturas) espera soltar
     }
 
     private bool EndArrowHandle()
@@ -94,6 +94,7 @@ public sealed partial class MoleculeCanvas
         if (_handleArrow is null) return false;
         _handleArrow = null;
         _handleLabel = null;
+        if (_movedOnce) _document.RaiseChanged();
         return true;
     }
 

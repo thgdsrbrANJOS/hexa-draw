@@ -38,10 +38,18 @@ public partial class MainWindow
             UpdateWin.SetUpdated(args[u + 1]);
             UpdateWin.Present(this);
         }
+        // Com o programa sempre aberto em segundo plano, a consulta da abertura seria a única: confere uma vez por dia.
+        _dailyCheck.Tick += async (_, _) =>
+        {
+            if (Settings.Current.AutoUpdate && Updater.IsInstalled && !_downloading && Updater.ReadyVersion is null) await CheckUpdates(manual: false);
+        };
+        _dailyCheck.Start();
         if (!Settings.Current.AutoUpdate || !Updater.IsInstalled) return;
         await Task.Delay(TimeSpan.FromSeconds(3));
         await CheckUpdates(manual: false);
     }
+
+    private readonly System.Windows.Threading.DispatcherTimer _dailyCheck = new() { Interval = TimeSpan.FromHours(24) };
 
     private async Task CheckUpdates(bool manual)
     {
@@ -82,6 +90,7 @@ public partial class MainWindow
         if (_updateAsked && !manual) return;
         _updateAsked = true;
         UpdateWin.SetAvailable(v, () => _ = DownloadUpdate());
+        if (InTray && !manual) return;   // escondido ao lado do relógio: o botão da barra de cima avisa quando a janela voltar
         UpdateWin.Present(this, quiet: !manual);
     }
 
@@ -114,7 +123,7 @@ public partial class MainWindow
         _downloading = false;
         RefreshUpdateStatus();
         if (result == Updater.Result.Ready) { _updateAsked = false; OfferRestart(false); }   // quem baixou pode estar desenhando
-        else { UpdateWin.SetFailed(Updater.LastError ?? ""); UpdateWin.Present(this); }
+        else { UpdateWin.SetFailed(Updater.LastError ?? "", L.T("Não deu para baixar a atualização", "Could not download the update")); UpdateWin.Present(this); }
     }
 
     private void OfferRestart(bool manual)
@@ -135,9 +144,14 @@ public partial class MainWindow
         var available = Updater.AvailableVersion ?? BadgeVersionForTest;
         UpdateBadge.Visibility = ready is null && available is null ? Visibility.Collapsed : Visibility.Visible;
         // Janela estreita: texto curto e, no limite, só o ícone; a busca continua no meio e nada encosta.
+        // Com "Apoie o Projeto" também no lado direito, o aviso encurta mais cedo: texto curto e, antes do que
+        // antes, só o ícone. A busca tem de continuar no meio da janela.
         var narrow = ActualWidth is > 0 and < 1700;
-        var tiny = ActualWidth is > 0 and < 1180;
+        var tiny = ActualWidth is > 0 and < 1320;
         UpdateBadge.MinWidth = narrow ? 0 : 260;
+        UpdateBadge.Margin = new Thickness(0, 0, narrow ? 6 : 14, 0);
+        UpdateBadge.Padding = new Thickness(tiny ? 8 : 12, 0, tiny ? 8 : 12, 0);
+        FitSupportButton();   // o aviso entrando ou saindo muda o espaço do botão de apoio
         UpdateBadgeText.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
         UpdateBadgeIcon.Margin = new Thickness(0, 0, tiny ? 0 : 8, 0);
         UpdateBadgeText.Text = narrow
@@ -169,14 +183,15 @@ public partial class MainWindow
         {
             var names = string.Join("\n", dirty.Select(w => "• " + w.Document.DisplayName));
             var choice = Dialog.Show(this, L.T("Desenhos não salvos", "Unsaved drawings"),
-                L.T($"Estes desenhos têm alterações não salvas:\n{names}\n\nSalve antes de instalar, ou instale sem salvar (as alterações se perdem).",
-                    $"These drawings have unsaved changes:\n{names}\n\nSave before installing, or install without saving (the changes are lost)."),
+                L.T($"Estes desenhos têm alterações não salvas:\n{names}\n\nSalve antes de instalar, ou instale sem salvar (os desenhos ficam nos recentes da tela inicial).",
+                    $"These drawings have unsaved changes:\n{names}\n\nSave before installing, or install without saving (the drawings stay in the recent list on the start screen)."),
                 DialogKind.Warning,
                 [L.T("Salvar e instalar", "Save and install"), L.T("Instalar sem salvar", "Install without saving"), L.T("Cancelar", "Cancel")], 0, 2);
             if (choice == 2) return;
             if (choice == 0)
                 foreach (var w in dirty)
                 {
+                    if (!w.Document.IsDirty && w.Document.Embedded is null) continue;   // o conjunto já foi salvo por outro documento dele
                     Workspace.Activate(w);
                     DrawTab.IsChecked = true;
                     if (!Save(false)) return;   // cancelou a janela de salvar: não instala
@@ -194,9 +209,9 @@ public partial class MainWindow
             try
             {
                 if (Updater.RestartNow()) Application.Current.Shutdown();
-                else _installing = false;
+                else { _installing = false; UpdateWin.SetFailed("", L.T("Não deu para instalar a atualização", "Could not install the update")); }
             }
-            catch (Exception ex) { _installing = false; App.LogError(ex); UpdateWin.SetFailed(ex.Message); }
+            catch (Exception ex) { _installing = false; App.LogError(ex); UpdateWin.SetFailed(ex.Message, L.T("Não deu para instalar a atualização", "Could not install the update")); }
         });
     }
 

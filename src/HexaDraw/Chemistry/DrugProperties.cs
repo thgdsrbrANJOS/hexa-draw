@@ -54,7 +54,8 @@ public sealed record DrugProperties(
                 mr += hr;
             }
             tpsa += Polar.Area(ctx, a);
-            // Lipinski conta todo N e todo O: os aceptores pelo átomo, os doadores pelos hidrogênios do N e do O.
+            // Lipinski conta todo N e todo O: os aceptores pelo átomo, os doadores pelos hidrogênios do N e do O (N–H e O–H,
+            // um por hidrogênio, como no artigo de 1997; outras tabelas contam um por átomo).
             if (a.Element is "N" or "O") { acceptors++; donors += h; }
         }
 
@@ -155,6 +156,9 @@ public sealed record DrugProperties(
                 }
             foreach (var ring in rings)
                 if (IsAromaticRing(ring)) foreach (var a in ring) _aromatic.Add(a);
+            foreach (var ring in rings)
+                if (ring.Any(a => a.Element == "C" && Mol.BondsOf(a).Any(b => b.Order == 2 && !ring.Contains(b.Other(a)) && b.Other(a).Element is "O" or "S")))
+                    foreach (var a in ring) _amideRing.Add(a);
         }
 
         /// <summary>Anéis pequenos, um por ligação (serve para a aromaticidade e para as ligações que giram).</summary>
@@ -215,6 +219,15 @@ public sealed record DrugProperties(
         public List<Atom> Heavy(Atom a) => _heavy.TryGetValue(a, out var l) ? l : [];
         public int Hydrogens(Atom a) => _h.GetValueOrDefault(a);
         public bool Aromatic(Atom a) => _aromatic.Contains(a);
+
+        /// <summary>
+        /// Para a área polar: o N de uma amida cíclica (cafeína, teofilina, uracila) conta como amina terciária, não como
+        /// N aromático. É assim que os valores publicados saem: o anel com C=O para fora não entra na conta como aromático.
+        /// </summary>
+        public bool AromaticForPolar(Atom a) =>
+            _aromatic.Contains(a) && !(a.Element == "N" && Hydrogens(a) == 0 && _amideRing.Contains(a));
+
+        private readonly HashSet<Atom> _amideRing = [];
         public bool InRing(Bond b) => _ring.Contains(b);
         public int SmallestRing(Atom a) => _smallestRing.GetValueOrDefault(a);
         public int Connections(Atom a) => Heavy(a).Count + Hydrogens(a);
