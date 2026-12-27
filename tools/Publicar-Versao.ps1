@@ -21,7 +21,10 @@ if ($LASTEXITCODE) { throw "dotnet publish falhou" }
 Copy-Item "$pub\HexaDraw.exe" "$pub\uninstall.exe" -Force
 
 # A versão anterior publicada, para o vpk gerar o delta (atualização só com o que mudou).
-vpk download github --repoUrl $repo -o $out --token (gh auth token)
+# Pelo gh, e não por "vpk download": este também enxerga os rascunhos e pegava uma versão antiga como base.
+New-Item -ItemType Directory -Force $out | Out-Null
+gh release download --repo $repo --pattern "*-full.nupkg" --dir $out
+if ($LASTEXITCODE) { throw "não baixou a versão anterior" }
 vpk pack -u HexaDraw -v $v -p $pub -e HexaDraw.exe --packTitle "HexaDraw" --packAuthors "Thiago Anjos" `
     -i "$root\src\HexaDraw\Assets\hexadraw.ico" -o $out
 if ($LASTEXITCODE) { throw "vpk pack falhou" }
