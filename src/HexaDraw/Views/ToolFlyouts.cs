@@ -548,3 +548,65 @@ public sealed class ChargePicker : ToolFlyout
         _buttons[0].IsChecked = true;
     }
 }
+
+/// <summary>
+/// Painel da ligação tracejada: a simples e todas as combinações de linha cheia e tracejada da dupla e da tripla. Cada
+/// botão mostra a ligação como ela sai no desenho.
+/// </summary>
+public sealed class DashPicker : ToolFlyout
+{
+    public event Action<DashLook>? Chosen;
+
+    public DashLook Current { get; private set; } = DashLook.All[0];
+
+    internal List<RadioButton> Buttons { get; } = [];
+
+    public DashPicker()
+    {
+        var root = new StackPanel { Width = 214 };
+        void Section(string pt, string en, int order)
+        {
+            var title = Heading(pt, en);
+            if (root.Children.Count > 0) title.Margin = new Thickness(2, 10, 0, 6);
+            root.Children.Add(title);
+            var row = new WrapPanel();
+            foreach (var look in DashLook.All.Where(l => l.Order == order))
+            {
+                var picture = new Shapes.Path { Data = Picture(look), Width = 34, Height = 22, StrokeThickness = 1.6, Stretch = Stretch.None, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+                picture.SetBinding(Shapes.Shape.StrokeProperty, new Binding(nameof(Control.Foreground)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(RadioButton), 1) });
+                var b = new RadioButton { Content = picture, GroupName = "DashLook", Margin = new Thickness(2), Width = 48, Height = 36, Tag = look };
+                b.SetResourceReference(FrameworkElement.StyleProperty, "ToolButton");
+                b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(look.Pt, look.En) });
+                b.Checked += (_, _) => { Current = look; Chosen?.Invoke(look); };
+                b.Click += (_, _) => { if (b.IsChecked == true) Chosen?.Invoke(look); };
+                Buttons.Add(b);
+                row.Children.Add(b);
+            }
+            root.Children.Add(row);
+        }
+        Section("Simples", "Single", 1);
+        Section("Dupla (σ e π)", "Double (σ and π)", 2);
+        Section("Tripla (σ no meio, π por fora)", "Triple (σ in the middle, π outside)", 3);
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Margin = new Thickness(2, 8, 0, 0) };
+        note.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
+        {
+            Source = new LocText("Arraste para desenhar ou clique numa ligação para trocá-la. Na dupla, clicar de novo troca o lado da π.",
+                                 "Drag to draw, or click a bond to change it. On a double bond, clicking again switches the side of the π line."),
+        });
+        note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
+        root.Children.Add(note);
+        Popup.Child = Card(root);
+        Buttons[0].IsChecked = true;
+    }
+
+    private static Geometry Picture(DashLook look)
+    {
+        var g = new GeometryGroup();
+        (double Y, int Bit)[] lines = look.Order switch { 1 => [(11, 1)], 2 => [(14, 1), (8, 2)], _ => [(11, 1), (5, 2), (17, 4)] };
+        foreach (var (y, bit) in lines)
+            if (look.Order > 1 && (look.Mask & bit) == 0) g.Children.Add(new LineGeometry(new Point(2, y), new Point(32, y)));
+            else for (var i = 0; i < 4; i++) g.Children.Add(new LineGeometry(new Point(2 + i * 8.5, y), new Point(6.5 + i * 8.5, y)));
+        g.Freeze();
+        return g;
+    }
+}

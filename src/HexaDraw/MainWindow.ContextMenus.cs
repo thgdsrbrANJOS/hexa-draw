@@ -14,10 +14,21 @@ namespace HexaDraw;
 /// </summary>
 public partial class MainWindow
 {
-    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem, _stereoItem, _isotopeMenu, _coordinateItem;
+    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem, _stereoItem, _isotopeMenu, _coordinateItem, _aromaticMenu, _hydrogenMenu;
 
     private void BuildSelectionMenus(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
     {
+        // Anel aromático: duplas alternadas ou o círculo no meio.
+        _aromaticMenu = item("Anel aromático", "Aromatic ring", "", (_, _) => { }, "\uE9A9");
+        _aromaticMenu.Items.Add(item("Duplas alternadas", "Alternating double bonds", "", (_, _) => { if (Canvas.SetRingCircles(false) > 0) StatusText.Text = L.T("Anel com as duplas alternadas.", "Ring drawn with alternating double bonds."); }, ""));
+        _aromaticMenu.Items.Add(item("Círculo no meio", "Circle in the middle", "", (_, _) => { if (Canvas.SetRingCircles(true) > 0) StatusText.Text = L.T("Anel com o círculo no meio. A fórmula, o nome e o 3D continuam os mesmos.", "Ring drawn with the circle in the middle. Formula, name and 3D stay the same."); }, ""));
+
+        // Hidrogênios dos átomos selecionados.
+        _hydrogenMenu = item("Hidrogênios", "Hydrogens", "", (_, _) => { }, "\uE8D2");
+        _hydrogenMenu.Items.Add(item("Mostrar no rótulo (CH, CH₂, CH₃)", "Show in the label (CH, CH₂, CH₃)", "", (_, _) => HydrogenEdit(MoleculeCanvas.HydrogenView.Labels), ""));
+        _hydrogenMenu.Items.Add(item("Mostrar com a ligação (C–H)", "Show with the bond (C–H)", "", (_, _) => HydrogenEdit(MoleculeCanvas.HydrogenView.Bonds), ""));
+        _hydrogenMenu.Items.Add(item("Esconder", "Hide", "", (_, _) => HydrogenEdit(MoleculeCanvas.HydrogenView.Hidden), ""));
+
         // Ligação: as opções mudam com a ordem (montadas na hora de abrir o menu).
         _bondMenu = item("Ligação", "Bond", "", (_, _) => { }, "\uE71B");
 
@@ -187,34 +198,48 @@ public partial class MainWindow
     }
 
     /// <summary>Monta as opções da ligação conforme a ordem da ligação selecionada.</summary>
+    /// <summary>Itens do menu da ligação selecionada que escolhem as linhas tracejadas (para o autoteste).</summary>
+    internal List<MenuItem> DashItems()
+    {
+        CanvasMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+        return [.. _bondMenu!.Items.OfType<MenuItem>().Where(i => i.Tag is DashLook)];
+    }
+
     private void FillBondMenu(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
     {
         var menu = _bondMenu!;
         menu.Items.Clear();
         var bonds = Canvas.SelectedBonds.ToList();
         var order = bonds.Count == 0 ? 0 : bonds.Max(b => b.Order);
-        void Dash(string pt, string en, int mask) => menu.Items.Add(item(pt, en, "", (_, _) => BondEdit(b => { if (b.Order == order) b.Dashes = mask; }, pt + ".", en + "."), ""));
+        void Dash(string pt, string en, int mask)
+        {
+            var i = item(pt, en, "", (_, _) => BondEdit(b => { if (b.Order == order) b.Dashes = mask; }, pt + ".", en + "."), "");
+            i.Tag = new DashLook(order, mask, pt, en);
+            i.IsChecked = bonds.Where(b => b.Order == order).All(b => b.Dashes == mask);
+            menu.Items.Add(i);
+        }
+        // "Dupla: só a π tracejada" → "Só a π tracejada": o menu já diz qual é a ligação.
+        static string Short(string t) => t[(t.IndexOf(':') + 2)..] is var rest ? char.ToUpperInvariant(rest[0]) + rest[1..] : t;
         foreach (var (o, pt, en) in new[] { (1, "Simples", "Single"), (2, "Dupla", "Double"), (3, "Tripla", "Triple") })
             menu.Items.Add(item(pt, en, o.ToString(), (_, _) => BondEdit(b => { b.Order = o; b.Stereo = BondStereo.None; b.Dashes = 0; Editing.StraightenTriple(Canvas.Molecule, b); }, $"Ligação {pt.ToLowerInvariant()}.", $"{en} bond."), ""));
         if (order == 2)
         {
             menu.Items.Add(new Separator());
             Dash("Duas linhas cheias", "Both lines solid", 0);
-            Dash("Só a linha principal tracejada", "Only the main line dashed", 1);
-            Dash("Só a segunda linha tracejada", "Only the second line dashed", 2);
-            Dash("As duas linhas tracejadas", "Both lines dashed", 3);
+            foreach (var l in DashLook.All.Where(l => l.Order == 2)) Dash(Short(l.Pt), Short(l.En), l.Mask);
             menu.Items.Add(new Separator());
-            menu.Items.Add(item("Segunda linha do outro lado", "Second line on the other side", "", (_, _) => BondEdit(b => b.FlipSide = !b.FlipSide, "Lado da segunda linha trocado.", "Second line side flipped."), ""));
+            menu.Items.Add(item("Segunda linha do outro lado", "Second line on the other side", "", (_, _) => BondEdit(b =>
+            {
+                // Dentro de um anel, ou com o lado já escolhido, guarda o lado oposto ao que se vê.
+                if (b.Side is null && Canvas.Molecule.SmallestRing(b) is null) b.FlipSide = !b.FlipSide;
+                else b.Side = MoleculeRenderer.SideOf(Canvas.Molecule, b) == 2 ? 1 : 2;
+            }, "Lado da segunda linha trocado.", "Second line side flipped."), ""));
         }
         else if (order == 3)
         {
             menu.Items.Add(new Separator());
             Dash("Três linhas cheias", "All three lines solid", 0);
-            Dash("Uma linha de fora tracejada (um lado)", "One outer line dashed (one side)", 2);
-            Dash("Uma linha de fora tracejada (outro lado)", "One outer line dashed (other side)", 4);
-            Dash("As duas de fora tracejadas", "Both outer lines dashed", 6);
-            Dash("Só a do meio tracejada", "Only the middle line dashed", 1);
-            Dash("As três tracejadas", "All three dashed", 7);
+            foreach (var l in DashLook.All.Where(l => l.Order == 3)) Dash(Short(l.Pt), Short(l.En), l.Mask);
         }
     }
 
@@ -286,6 +311,13 @@ public partial class MainWindow
 
     /// <summary>Tipo da ligação pelo menu. As perpendiculares e os apoios delas ficam como estão: não são duplas nem cunhas.</summary>
     private void BondEdit(Action<Bond> change, string pt, string en) { if (Canvas.ApplyFormat(bond: b => { if (b.Stereo is not (BondStereo.Variable or BondStereo.Hidden)) change(b); })) StatusText.Text = L.T(pt, en); }
+    private void HydrogenEdit(MoleculeCanvas.HydrogenView view)
+    {
+        var n = Canvas.ShowHydrogens(view);
+        StatusText.Text = n == 0 ? L.T("Nada mudou nos átomos selecionados.", "Nothing changed in the selected atoms.")
+            : view == MoleculeCanvas.HydrogenView.Hidden ? L.T("Hidrogênios escondidos.", "Hydrogens hidden.") : L.T("Hidrogênios à vista.", "Hydrogens shown.");
+    }
+
     private void ArrowEdit(Action<Arrow> change, string pt, string en) { if (Canvas.ApplyFormat(arrow: change)) StatusText.Text = L.T(pt, en); }
     private void ShapeEdit(Action<Shape> change, string pt, string en) { if (Canvas.ApplyFormat(shape: s => { if (!Glassware.IsApparatus(s) && !Hoses.IsHose(s)) change(s); })) StatusText.Text = L.T(pt, en); }
     private void AtomEdit(Action<Atom> change, string pt, string en) { if (Canvas.ApplyFormat(atom: change)) StatusText.Text = L.T(pt, en); }
@@ -299,6 +331,14 @@ public partial class MainWindow
         var glassware = c.SelectionHasApparatus || c.SelectedShapes.Any(Hoses.IsHose);
         static Visibility V(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
         FillBondMenu(item);
+        var aromatic = c.SelectedAromaticRings();
+        _aromaticMenu!.Visibility = V(aromatic.Count > 0);
+        var circled = aromatic.Count(r => RingCircles.Of(c.Molecule, r) is not null);
+        if (_aromaticMenu.Items[0] is MenuItem alternating) alternating.IsChecked = aromatic.Count > 0 && circled == 0 && !aromatic.Any(r => RingCircles.IsDelocalized(c.Molecule, r));
+        if (_aromaticMenu.Items[1] is MenuItem withCircle) withCircle.IsChecked = aromatic.Count > 0 && circled == aromatic.Count;
+        var (canShow, canHide) = (Hydrogens.CanShow(c.Molecule, c.SelectedAtoms), Hydrogens.CanHide(c.Molecule, c.SelectedAtoms));
+        _hydrogenMenu!.Visibility = V(canShow || canHide);
+        if (_hydrogenMenu.Items[2] is MenuItem hide) hide.IsEnabled = canHide;
         _bondMenu!.Visibility = V(bonds.Count > 0 && c.SelectedArrows.Count == 0 && c.SelectedShapes.Count == 0);
         _arrowMenu!.Visibility = V(c.SelectedArrows.Count > 0);
         _shapeMenu!.Visibility = V(plainShapes);

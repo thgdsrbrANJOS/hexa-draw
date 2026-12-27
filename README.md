@@ -55,7 +55,7 @@ PowerPoint. Abre e salva arquivos CDX, para trocar desenhos com quem usa outros 
 
 ## Desenho de estruturas
 
-- Ligações simples, duplas, triplas, cunhas, tracejadas, onduladas, dativas e de Haworth; anéis, cadeias, cargas,
+- Ligações simples, duplas, triplas, cunhas, tracejadas (também na dupla e na tripla), onduladas, dativas e de Haworth; anéis, cadeias, cargas,
   radicais, pares de elétrons e destaques.
 - Encaixe de ângulo, guias inteligentes e setas do teclado para mover a seleção bem de leve (Shift para passos maiores).
 - **Tabela periódica completa** num clique, com os 118 elementos.
@@ -66,7 +66,8 @@ PowerPoint. Abre e salva arquivos CDX, para trocar desenhos com quem usa outros 
 - **Coordenação η², η³ e η⁴** de duplas, triplas, alilas e dienos, com modelos prontos.
 - **Imprimir** (Ctrl+P), **procurar no desenho** (Ctrl+F) e **ajuda** (F1).
 - Busca por nome em inglês, CAS ou SMILES; leitor de SMILES próprio, com desenho 2D automático.
-- Biblioteca de modelos: aromáticos, açúcares, aminoácidos, nucleotídeos, metalocenos, geometrias de coordenação e
+- Biblioteca de modelos: aromáticos, açúcares, aminoácidos, nucleotídeos, metalocenos, nanomateriais (grafeno, fulerenos e
+  nanotubos, que crescem a cada clique), geometrias de coordenação e
   geometrias VSEPR (de CO₂ a IF₇), sem nada sobreposto (o autoteste confere).
 
 ## Artigos, aulas e provas

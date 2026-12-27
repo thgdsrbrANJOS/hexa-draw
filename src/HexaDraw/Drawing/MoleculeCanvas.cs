@@ -17,6 +17,26 @@ public enum Tool
 }
 
 /// <summary>O que a ferramenta de carga coloca no átomo clicado (painel de cargas e elétrons).</summary>
+/// <summary>Ligação tracejada escolhida: a ordem e quais linhas são tracejadas (os bits de <see cref="Bond.Dashes"/>).</summary>
+public sealed record DashLook(int Order, int Mask, string Pt, string En)
+{
+    /// <summary>Todas as opções: a simples, as três da dupla e as sete da tripla.</summary>
+    public static readonly DashLook[] All =
+    [
+        new(1, 0, "Simples tracejada (parcial, ponte de H, ligação fraca)", "Dashed single (partial, H-bond, weak bond)"),
+        new(2, 2, "Dupla: só a π tracejada", "Double: only π dashed"),
+        new(2, 1, "Dupla: só a σ tracejada", "Double: only σ dashed"),
+        new(2, 3, "Dupla: as duas tracejadas", "Double: both dashed"),
+        new(3, 1, "Tripla: só a do meio tracejada (σ)", "Triple: only the middle line dashed (σ)"),
+        new(3, 2, "Tripla: uma de fora tracejada (π), de um lado", "Triple: one outer line dashed (π), one side"),
+        new(3, 4, "Tripla: uma de fora tracejada (π), do outro lado", "Triple: one outer line dashed (π), other side"),
+        new(3, 6, "Tripla: as duas de fora tracejadas (as duas π)", "Triple: both outer lines dashed (both π)"),
+        new(3, 3, "Tripla: a do meio e uma de fora tracejadas", "Triple: middle and one outer line dashed"),
+        new(3, 5, "Tripla: a do meio e a outra de fora tracejadas", "Triple: middle and the other outer line dashed"),
+        new(3, 7, "Tripla: as três tracejadas", "Triple: all three dashed"),
+    ];
+}
+
 public enum ChargeMark { Plus, Minus, CircledPlus, CircledMinus, RadicalCation, RadicalAnion, Radical, LonePair, Clear }
 
 /// <summary>
@@ -334,6 +354,23 @@ public sealed partial class MoleculeCanvas : Canvas
         _document.RaiseChanged();
         SelectionChanged?.Invoke();
         ContentInserted?.Invoke(incoming.Bounds());
+    }
+
+    /// <summary>Emenda o modelo escolhido na folha ou no tubo ao lado do ponto. False quando não há onde encaixar.</summary>
+    internal bool GrowTemplate(Point at)
+    {
+        if (Template is null || !Templates.CanGrow(Template)) return false;
+        _document.Checkpoint();
+        if (Templates.Grow(Molecule, Template, at) is not { } added) { _document.DropCheckpoint(); return false; }
+        _selectedAtoms.Clear();
+        _selectedArrows.Clear();
+        _selectedShapes.Clear();
+        _selectedHaptos.Clear();
+        _pointBond = null;
+        _document.RaiseChanged();
+        SelectionChanged?.Invoke();
+        Hint?.Invoke(L.N(added.Count, "átomo emendado", "átomos emendados", "atom joined", "atoms joined") + L.T(". Clique de novo ao lado para aumentar mais; Ctrl+Z desfaz.", ". Click next to it again to extend it further; Ctrl+Z undoes."));
+        return true;
     }
 
     /// <summary>Um desenho entrou na página (limites em comprimentos de ligação): a janela rola até ele.</summary>
@@ -874,8 +911,12 @@ public sealed partial class MoleculeCanvas : Canvas
 
             case Tool.Template:
                 if (Template is null) return;
-                Insert(Template.Clone(), _dragging ? _current : _down);
-                return;
+                {
+                    // Ao lado de uma folha ou na ponta de um tubo igual, o modelo se emenda no que já existe.
+                    var spot = _dragging ? _current : _down;
+                    if (!GrowTemplate(spot)) Insert(Template.Clone(), spot);
+                    return;
+                }
 
             case Tool.Chain:
                 {
@@ -986,6 +1027,11 @@ public sealed partial class MoleculeCanvas : Canvas
     /// <summary>Marca da ferramenta de carga (escolhida no painel ao lado do botão).</summary>
     public ChargeMark ChargeMark { get; set; } = ChargeMark.CircledPlus;
 
+    /// <summary>Tipo de tracejada da ferramenta (escolhido no painel ao lado do botão).</summary>
+    public DashLook DashLook { get; set; } = DashLook.All[0];
+
+    private bool DashedLines => _tool == Tool.Dashed && DashLook.Order > 1;
+
     /// <summary>Elemento escolhido na tabela periódica: cada clique com a ferramenta da tabela o coloca.</summary>
     public string? PendingElement { get; set; }
 
@@ -1028,11 +1074,12 @@ public sealed partial class MoleculeCanvas : Canvas
     private void ApplyBondTool()
     {
         var mol = Molecule;
-        int order = _tool switch { Tool.Double => 2, Tool.Triple => 3, _ => 1 };
+        int order = _tool switch { Tool.Double => 2, Tool.Triple => 3, Tool.Dashed => DashLook.Order, _ => 1 };
+        var dashes = DashedLines ? DashLook.Mask : 0;
         var stereo = _tool switch
         {
             Tool.Wedge => BondStereo.Wedge, Tool.Hash => BondStereo.Hash, Tool.Wavy => BondStereo.Wavy,
-            Tool.Dashed => BondStereo.Dashed, Tool.Bold => BondStereo.Bold, Tool.Dative => BondStereo.Dative, _ => BondStereo.None,
+            Tool.Dashed when !DashedLines => BondStereo.Dashed, Tool.Bold => BondStereo.Bold, Tool.Dative => BondStereo.Dative, _ => BondStereo.None,
         };
 
         // Clique numa ligação: muda a ligação.
@@ -1040,6 +1087,9 @@ public sealed partial class MoleculeCanvas : Canvas
         {
             if (bond.Stereo == BondStereo.Variable) { HintVariable(); return; }
             _document.Checkpoint();
+            // De novo a mesma dupla tracejada: a segunda linha passa para o outro lado.
+            if (DashedLines && order == 2 && bond.Order == 2 && bond.Dashes == dashes && bond.Stereo == BondStereo.None) bond.Side = MoleculeRenderer.SideOf(mol, bond) == 2 ? 1 : 2;
+            bond.Dashes = dashes;
             if (_tool == Tool.Single && bond.Stereo == BondStereo.None) bond.Order = bond.Order % 3 + 1;   // simples → dupla → tripla
             else if (stereo != BondStereo.None)
             {
@@ -1080,6 +1130,7 @@ public sealed partial class MoleculeCanvas : Canvas
         var b = existing ?? mol.AddBond(start, endAtom, order);
         b.Order = order;
         b.Stereo = stereo;
+        b.Dashes = dashes;
         if (stereo != BondStereo.None && b.A != start) (b.A, b.B) = (b.B, b.A);
         _document.RaiseChanged();
     }
@@ -1444,10 +1495,11 @@ public sealed partial class MoleculeCanvas : Canvas
                     var ghost = new Molecule();
                     var a = ghost.AddAtom(start.X, start.Y, _downAtom?.Element ?? "C");
                     var b = ghost.AddAtom(end.X, end.Y, target?.Element ?? "C");
-                    var bond = ghost.AddBond(a, b, _tool switch { Tool.Double => 2, Tool.Triple => 3, _ => 1 });
+                    var bond = ghost.AddBond(a, b, _tool switch { Tool.Double => 2, Tool.Triple => 3, Tool.Dashed => DashLook.Order, _ => 1 });
+                    bond.Dashes = DashedLines ? DashLook.Mask : 0;
                     bond.Stereo = _tool switch
                     {
-                        Tool.Wedge => BondStereo.Wedge, Tool.Hash => BondStereo.Hash, Tool.Wavy => BondStereo.Wavy, Tool.Dashed => BondStereo.Dashed,
+                        Tool.Wedge => BondStereo.Wedge, Tool.Hash => BondStereo.Hash, Tool.Wavy => BondStereo.Wavy, Tool.Dashed when !DashedLines => BondStereo.Dashed,
                         Tool.Bold => BondStereo.Bold, Tool.Dative => BondStereo.Dative, _ => BondStereo.None,
                     };
                     DrawGhost(dc, ghost, ppd);
@@ -1526,8 +1578,23 @@ public sealed partial class MoleculeCanvas : Canvas
             case Tool.Template when Template is not null:
                 {
                     // O modelo de verdade onde vai ficar (acompanha o arraste).
+                    var spot = _dragging ? _current : _down;
+                    if (Templates.CanGrow(Template))
+                    {
+                        var trial = Molecule.Clone();
+                        if (Templates.Grow(trial, Template, spot) is { } added)
+                        {
+                            var fresh = added.ToHashSet();
+                            var part = new Molecule();
+                            var copy = new Dictionary<Atom, Atom>();
+                            Atom G(Atom a) => copy.TryGetValue(a, out var x) ? x : copy[a] = part.AddAtom(a.X, a.Y, a.Element);
+                            foreach (var b in trial.Bonds.Where(b => fresh.Contains(b.A) || fresh.Contains(b.B))) part.AddBond(G(b.A), G(b.B), b.Order).Color = b.Color;
+                            DrawGhost(dc, part, ppd);
+                            break;
+                        }
+                    }
                     var ghost = Template.Clone();
-                    Editing.CenterAt(ghost, _dragging ? _current : _down);
+                    Editing.CenterAt(ghost, spot);
                     DrawGhost(dc, ghost, ppd);
                     break;
                 }
@@ -1962,6 +2029,41 @@ public sealed partial class MoleculeCanvas : Canvas
             if (seen.Add(key)) rings.Add(ring);
         }
         return rings;
+    }
+
+    /// <summary>Anéis aromáticos inteiros dentro da seleção.</summary>
+    public List<List<Atom>> SelectedAromaticRings() => [.. SelectedRings().Where(r => RingCircles.IsAromatic(Molecule, r))];
+
+    /// <summary>Desenha os anéis aromáticos selecionados com o círculo no meio ou com as duplas alternadas.</summary>
+    public int SetRingCircles(bool circle)
+    {
+        var rings = SelectedAromaticRings();
+        var n = 0;
+        if (rings.Count > 0) Edit(() => (n = RingCircles.Set(Molecule, rings, circle)) > 0);
+        return n;
+    }
+
+    public enum HydrogenView { Labels, Bonds, Hidden }
+
+    /// <summary>Mostra os H dos átomos selecionados no rótulo ou com a ligação, ou volta ao esqueleto. Devolve quantos mudaram.</summary>
+    public int ShowHydrogens(HydrogenView view)
+    {
+        var here = Molecule.Atoms.ToHashSet();
+        var atoms = _selectedAtoms.Where(here.Contains).ToList();
+        var n = 0;
+        Edit(() =>
+        {
+            if (view == HydrogenView.Bonds)
+            {
+                var made = Hydrogens.Draw(Molecule, atoms);
+                _selectedAtoms.UnionWith(made);   // continuam escolhidos: dá para esconder em seguida
+                n = made.Count;
+            }
+            else n = view == HydrogenView.Labels ? Hydrogens.ShowInLabels(Molecule, atoms) : Hydrogens.Hide(Molecule, atoms);
+            _selectedAtoms.RemoveWhere(a => !Molecule.Atoms.Contains(a));
+            return n > 0;
+        });
+        return n;
     }
 
     /// <summary>Pinta (ou limpa, com null) o fundo dos anéis selecionados.</summary>

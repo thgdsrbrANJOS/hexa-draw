@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<Tool, RadioButton> _toolButtons = [];
     private readonly MoleculeCanvas _placeholder = new();   // quando não há nenhuma janela aberta
     private ContextMenu? _canvasMenu;
+    internal ContextMenu CanvasMenu => _canvasMenu!;
     private Tool _tool = Tool.Single;
     private CompoundInfo? _lastCompound;
     private CancellationTokenSource? _searchCts;
@@ -274,7 +275,7 @@ public partial class MainWindow : Window
         try { _properties.Warm(); } catch { }
         try { UpdateWin.Measure(new Size(460, double.PositiveInfinity)); } catch { }   // janela da atualização pronta
         if (SetupWindow.Needed) try { Setup.Warm(); } catch { }
-        try { _templates.BuildAll(); _templates.Warm(); _shapePicker.Warm(); _arrowPicker.Warm(); _chargePicker.Warm(); } catch { }
+        try { _templates.BuildAll(); _templates.Warm(); _shapePicker.Warm(); _arrowPicker.Warm(); _chargePicker.Warm(); _dashPicker.Warm(); } catch { }
         try { _glassware.BuildAll(); _glassware.Warm(); } catch { }
         try
         {
@@ -683,8 +684,8 @@ public partial class MainWindow : Window
         Add(Tool.Chain, "Cadeia (arraste)", "Chain (drag)", "M2,13 L6,7 L10,13 L14,7 L18,13");
         Add(Tool.Wedge, "Cunha cheia (para frente)", "Solid wedge (toward viewer)", "M4,16 L15,3.5 L17,6 Z", fill: true);
         Add(Tool.Hash, "Cunha tracejada (para trás)", "Hashed wedge (away from viewer)", "M5.5,14.5 L6.5,15.5 M7.5,12 L9.5,14 M9.5,9.5 L12.5,12.5 M11.5,7 L15.5,11 M13.5,4.5 L18,9");
-        Add(Tool.Dashed, "Ligação tracejada (parcial, ponte de H, ligação fraca)", "Dashed bond (partial, H-bond, weak bond)", "M3,17 L5.5,14.5 M7.5,12.5 L10,10 M12,8 L14.5,5.5 M16.5,3.5 L17.5,2.5");
-        Add(Tool.Bold, "Ligação em negrito (Haworth)", "Bold bond (Haworth)", "M3.5,16.5 L16.5,3.5", thick: true);
+        Add(Tool.Dashed, "Ligação tracejada: simples, dupla e tripla, com a σ, a π ou todas as linhas tracejadas", "Dashed bond: single, double and triple, with the σ, the π or all lines dashed", "M3,17 L5.5,14.5 M7.5,12.5 L10,10 M12,8 L14.5,5.5 M16.5,3.5 L17.5,2.5");
+        Add(Tool.Bold, "Ligação em negrito (traço grosso; clique numa ligação para engrossar)", "Bold bond (thick line; click a bond to make it bold)", "M3.5,16.5 L16.5,3.5", thick: true);
         Add(Tool.Wavy, "Ligação ondulada", "Wavy bond", "M3,16 Q4,12 6.5,13.5 T10,10 T13.5,6.5 T17,3");
         Add(Tool.Arrow, "Setas: reação, equilíbrio, ressonância, retrossíntese, meia seta e curvas (clique de novo para escolher)", "Arrows: reaction, equilibrium, resonance, retrosynthesis, half arrow and curves (click again to choose)", "M2,10 L16,10 M12,6 L17,10 L12,14");
         Sep();
@@ -697,7 +698,7 @@ public partial class MainWindow : Window
         Add(Tool.Cyclobutane, "Cyclobutane", "Cyclobutane", "M4,4 L16,4 L16,16 L4,16 Z");
         Add(Tool.Cyclopropane, "Cyclopropane", "Cyclopropane", "M10,3.5 L17,16 L3,16 Z");
         Add(Tool.Cycloheptane, "Cycloheptane", "Cycloheptane", "M10,2.5 L16.25,5.51 L17.8,12.28 L13.47,17.71 L6.53,17.71 L2.2,12.28 L3.75,5.51 Z");
-        Add(Tool.Template, "Modelos: DNA, RNA, açúcares, bicíclicos, cadeira e bote, metalocenos…", "Templates: DNA, RNA, sugars, bicyclics, chair and boat, metallocenes…", glyph: "");
+        Add(Tool.Template, "Modelos: DNA, RNA, açúcares, bicíclicos, cadeira e bote, metalocenos, nanomateriais…", "Templates: DNA, RNA, sugars, bicyclics, chair and boat, metallocenes, nanomaterials…", glyph: "");
         Add(Tool.Shape, "Formas geométricas, com ou sem sombra", "Geometric shapes, with or without shadow", "M2,3 L11,3 L11,10 L2,10 Z M14.5,7.5 A4.5,4.5 0 1 1 14.49,7.5 M5,18 L9,12 L13,18 Z");
         Add(Tool.Apparatus, "Vidraria e equipamentos: balões, condensadores, funis, colunas, placas… que se encaixam", "Glassware and equipment: flasks, condensers, funnels, columns, hotplates… that snap together", "M8,1.5 L12,1.5 M8.6,1.5 L8.6,7.4 A6,6 0 1 0 11.4,7.4 L11.4,1.5 M4.6,13 L15.4,13");
         Sep();
@@ -710,7 +711,7 @@ public partial class MainWindow : Window
         _toolButtons[Tool.Select].Click += (_, _) => { if (!Canvas.HasSelection && Canvas.SelectRecent()) StatusText.Text = L.T("Último objeto editado selecionado: arraste para mover. Clique em outro para trocar; Ctrl+A seleciona tudo.", "Last edited object selected: drag to move it. Click another to switch; Ctrl+A selects everything."); };
 
         // Modelos e formas abrem um painel ao lado; clicar de novo no botão já escolhido também abre.
-        foreach (var (tool, flyout) in new (Tool, ToolFlyout)[] { (Tool.Template, _templates), (Tool.Shape, _shapePicker), (Tool.Apparatus, _glassware), (Tool.Arrow, _arrowPicker), (Tool.ChargeOther, _chargePicker) })
+        foreach (var (tool, flyout) in new (Tool, ToolFlyout)[] { (Tool.Template, _templates), (Tool.Shape, _shapePicker), (Tool.Apparatus, _glassware), (Tool.Arrow, _arrowPicker), (Tool.ChargeOther, _chargePicker), (Tool.Dashed, _dashPicker) })
         {
             // Dentro da árvore da janela, o painel acompanha a troca de tema e de idioma.
             Toolbox.Children.Add(flyout.Popup);
@@ -729,6 +730,13 @@ public partial class MainWindow : Window
         };
         _shapePicker.Changed += ApplyShapeOptions;
         _arrowPicker.Chosen += ChooseArrow;
+        _dashPicker.Chosen += look =>
+        {
+            foreach (var win in Workspace.Windows) win.Canvas.DashLook = look;
+            Canvas.DashLook = look;
+            SelectTool(Tool.Dashed);
+            StatusText.Text = L.T($"{look.Pt}. Arraste para desenhar ou clique numa ligação para trocá-la.", $"{look.En}. Drag to draw, or click a bond to change it.");
+        };
         _chargePicker.Chosen += mark =>
         {
             // Escolhe-se a marca e depois clica-se no átomo: nunca aplica sozinha no que estiver selecionado.
@@ -819,6 +827,8 @@ public partial class MainWindow : Window
     private readonly ShapePicker _shapePicker = new();
     private readonly ArrowPicker _arrowPicker = new();
     private readonly ChargePicker _chargePicker = new();
+    private readonly DashPicker _dashPicker = new();
+    internal DashPicker DashFlyout => _dashPicker;
     internal ArrowPicker ArrowsFlyout => _arrowPicker;
     private readonly GlasswareLibrary _glassware = new();
     internal GlasswareLibrary GlasswareFlyout => _glassware;
@@ -833,6 +843,7 @@ public partial class MainWindow : Window
         c.ShapeBelow = _shapePicker.Below;
         c.ShapeAbove = _shapePicker.Above;
         c.ChargeMark = _chargePicker.Current;
+        c.DashLook = _dashPicker.Current;
         c.PendingElement ??= _placeholder.PendingElement;
         c.ArrowKind = _arrowPicker.Current.Kind;
         c.ArrowHead = _arrowPicker.Current.Head;
@@ -1235,6 +1246,8 @@ public partial class MainWindow : Window
                 _variableItem!,
                 _coordinateItem!,
                 new Separator(),
+                _aromaticMenu!,
+                _hydrogenMenu!,
                 _bondMenu!,
                 _arrowMenu!,
                 _shapeMenu!,
@@ -2065,7 +2078,7 @@ public partial class MainWindow : Window
     private bool CloseFlyouts()
     {
         var closed = false;
-        foreach (var popup in new[] { SettingsPopup, _templates.Popup, _shapePicker.Popup, _arrowPicker.Popup, _chargePicker.Popup, _glassware.Popup, Views.PeriodicTablePopup.Shared.Popup })
+        foreach (var popup in new[] { SettingsPopup, _templates.Popup, _shapePicker.Popup, _arrowPicker.Popup, _chargePicker.Popup, _dashPicker.Popup, _glassware.Popup, Views.PeriodicTablePopup.Shared.Popup })
             if (popup.IsOpen) { popup.IsOpen = false; closed = true; }
         if (!closed && FindPanel.IsOpen) { FindPanel.Hide(); closed = true; }
         return closed;

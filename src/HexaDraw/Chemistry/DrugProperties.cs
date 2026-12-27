@@ -120,6 +120,39 @@ public sealed record DrugProperties(
         return sb.ToString();
     }
 
+    /// <summary>Anel aromático pela regra de Hückel (ver <see cref="Context"/>). <paramref name="inRing"/> diz se um átomo faz parte de algum anel.</summary>
+    internal static bool IsAromaticRing(Molecule mol, List<Atom> ring, Func<Atom, bool> inRing)
+    {
+        if (ring.Count is < 5 or > 7) return false;
+        var pi = 0;
+        foreach (var a in ring)
+        {
+            if (a.Element is not ("C" or "N" or "O" or "S" or "P" or "Se")) return false;
+            if (mol.BondsOf(a).Any(b => b.Order >= 3)) return false;
+            var inside = mol.BondsOf(a).FirstOrDefault(b => b.Order == 2 && ring.Contains(b.Other(a)));
+            if (inside is not null) { pi++; continue; }
+            var outside = mol.BondsOf(a).FirstOrDefault(b => b.Order >= 2 && !ring.Contains(b.Other(a)));
+            if (outside is not null)
+            {
+                var to = outside.Other(a);
+                // Dupla que faz parte de outro anel (o C=N do azaindol, o C=C do naftaleno): o elétron é do sistema.
+                if (inRing(to)) { pi++; continue; }
+                // Fora de anel: o C=O e o C=N deixam o carbono sem elétron π (a cafeína e a piridinona seguem
+                // aromáticas); no enxofre e no nitrogênio (sulfóxido, N-óxido) o anel deixa de ser aromático,
+                // e o C=CH2 do fulveno também desfaz.
+                if (a.Element != "C" || to.Element is "C" or "Si") return false;
+                continue;
+            }
+            pi += a.Element switch
+            {
+                "C" => a.Charge < 0 ? 2 : a.Charge > 0 ? 0 : -100,  // CH2 do ciclopentadieno: não é aromático
+                "N" or "P" => a.Charge > 0 ? 0 : 2,
+                _ => 2,
+            };
+        }
+        return pi > 0 && (pi - 2) % 4 == 0;
+    }
+
     // ------------------------------------------------------------------ leitura do desenho
 
     /// <summary>
@@ -184,37 +217,7 @@ public sealed record DrugProperties(
         /// com dois C=O, não fecha os 4n+2). Dupla para fora do anel e para um carbono solto (o fulveno) desfaz a
         /// aromaticidade.
         /// </summary>
-        private bool IsAromaticRing(List<Atom> ring)
-        {
-            if (ring.Count is < 5 or > 7) return false;
-            var pi = 0;
-            foreach (var a in ring)
-            {
-                if (a.Element is not ("C" or "N" or "O" or "S" or "P" or "Se")) return false;
-                if (Mol.BondsOf(a).Any(b => b.Order >= 3)) return false;
-                var inside = Mol.BondsOf(a).FirstOrDefault(b => b.Order == 2 && ring.Contains(b.Other(a)));
-                if (inside is not null) { pi++; continue; }
-                var outside = Mol.BondsOf(a).FirstOrDefault(b => b.Order >= 2 && !ring.Contains(b.Other(a)));
-                if (outside is not null)
-                {
-                    var to = outside.Other(a);
-                    // Dupla que faz parte de outro anel (o C=N do azaindol, o C=C do naftaleno): o elétron é do sistema.
-                    if (_inRing.Contains(to)) { pi++; continue; }
-                    // Fora de anel: o C=O e o C=N deixam o carbono sem elétron π (a cafeína e a piridinona seguem
-                    // aromáticas); no enxofre e no nitrogênio (sulfóxido, N-óxido) o anel deixa de ser aromático,
-                    // e o C=CH2 do fulveno também desfaz.
-                    if (a.Element != "C" || to.Element is "C" or "Si") return false;
-                    continue;
-                }
-                pi += a.Element switch
-                {
-                    "C" => a.Charge < 0 ? 2 : a.Charge > 0 ? 0 : -100,  // CH2 do ciclopentadieno: não é aromático
-                    "N" or "P" => a.Charge > 0 ? 0 : 2,
-                    _ => 2,
-                };
-            }
-            return pi > 0 && (pi - 2) % 4 == 0;
-        }
+        private bool IsAromaticRing(List<Atom> ring) => DrugProperties.IsAromaticRing(Mol, ring, _inRing.Contains);
 
         public List<Atom> Heavy(Atom a) => _heavy.TryGetValue(a, out var l) ? l : [];
         public int Hydrogens(Atom a) => _h.GetValueOrDefault(a);

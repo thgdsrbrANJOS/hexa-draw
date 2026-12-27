@@ -240,6 +240,8 @@ public static partial class MoleculeRenderer
         _verbatim = mol.Atoms.Any(a => a.Label is not null) ? [.. mol.Atoms.Where(mol.HasVerbatimLabel)] : null;
         _standard = StandardLabels(mol, style);
         _circled = CircledAromatics(mol);
+        var circles = mol.RingCircles.Count == 0 ? default : RingCircles.Shown(mol);
+        if (circles.Bonds is { Count: > 0 } plainRings) { if (_circled is null) _circled = plainRings; else _circled.UnionWith(plainRings); }
         _palette = options.Palette;
         _editing = options.Editing;
         _ink = options.Palette.InkBrush;
@@ -353,6 +355,16 @@ public static partial class MoleculeRenderer
         plainCtx.Close();
         plain.Freeze();
         dc.DrawGeometry(null, linePen, plain);
+        // Círculo dos anéis aromáticos, na cor e na grossura das ligações deles quando são todas iguais.
+        foreach (var c in circles.Circles ?? [])
+        {
+            if (!Keep(moving is not null && c.Atoms.Any(moving.Contains))) continue;
+            var own = RingCircles.BondsOf(mol, c.Atoms);
+            var (_, ringPen, saved) = Override(style, own.All(b => b.Color == own[0].Color) ? own[0].Color : null, own.All(b => b.Width == own[0].Width) ? own[0].Width : null);
+            var pts = c.Atoms.Select(P).ToList();
+            DrawRingCircle(dc, pts, new Point(pts.Average(p => p.X), pts.Average(p => p.Y)), ringPen, c.Size);
+            _ink = saved;
+        }
         // Ligações de posição variável por último: cortam a ligação do anel onde cruzam (ela fica por trás).
         foreach (var bond in mol.Bonds.Where(b => b.Stereo == BondStereo.Variable && Keep(Touches(b)))) DrawVariableBond(dc, mol, bond, style, linePen, labelRadius, P);
         foreach (var arrow in mol.Arrows)
@@ -459,6 +471,9 @@ public static partial class MoleculeRenderer
 
     /// <summary>Distância entre as linhas da dupla: a do estilo, nunca menor que 2,5 grossuras de linha (como no formato CDX).</summary>
     private static double DoubleGap(DrawingStyle style) => Math.Max(style.BondSpacing * style.BondLength, 2.5 * style.LineWidth);
+
+    /// <summary>Lado em que a página mostra a segunda linha, no código do formato CDX: 0 centro, 1 direita, 2 esquerda.</summary>
+    internal static int SideOf(Molecule mol, Bond bond) => DoubleSide(mol, bond, a => a.Position) switch { > 0 => 2, < 0 => 1, _ => 0 };
 
     /// <summary>
     /// Lado da segunda linha da dupla (1 ou -1 na normal da ligação, 0 centrada): dentro do anel; centrada quando a dupla
@@ -603,13 +618,8 @@ public static partial class MoleculeRenderer
                     }
                 case BondStereo.Dashed:
                     {
-                        // Como no formato CDX: pedaços iguais (traço, vão, traço…), um traço a mais a cada 2,6 espaçamentos do
-                        // tracejado, começando e terminando com traço.
-                        var length = (q2 - q1).Length;
-                        var parts = 2 * (int)Math.Floor(length / (2.6 * style.HashSpacing) + 1e-6) + 1;
-                        var piece = (q2 - q1) / parts;
                         var round = new Pen(Ink, style.LineWidth) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-                        for (var i = 0; i < parts; i += 2) dc.DrawLine(round, q1 + piece * i, q1 + piece * (i + 1));
+                        foreach (var (x, y) in Dashed(q1, q2, style).Dashes) dc.DrawLine(round, x, y);
                         return;
                     }
                 case BondStereo.Bold:
@@ -639,31 +649,38 @@ public static partial class MoleculeRenderer
             }
         }
 
-        // Linhas tracejadas escolhidas no menu da ligação (dupla ou tripla com uma, duas ou todas tracejadas).
-        var dashPen = new Pen(pen.Brush, pen.Thickness) { DashStyle = new DashStyle([3.0, 2.6], 0), DashCap = PenLineCap.Flat };
-        Pen Line(int bit) => (bond.Dashes & bit) != 0 ? dashPen : pen;
-        // Borda da frente de um anel em perspectiva: na dupla, a linha de fora sai em negrito e a de dentro fina.
-        var boldPen = new Pen(pen.Brush, style.BoldWidth) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat };
-        Pen Main() => bond.Stereo == BondStereo.Bold ? boldPen : Line(1);
-
-        if (bond.Order == 3)
+        foreach (var (from, to, bit) in Lines(mol, bond, style, q1, q2, P))
         {
-            dc.DrawLine(Line(1), q1, q2);
-            dc.DrawLine(Line(2), q1 + n * d, q2 + n * d);
-            dc.DrawLine(Line(4), q1 - n * d, q2 - n * d);
-            return;
+            if ((bond.Dashes & bit) != 0)
+            {
+                var round = new Pen(pen.Brush, pen.Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                foreach (var (x, y) in Dashed(from, to, style).Dashes) dc.DrawLine(round, x, y);
+            }
+            // Borda da frente de um anel em perspectiva: na dupla, a linha de fora sai em negrito e a de dentro fina.
+            else if (bit == 1 && bond is { Stereo: BondStereo.Bold, Order: 2 })
+            {
+                if (from == q1) DrawBold(dc, mol, bond, style, q1, q2, P);
+                else dc.DrawLine(new Pen(pen.Brush, style.BoldWidth) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat }, from, to);
+            }
+            else dc.DrawLine(pen, from, to);
         }
+    }
 
+    /// <summary>
+    /// As linhas de uma dupla ou tripla, já no comprimento desenhado (a de dentro da dupla é mais curta). O bit é o de
+    /// <see cref="Bond.Dashes"/>.
+    /// </summary>
+    private static List<(Point From, Point To, int Bit)> Lines(Molecule mol, Bond bond, DrawingStyle style, Point q1, Point q2, Func<Atom, Point> P, double? gap = null)
+    {
+        var u = q2 - q1;
+        u.Normalize();
+        var n = new Vector(-u.Y, u.X);
+        var d = gap ?? DoubleGap(style);
+        (Point, Point, int) Whole(Vector off, int bit) => (q1 + off, q2 + off, bit);
+        if (bond.Order == 3) return [Whole(default, 1), Whole(n * d, 2), Whole(-n * d, 4)];
         var side = DoubleSide(mol, bond, P);
-        if (side == 0)
-        {
-            dc.DrawLine(Main(), q1 + n * (d / 2), q2 + n * (d / 2));
-            dc.DrawLine(Line(2), q1 - n * (d / 2), q2 - n * (d / 2));
-            return;
-        }
-
-        if (bond.Stereo == BondStereo.Bold) DrawBold(dc, mol, bond, style, q1, q2, P);
-        else dc.DrawLine(Line(1), q1, q2);
+        // Centralizada: a segunda linha fica à direita de quem vai de A para B, como no formato CDX.
+        if (side == 0) return [Whole(-n * (d / 2), 1), Whole(n * (d / 2), 2)];
         // A linha de dentro termina na bissetriz do ângulo com a ligação vizinha do mesmo lado; sem vizinha desse lado, vai até o fim.
         double Inset(Atom at, Atom other, Vector along)
         {
@@ -677,12 +694,107 @@ public static partial class MoleculeRenderer
             }
             return smallest > 3.1 ? 0 : Math.Min(d / Math.Tan(smallest / 2), 2 * d);
         }
-        var inset1 = labeledA ? 0 : Inset(bond.A, bond.B, u);
-        var inset2 = labeledB ? 0 : Inset(bond.B, bond.A, -u);
+        var inset1 = IsLabeled(mol, bond.A) ? 0 : Inset(bond.A, bond.B, u);
+        var inset2 = IsLabeled(mol, bond.B) ? 0 : Inset(bond.B, bond.A, -u);
         var o = n * (d * side);
-        var r1 = q1 + o + u * inset1;
-        var r2 = q2 + o - u * inset2;
-        if ((r2 - r1) * u > 0) dc.DrawLine(Line(2), r1, r2);
+        var (r1, r2) = (q1 + o + u * inset1, q2 + o - u * inset2);
+        return (r2 - r1) * u > 0 ? [Whole(default, 1), (r1, r2, 2)] : [Whole(default, 1)];
+    }
+
+    /// <summary>
+    /// Tracejado como no formato CDX: pedaços iguais (traço, vão, traço…), um traço a mais a cada 2,6 espaçamentos do tracejado,
+    /// começando e terminando com traço. Cada linha tem o ritmo do comprimento dela.
+    /// </summary>
+    private static (List<(Point, Point)> Dashes, List<(Point, Point)> Gaps) Dashed(Point from, Point to, DrawingStyle style)
+    {
+        var parts = 2 * (int)Math.Floor((to - from).Length / (2.6 * style.HashSpacing) + 1e-6) + 1;
+        var piece = (to - from) / parts;
+        List<(Point, Point)> dashes = [], gaps = [];
+        for (var i = 0; i < parts; i++) (i % 2 == 0 ? dashes : gaps).Add((from + piece * i, from + piece * (i + 1)));
+        return (dashes, gaps);
+    }
+
+    /// <summary>
+    /// Vãos das linhas tracejadas que o formato CDX não sabe tracejar (as da tripla e só a principal da dupla), em
+    /// comprimentos de ligação. Cobertos de branco sobre a ligação inteira, mostram lá o mesmo tracejado daqui.
+    /// </summary>
+    internal static Dictionary<Bond, List<(Point A, Point B)>> CoveredGaps(Molecule mol, DrawingStyle style)
+    {
+        var found = new Dictionary<Bond, List<(Point, Point)>>();
+        var bonds = mol.Bonds.Where(b => b.Order == 3 && b.Dashes != 0 || b.Order == 2 && b.Dashes == 1).ToList();
+        if (bonds.Count == 0) return found;
+        var (verbatim, standard) = (_verbatim, _standard);
+        try
+        {
+            _verbatim = mol.Atoms.Any(a => a.Label is not null) ? [.. mol.Atoms.Where(mol.HasVerbatimLabel)] : null;
+            _standard = StandardLabels(mol, style);
+            var k = style.BondLength;
+            var labelRadius = style.FontSize * 0.46 + style.MarginWidth;
+            Point P(Atom a) => new(a.X * k, a.Y * k);
+            foreach (var b in bonds)
+            {
+                var u = P(b.B) - P(b.A);
+                var length = u.Length;
+                if (length < 1e-6) continue;
+                u /= length;
+                var t1 = IsLabeled(mol, b.A) ? LabelCut(b.A, style, u, labelRadius) : 0;
+                var t2 = IsLabeled(mol, b.B) ? LabelCut(b.B, style, -u, labelRadius) : 0;
+                if (t1 + t2 >= length) continue;
+                var list = found[b] = [];
+                foreach (var (from, to, bit) in Lines(mol, b, style, P(b.A) + u * t1, P(b.B) - u * t2, P))
+                    if ((b.Dashes & bit) != 0)
+                        foreach (var (x, y) in Dashed(from, to, style).Gaps)
+                        {
+                            // A ponta redonda do traço entra meia linha no vão.
+                            var trim = u * (style.LineWidth / 2);
+                            if ((y - x).Length <= style.LineWidth) continue;
+                            Point a = x + trim, c = y - trim;
+                            list.Add((new Point(a.X / k, a.Y / k), new Point(c.X / k, c.Y / k)));
+                        }
+            }
+        }
+        finally { (_verbatim, _standard) = (verbatim, standard); }
+        return found;
+    }
+
+    /// <summary>
+    /// O pedaço branco vai com a marca de negrito, a única grossura que o outro editor respeita numa linha solta: sem ela
+    /// sobraria um fio nas bordas. Só não vai se a folga entre as linhas da ligação for menor que o negrito.
+    /// </summary>
+    internal static bool WideCover(DrawingStyle style) => style.BoldWidth / 2 < DoubleGap(style) - style.LineWidth / 2;
+
+    /// <summary>
+    /// Lê de volta os pedaços brancos de um CDX: cada um que está em cima de uma linha de dupla ou tripla marca essa linha
+    /// como tracejada e deixa de ser uma forma solta.
+    /// </summary>
+    internal static void AbsorbCovers(Molecule mol, DrawingStyle style, bool withId = true)
+    {
+        var white = mol.Shapes.Where(s => s is { Kind: ShapeKind.Line, Color: "#FFFFFF", Dashed: false, Wavy: false } && s.CdxId is not null == withId && (new Point(s.X1, s.Y1) - new Point(s.X2, s.Y2)).Length is > 0.02 and < 0.5).ToList();
+        if (white.Count == 0) return;
+        var bonds = mol.Bonds.Where(b => b.Order >= 2).ToList();
+        var d = DoubleGap(style) / style.BondLength;
+        foreach (var s in white)
+        {
+            var way = new Point(s.X2, s.Y2) - new Point(s.X1, s.Y1);
+            var middle = new Point((s.X1 + s.X2) / 2, (s.Y1 + s.Y2) / 2);
+            foreach (var b in bonds)
+            {
+                var u = b.B.Position - b.A.Position;
+                var length = u.Length;
+                if (length < 1e-6) continue;
+                u /= length;
+                if (Math.Abs(Vector.CrossProduct(u, way)) > 0.1 * way.Length) continue;
+                var along = (middle - b.A.Position) * u;
+                if (along < 0 || along > length) continue;
+                var off = Vector.CrossProduct(u, middle - b.A.Position);
+                var line = Lines(mol, b, style, b.A.Position, b.B.Position, a => a.Position, d).Select(l => (l.Bit, Off: Vector.CrossProduct(u, l.From - b.A.Position))).OrderBy(l => Math.Abs(l.Off - off)).First();
+                if (Math.Abs(line.Off - off) > d * 0.3) continue;
+                b.Dashes |= line.Bit;
+                if (s.CdxId is { } id) (b.CdxCovers ??= []).Add(id);
+                mol.Shapes.Remove(s);
+                break;
+            }
+        }
     }
 
     /// <summary>
@@ -854,7 +966,7 @@ public static partial class MoleculeRenderer
     /// Círculo aromático de um anel em perspectiva: a elipse que acompanha o polígono achatado. Os eixos saem da
     /// covariância dos vértices (num polígono regular de raio R ela vale R²/2 em toda direção).
     /// </summary>
-    private static void DrawRingCircle(DrawingContext dc, List<Point> pts, Point c, Pen pen)
+    private static void DrawRingCircle(DrawingContext dc, List<Point> pts, Point c, Pen pen, double? size = null)
     {
         double sxx = 0, syy = 0, sxy = 0;
         foreach (var p in pts) { var dx = p.X - c.X; var dy = p.Y - c.Y; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
@@ -866,11 +978,11 @@ public static partial class MoleculeRenderer
         var angle = Math.Atan2(l1 - sxx, sxy == 0 ? 1e-9 : sxy) * 180 / Math.PI;
         if (Math.Abs(sxy) < 1e-9) angle = sxx >= syy ? 0 : 90;
         // Raio do círculo: ~60 % do raio do anel (como o círculo do benzeno), dentro do apótema com folga.
-        var k = pts.Count == 5 ? 0.56 : 0.6;
+        var k = size ?? (pts.Count == 5 ? 0.56 : 0.6);
         var rx = Math.Sqrt(2 * l1) * k;
         var ry = Math.Sqrt(2 * l2) * k;
         if (rx < 1e-3 || ry < 1e-3) return;
-        var thin = new Pen(pen.Brush, pen.Thickness * 0.9);
+        var thin = new Pen(pen.Brush, pen.Thickness * (size is null ? 0.9 : 1));
         dc.PushTransform(new RotateTransform(angle, c.X, c.Y));
         dc.DrawEllipse(null, thin, c, rx, ry);
         dc.Pop();

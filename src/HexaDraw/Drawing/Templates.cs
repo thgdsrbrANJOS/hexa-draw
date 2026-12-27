@@ -149,6 +149,10 @@ public static partial class Templates
             new("square planar (AX4E2): XeF4", Vsepr("Xe", "F", [(210, BondStereo.Hash), (330, BondStereo.Hash), (150, BondStereo.Wedge), (30, BondStereo.Wedge)], 2)),
             new("pentagonal bipyramidal (AX7): IF7", Vsepr("I", "F", [(270, BondStereo.None), (90, BondStereo.None), (180, BondStereo.None), (0, BondStereo.None), (130, BondStereo.Wedge), (50, BondStereo.Wedge), (220, BondStereo.Hash)], 0)),
         ]),
+        new("Nanomateriais", "Nanomaterials", "\uE80A",
+        [
+            .. Nanomaterials(),
+        ]),
     ];
 
     // ================================================================== ajudantes

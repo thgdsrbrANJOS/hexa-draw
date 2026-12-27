@@ -75,13 +75,15 @@ public static class CdxCompare
             return r.Kind == Chemistry.ArrowKind.EquilibriumFull && r.Bend == 0 ? [key, key] : [key];
         }
         static string Arrows(Chemistry.Molecule m) => string.Join(",", m.Arrows.SelectMany(ArrowKeys).GroupBy(k => k).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key}x{g.Count()}"));
-        static string Fills(Chemistry.Molecule m) => string.Join(",", m.RingFills.Select(f => f.Color.ToUpperInvariant()).OrderBy(c => c));
+        static string Fills(Chemistry.Molecule m) => string.Join(",", m.RingFills.Select(f => Chemistry.CdxCompat.Opaque(f.Color)!.ToUpperInvariant()).OrderBy(c => c));
         var diffs = new List<string>();
         void Check(string what, string a, string b) { if (a != b) diffs.Add($"{what}: [{a}] ≠ [{b}]"); }
         Check("átomos", Atoms(ours), Atoms(theirs));
         Check("ligações", Bonds(ours), Bonds(theirs));
         Check("setas", Arrows(ours), Arrows(theirs));
         Check("fundos", Fills(ours), Fills(theirs));
+        static string Glows(Chemistry.Molecule m) => string.Join(",", m.Atoms.Select(a => Chemistry.CdxCompat.Opaque(a.Highlight)?.ToUpperInvariant()).OfType<string>().OrderBy(c => c));
+        Check("destaques", Glows(ours), Glows(theirs));
         return diffs.Count == 0 ? "igual" : string.Join(" | ", diffs);
     }
 

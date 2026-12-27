@@ -124,19 +124,28 @@ public static class CdxmlFile
                         new XAttribute("B", ids[b.A].ToString()),
                         new XAttribute("E", ids[b.B].ToString()),
                         Color(b.Color));
-                    var order = b.Stereo == BondStereo.Dative ? "dative" : b.Order switch { 2 => b.Dashes == 2 ? "1.5" : "2", 3 => "3", _ => "1" };
+                    var order = b.Stereo == BondStereo.Dative ? "dative" : b.Order switch { 2 => "2", 3 => "3", _ => "1" };
                     if (order != "1") e.Add(new XAttribute("Order", order));
                     var display = b.Stereo switch
                     {
                         BondStereo.Dashed => "Dash", BondStereo.Hash => "WedgedHashBegin", BondStereo.Bold => "Bold",
                         BondStereo.Wedge => "WedgeBegin", BondStereo.Wavy => "Wavy", _ => null,
                     };
+                    if (b.Order == 2 && b.Dashes == 3) display = "Dash";
                     if (display is not null) e.Add(new XAttribute("Display", display));
+                    if (b.Order == 2 && b.Dashes is 2 or 3) e.Add(new XAttribute("Display2", "Dash"));
                     frag.Add(e);
                 }
                 if (frag.HasElements) page.Add(frag);
             }
         }
+
+        // Tracejado da tripla e da linha principal da dupla: o formato não tem; cada vão é um pedaço branco por cima.
+        foreach (var (_, gaps) in Drawing.MoleculeRenderer.CoveredGaps(mol, style))
+            foreach (var (from, to) in gaps)
+                page.Add(new XElement("graphic", new XAttribute("id", (++id).ToString()),
+                    new XAttribute("BoundingBox", $"{N(from.X * ppb)} {N(from.Y * ppb)} {N(to.X * ppb)} {N(to.Y * ppb)}"), Color("#FFFFFF"),
+                    new XAttribute("GraphicType", "Line"), Drawing.MoleculeRenderer.WideCover(style) ? new XAttribute("LineType", "Bold") : null));
 
         foreach (var s in mol.Shapes)
         {
@@ -388,7 +397,7 @@ public static class CdxmlFile
             // A cunha termina no átomo largo: escrita ao contrário, trocam-se as pontas, porque aqui ela começa sempre em A.
             var bond = mol.AddBond(display.EndsWith("End", StringComparison.Ordinal) ? z : a, display.EndsWith("End", StringComparison.Ordinal) ? a : z,
                 written switch { "2" or "1.5" or "2.5" or "4" or "aromatic" => 2, "3" or "5" or "6" => 3, _ => 1 });
-            if (written is "1.5" or "aromatic") bond.Dashes = 2;
+            if (bond.Order == 2) bond.Dashes = display == "Dash" ? 3 : (string?)b.Attribute("Display2") == "Dash" || written is "1.5" or "aromatic" ? 2 : 0;
             bond.Color = ColorOf(b);
             bond.Stereo = written switch
             {
@@ -483,6 +492,7 @@ public static class CdxmlFile
                 Dashed = look.Contains("Dashed"), Width = look.Contains("Bold") ? 2 : null,
             });
         }
+        Drawing.MoleculeRenderer.AbsorbCovers(mol, DrawingStyle.Acs1996, withId: false);
         foreach (var e in root.Descendants("arrow")) if (ReadArrow(e, ppb, ColorOf(e)) is { } arrow) mol.Arrows.Add(arrow);
         return mol;
     }

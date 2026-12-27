@@ -117,6 +117,8 @@ public sealed class Bond
     /// do meio, 2 e 4 = as de fora. 0 = todas cheias.
     /// </summary>
     public int Dashes { get; set; }
+    /// <summary>Pedaços brancos que mostram o tracejado desta ligação no CDX de origem (modo de compatibilidade).</summary>
+    public List<uint>? CdxCovers { get; set; }
     /// <summary>Dupla fora do anel: a segunda linha vai para o outro lado.</summary>
     public bool FlipSide { get; set; }
     /// <summary>Objeto do CDX de onde a ligação veio (modo de compatibilidade).</summary>
@@ -328,6 +330,8 @@ public sealed class Molecule
 
     /// <summary>Anéis com o fundo pintado (painel de formatação), desenhados por baixo das ligações.</summary>
     public List<RingFill> RingFills { get; } = [];
+    /// <summary>Anéis aromáticos desenhados com o círculo no meio.</summary>
+    public List<RingCircle> RingCircles { get; } = [];
 
     public bool IsEmpty => Atoms.Count == 0 && Arrows.Count == 0 && Shapes.Count == 0;
 
@@ -410,6 +414,7 @@ public sealed class Molecule
         Bonds.RemoveAll(b => b.Has(a));
         Haptos.RemoveAll(h => h.Metal == a || h.Atoms.Contains(a));
         RingFills.RemoveAll(f => f.Atoms.Contains(a));
+        RingCircles.RemoveAll(c => c.Atoms.Contains(a));
         Atoms.Remove(a);
         foreach (var x in anchors) RemoveAnchor(x);
     }
@@ -621,20 +626,21 @@ public sealed class Molecule
             copy.Atoms.Add(c);
         }
         foreach (var b in Bonds)
-            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Bold = b.Bold, Dashes = b.Dashes, FlipSide = b.FlipSide, CdxId = b.CdxId, Side = b.Side });
+            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Bold = b.Bold, Dashes = b.Dashes, FlipSide = b.FlipSide, CdxId = b.CdxId, Side = b.Side, CdxCovers = b.CdxCovers?.ToList() });
         foreach (var r in Arrows)
             copy.Arrows.Add(r.Clone());
         foreach (var s in Shapes) copy.Shapes.Add(CopyShape(s));
         var m = map;
         foreach (var h in Haptos) copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => m[x]), m[h.Metal]) { Circle = h.Circle, Delocalized = h.Delocalized, CdxId = h.CdxId, Crossed = h.Crossed, Variable = h.Variable });
         foreach (var f in RingFills) copy.RingFills.Add(new RingFill(f.Atoms.Select(x => m[x]), f.Color) { CdxId = f.CdxId });
+        foreach (var c in RingCircles) copy.RingCircles.Add(new RingCircle(c.Atoms.Select(x => m[x])) { Size = c.Size, CdxId = c.CdxId });
         copy.CdxSource = CdxSource;
         copy.CdxOffset = CdxOffset;
         copy.TakeOptions(this);
         return copy;
     }
 
-    private static Shape CopyShape(Shape s) =>
+    internal static Shape CopyShape(Shape s) =>
         new()
         {
             Kind = s.Kind, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Shadow = s.Shadow, ShadowStyle = s.ShadowStyle, Filled = s.Filled, Group = s.Group, Color = s.Color, Fill = s.Fill, Width = s.Width, Dashed = s.Dashed, Wavy = s.Wavy, Below = s.Below, Above = s.Above, Text = s.Text, Font = s.Font, FontSize = s.FontSize, Align = s.Align, Interpret = s.Interpret,
@@ -658,7 +664,7 @@ public sealed class Molecule
             copy.Atoms.Add(c);
         }
         foreach (var b in Bonds.Where(b => atoms.Contains(b.A) && atoms.Contains(b.B)))
-            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Bold = b.Bold, Dashes = b.Dashes, FlipSide = b.FlipSide, CdxId = b.CdxId, Side = b.Side });
+            copy.Bonds.Add(new Bond(map[b.A], map[b.B], b.Order) { Stereo = b.Stereo, Color = b.Color, Width = b.Width, Bold = b.Bold, Dashes = b.Dashes, FlipSide = b.FlipSide, CdxId = b.CdxId, Side = b.Side, CdxCovers = b.CdxCovers?.ToList() });
         foreach (var r in arrows ?? [])
             copy.Arrows.Add(r.Clone());
         foreach (var s in shapes ?? []) copy.Shapes.Add(CopyShape(s));
@@ -666,6 +672,8 @@ public sealed class Molecule
             copy.Haptos.Add(new HaptoBond(h.Atoms.Select(x => map[x]), map[h.Metal]) { Circle = h.Circle, Delocalized = h.Delocalized, CdxId = h.CdxId, Crossed = h.Crossed, Variable = h.Variable });
         foreach (var f in RingFills.Where(f => f.Atoms.All(atoms.Contains)))
             copy.RingFills.Add(new RingFill(f.Atoms.Select(x => map[x]), f.Color) { CdxId = f.CdxId });
+        foreach (var c in RingCircles.Where(c => c.Atoms.All(atoms.Contains)))
+            copy.RingCircles.Add(new RingCircle(c.Atoms.Select(x => map[x])) { Size = c.Size, CdxId = c.CdxId });
         // Copiar parte de um esquema vindo de um CDX: o original é a base, e só o que foi copiado fica.
         copy.CdxSource = CdxSource;
         copy.CdxOffset = CdxOffset;
@@ -688,6 +696,7 @@ public sealed class Molecule
         Shapes.AddRange(other.Shapes);
         Haptos.AddRange(other.Haptos);
         RingFills.AddRange(other.RingFills);
+        RingCircles.AddRange(other.RingCircles);
     }
 
     public int NextGroup() => Atoms.Select(a => a.Group).Concat(Arrows.Select(r => r.Group)).Concat(Shapes.Select(s => s.Group)).DefaultIfEmpty(0).Max() + 1;

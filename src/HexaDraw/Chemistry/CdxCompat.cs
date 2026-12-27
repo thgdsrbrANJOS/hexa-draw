@@ -22,7 +22,7 @@ public static class CdxCompat
     private const ushort PSupersededBy = 0x0013, PPos = 0x0200, PBox = 0x0204, PHead = 0x0207, PTail = 0x0208, PCenter = 0x020D,
         PMajor = 0x020E, PMinor = 0x020F, PColorTable = 0x0300, PFontTable = 0x0100, PColor = 0x0301,
         PNodeType = 0x0400, PElement = 0x0402, PIsotope = 0x0420, PCharge = 0x0421, PNumH = 0x042B,
-        POrder = 0x0600, PDisplay = 0x0601, PDoublePos = 0x0603, PBegin = 0x0604, PEnd = 0x0605,
+        POrder = 0x0600, PDisplay = 0x0601, PDisplay2 = 0x0602, PDoublePos = 0x0603, PBegin = 0x0604, PEnd = 0x0605,
         PText = 0x0700, PJustify = 0x0701, PLineHeight = 0x0702, PLabelAlign = 0x0705, PUtf8 = 0x0709,
         PGraphicType = 0x0A00, PRectType = 0x0A03, PArrowType = 0x0A02, PBracketType = 0x0A06, PSymbolType = 0x0A07,
         PCurvePoints = 0x0A23, PHeadStyle = 0x0A35,
@@ -35,7 +35,12 @@ public static class CdxCompat
     // Propriedades próprias (fora da especificação, os outros editores ignoram): a escala da leitura e o desenho do HexaDraw.
     private const ushort PRepresents = 0x000E, PInterpret = 0x0708;
     private const ushort PTailOwn = 0x0A36, PShaftSpacing = 0x0A33, PArcSize = 0x0A21;
+    private const ushort PZOrder = 0x000A;
     private const ushort PScale = 0x7E49, PHexaDocument = 0x7E48;
+    // Oval: círculo e preenchido (os outros editores desenham a forma deles com essas marcas).
+    private const ushort OvalCircle = 0x0001, OvalFilled = 0x0004;
+    // Raio do destaque do átomo, em comprimentos de ligação: o mesmo círculo que o HexaDraw desenha atrás do átomo.
+    private const double GlowRadius = 0.36;
     private const int OrderSingle = 0x0001, OrderDouble = 0x0002, OrderTriple = 0x0004, OrderAromatic = 0x0080, OrderDative = 0x1000;
     // Tamanho em que o HexaDraw desenha (ACS): 14,4 pt por ligação. Fontes e traços vêm na proporção do arquivo.
     private const double HexaPointsPerBond = 14.4;
@@ -92,9 +97,12 @@ public static class CdxCompat
         var ctx = new Context(doc, ppb);
         var mol = result.Molecule;
         var superseded = new HashSet<uint>(doc.Descendants().Where(o => o.Tag == ObjGraphic && o.UInt32(PSupersededBy) is not null).Select(o => o.Id));
+        var glows = Glows(doc, ppb);
+        var outlines = Outlines(doc);
+        var absorbed = glows.Values.Concat(outlines.Values.SelectMany(p => p)).ToHashSet();
         foreach (var o in doc.Descendants())
         {
-            if (InsideNode(o)) continue;
+            if (InsideNode(o) || absorbed.Contains(o)) continue;
             switch (o.Tag)
             {
                 case ObjFragment: ImportFragment(ctx, o, mol); break;
@@ -104,7 +112,14 @@ public static class CdxCompat
                 case ObjCurve: if (ImportCurve(ctx, o) is { } c) mol.Shapes.Add(c); break;
             }
         }
+        foreach (var a in mol.Atoms)
+            if (a.CdxId is { } node && glows.TryGetValue(node, out var glow)) a.Highlight = GlowColor(ctx, glow);
         ApplyOwnWidths(doc, mol);
+        RingCircles.Adopt(mol);
+        Drawing.MoleculeRenderer.AbsorbCovers(mol, result.Style ?? Drawing.DrawingStyle.Acs1996);
+        if (outlines.Count > 0)
+            foreach (var s in mol.Shapes)
+                if (s.CdxId is { } fid && s.Filled && outlines.FirstOrDefault(p => p.Key.Id == fid).Value is { } extras) TakeOutline(ctx, s, extras);
         return result;
     }
 
@@ -270,6 +285,7 @@ public static class CdxCompat
         {
             var ring = Ids(n.Get(PAttachments)).Select(i => atoms.GetValueOrDefault(i)).OfType<Atom>().Distinct().ToList();
             if (ring.Count < 2) continue;
+            if (n.Int16(PNodeType, 1) == NodeVariableAttachment && ImportCross(ctx, fragment, n, ring, atoms, mol)) continue;
             foreach (var b in fragment.Children.Where(c => c.Tag == ObjBond && (c.UInt32(PBegin) == n.Id || c.UInt32(PEnd) == n.Id)))
             {
                 var other = b.UInt32(PBegin) == n.Id ? b.UInt32(PEnd) : b.UInt32(PBegin);
@@ -307,6 +323,117 @@ public static class CdxCompat
             mol.RingFills.Add(new RingFill(ring, color) { CdxId = area.Id });
         }
     }
+
+    /// <summary>
+    /// Ponto de ligação variável entre os dois átomos de uma ligação, com a linha passando pelo meio dela: é a ligação que
+    /// cruza a do anel (R em posição variável). O apoio fica onde o arquivo diz, para o desenho não mudar. Com um metal na
+    /// ponta continua sendo coordenação.
+    /// </summary>
+    private static bool ImportCross(Context ctx, CdxObject fragment, CdxObject node, List<Atom> ends, Dictionary<uint, Atom> atoms, Molecule mol)
+    {
+        if (ends.Count != 2 || mol.FindBond(ends[0], ends[1]) is not { } across || Pos2(node.Get(PPos)) is not { } p) return false;
+        var links = fragment.Children.Where(c => c.Tag == ObjBond && (c.UInt32(PBegin) == node.Id || c.UInt32(PEnd) == node.Id)).ToList();
+        if (links.Count != 1) return false;
+        var link = links[0];
+        var far = link.UInt32(PBegin) == node.Id ? link.UInt32(PEnd) : link.UInt32(PBegin);
+        if (far is not { } id || !atoms.TryGetValue(id, out var tip) || ends.Contains(tip) || Drawing.Coordination.IsMetalLabel(tip.Element)) return false;
+        var at = ctx.Model(p);
+        var mid = across.A.Position + (across.B.Position - across.A.Position) / 2;
+        if (Drawing.Editing.DistanceToSegment(mid, at, tip.Position) >= 0.2) return false;
+        var anchor = new Atom { Element = MoleculeRenderer.Anchor, X = at.X, Y = at.Y, CdxId = node.Id };
+        var held = ends.OrderBy(x => mol.ImplicitHydrogens(x) > 0 ? 0 : 1).ThenBy(x => x.Element == "C" ? 0 : 1).First();
+        mol.Atoms.Add(anchor);
+        mol.Bonds.Add(new Bond(anchor, tip, 1) { Stereo = BondStereo.Variable, CdxId = link.Id, Color = ctx.Color(link) });
+        mol.Bonds.Add(new Bond(anchor, held, 1) { Stereo = BondStereo.Hidden });
+        return true;
+    }
+
+    /// <summary>
+    /// Destaques de átomo no arquivo: círculos cheios, sem contorno de outra cor, do tamanho do destaque e centrados num
+    /// átomo. A chave é o nó. Reconhecidos pela forma, porque o outro editor não devolve marcas nossas.
+    /// </summary>
+    private static Dictionary<uint, CdxObject> Glows(CdxObject doc, double ppb)
+    {
+        var found = new Dictionary<uint, CdxObject>();
+        var ctx = new Context(doc, ppb);
+        var discs = doc.Descendants().Where(o => o.Tag == ObjGraphic && o.UInt16(PGraphicType, 0) == 4 && (o.UInt16(POvalType, 0) & ~OvalCircle) == OvalFilled
+            && o.UInt32(PSupersededBy) is null && !InsideNode(o)).ToList();
+        if (discs.Count == 0) return found;
+        var nodes = doc.Descendants().Where(o => o.Tag == ObjNode && !InsideNode(o) && o.Int16(PNodeType, 1) is not (12 or NodeMultiAttachment or NodeVariableAttachment))
+            .Select(o => (o.Id, At: Pos2(o.Get(PPos)))).Where(n => n.At is not null).ToList();
+        foreach (var g in discs)
+        {
+            if ((AxesBox(g) ?? Box(g.Get(PBox))) is not { } r) continue;
+            if (Math.Abs(r.Width / 2 / ppb - GlowRadius) > 0.02 || Math.Abs(r.Height / 2 / ppb - GlowRadius) > 0.02) continue;
+            var center = new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
+            foreach (var (id, at) in nodes)
+                if ((at!.Value - center).Length < 0.04 * ppb && found.TryAdd(id, g)) break;
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// Formas com fundo de uma cor e contorno de outra: o formato só pinta o fundo com a cor do traço, então elas são duas,
+    /// a cheia e, no mesmo lugar, a do contorno. A sombra também some numa forma cheia: vai numa terceira, atrás. Aqui
+    /// voltam a ser uma. A chave é a forma cheia; o valor, o contorno e, se houver, a da sombra.
+    /// </summary>
+    private static Dictionary<CdxObject, List<CdxObject>> Outlines(CdxObject doc)
+    {
+        var pairs = new Dictionary<CdxObject, List<CdxObject>>();
+        static int Kind(CdxObject o) => o.Tag == ObjCurve ? 100 : o.UInt16(PGraphicType, 0);
+        static bool Solid(CdxObject o) => o.Tag == ObjCurve ? (o.UInt16(PCurveType, 0) & 0x81) == 0x81
+            : Kind(o) == 3 ? (o.UInt16(PRectType, 0) & 8) != 0 : (o.UInt16(POvalType, 0) & 4) != 0;
+        static bool Hollow(CdxObject o) => o.Tag == ObjCurve ? (o.UInt16(PCurveType, 0) & 0x181) == 1 && o.UInt16(PFillType, 0) < 2
+            : Kind(o) == 3 ? (o.UInt16(PRectType, 0) & 0xE) == 0 : (o.UInt16(POvalType, 0) & 0x26) == 0;
+        static bool Shade(CdxObject o) => o.Tag == ObjGraphic && (Kind(o) == 3 ? (o.UInt16(PRectType, 0) & 0xE) == 2 : (o.UInt16(POvalType, 0) & 0x26) == 0x20);
+        static Rect? Frame(CdxObject o) => o.Tag == ObjGraphic && Kind(o) == 4 ? AxesBox(o) ?? Box(o.Get(PBox)) : Box(o.Get(PBox));
+        static bool Near(Rect a, Rect b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) + Math.Abs(a.Right - b.Right) + Math.Abs(a.Bottom - b.Bottom) < 0.2;
+        foreach (var group in doc.Descendants().Where(o => (o.Tag == ObjCurve || o.Tag == ObjGraphic && Kind(o) is 3 or 4) && o.UInt32(PSupersededBy) is null && !InsideNode(o)).GroupBy(o => o.Parent))
+        {
+            var all = group.ToList();
+            var free = all.Where(Hollow).ToList();
+            if (free.Count == 0) continue;
+            var shades = all.Where(Shade).ToList();
+            foreach (var full in all.Where(Solid))
+            {
+                if (Frame(full) is not { } at) continue;
+                bool Fits(CdxObject o) => Kind(o) == Kind(full) && Frame(o) is { } r && Near(at, r) && (o.UInt16(PRectType, 0) & 1) == (full.UInt16(PRectType, 0) & 1)
+                    && o.Get(PCurvePoints)?.Length == full.Get(PCurvePoints)?.Length;
+                if (free.FirstOrDefault(Fits) is not { } line) continue;
+                free.Remove(line);
+                pairs[full] = [line];
+                if (shades.FirstOrDefault(Fits) is not { } shade) continue;
+                shades.Remove(shade);
+                pairs[full].Add(shade);
+            }
+        }
+        return pairs;
+    }
+
+    private static void TakeOutline(Context ctx, Shape s, List<CdxObject> extras)
+    {
+        if (StyleBefore(ctx, extras[0]) is not { } look) return;
+        (s.Color, s.Width, s.Dashed, s.Shadow) = (look.Color, look.Width, look.Dashed, extras.Count > 1);
+    }
+
+    /// <summary>A forma cheia e a do contorno, quando as cores são diferentes; null quando uma forma só basta.</summary>
+    private static (Shape Full, Shape Line, Shape? Shade)? Split(Shape s)
+    {
+        var shaded = s.Shadow && s.Kind is ShapeKind.Rectangle or ShapeKind.RoundedRectangle or ShapeKind.Ellipse;
+        if (!s.Filled || Opaque(s.Fill) is not { } fill || !shaded && Same(fill, s.Color ?? "#000000")) return null;
+        if (s.Kind is not (ShapeKind.Rectangle or ShapeKind.RoundedRectangle or ShapeKind.Ellipse or ShapeKind.Triangle)
+            && !(s.Kind == ShapeKind.Curve && (s.Align & MoleculeRenderer.CurveClosed) != 0)) return null;
+        var full = Molecule.CopyShape(s);
+        (full.Color, full.Fill, full.Width, full.Dashed, full.Shadow) = (fill, fill, s.Kind == ShapeKind.RoundedRectangle ? s.Width : null, false, false);   // o canto cresce com a linha
+        var line = Molecule.CopyShape(s);
+        (line.Filled, line.Fill, line.Shadow) = (false, null, false);
+        if (!shaded) return (full, line, null);
+        var shade = Molecule.CopyShape(line);
+        shade.Shadow = true;
+        return (full, line, shade);
+    }
+
+    private static string GlowColor(Context ctx, CdxObject g) => ctx.Color(g) ?? "#000000";
 
     /// <summary>Átomos do anel na ordem do caminho das ligações; null se as ligações não fecham um ciclo simples.</summary>
     private static List<Atom>? RingWalk(List<Atom> ring, List<(Atom A, Atom B)> edges)
@@ -539,6 +666,8 @@ public static class CdxCompat
         if (o > 1 && stereo is BondStereo.Dashed or BondStereo.Hash or BondStereo.Wedge or BondStereo.Wavy) stereo = BondStereo.None;
         // Aromática (1,5): dupla com a segunda linha tracejada.
         var dashes = (order & OrderAromatic) != 0 && (order & OrderDouble) == 0 ? 2 : 0;
+        // Dupla: a primeira linha tracejada traceja também a segunda; a segunda pode ser tracejada sozinha.
+        if (o == 2) dashes = display is 1 or 13 or 14 or 19 ? 3 : b.UInt16(PDisplay2, 0) == 1 ? 2 : dashes;
         return (o, stereo, dashes, display is 4 or 7 or 10 or 12);
     }
 
@@ -796,7 +925,8 @@ public static class CdxCompat
                     {
                         Kind = (rectType & 1) != 0 ? ShapeKind.RoundedRectangle : ShapeKind.Rectangle,
                         X1 = m.Left, Y1 = m.Top, X2 = m.Right, Y2 = m.Bottom, Shadow = shadow, ShadowStyle = ShadowStyle.Hard, Filled = shadow || filled,
-                        Fill = filled ? back ?? ((rectType & 4) != 0 ? "#D9D9D9" : color) : null,
+                        // Fundo cheio: o outro editor pinta com a cor do traço, seja qual for a cor de fundo gravada.
+                        Fill = (rectType & 8) != 0 ? color ?? "#000000" : filled ? back ?? "#D9D9D9" : null,
                         Dashed = (rectType & 16) != 0, Width = (rectType & 32) != 0 ? 2 : null, Color = color, CdxId = g.Id,
                     });
                     break;
@@ -810,7 +940,7 @@ public static class CdxCompat
                     mol.Shapes.Add(new Shape
                     {
                         Kind = ShapeKind.Ellipse, X1 = m.Left, Y1 = m.Top, X2 = m.Right, Y2 = m.Bottom, Color = color, CdxId = g.Id,
-                        Filled = filled, Fill = filled ? back ?? ((ovalType & 2) != 0 ? "#D9D9D9" : color) : null,
+                        Filled = filled, Fill = (ovalType & 4) != 0 ? color ?? "#000000" : filled ? back ?? "#D9D9D9" : null,
                         Dashed = (ovalType & 8) != 0, Width = (ovalType & 16) != 0 ? 2 : null, Shadow = (ovalType & 32) != 0, ShadowStyle = ShadowStyle.Hard,
                     });
                     break;
@@ -1085,7 +1215,7 @@ public static class CdxCompat
             Align = CurveFlags(c, closed), Color = ctx.Color(c), CdxId = c.Id,
             Dashed = (curveType & 2) != 0, Width = (curveType & 4) != 0 ? 2 : null,
             Filled = closed && ((curveType & (0x80 | 0x100)) != 0 || c.UInt16(PFillType, 0) >= 2),
-            Fill = closed && ((curveType & (0x80 | 0x100)) != 0 || c.UInt16(PFillType, 0) >= 2) ? ctx.Color(c.UInt16(PBackColor, -1)) ?? ((curveType & 0x100) != 0 ? "#D9D9D9" : ctx.Color(c) ?? "#000000") : null,
+            Fill = closed && ((curveType & (0x80 | 0x100)) != 0 || c.UInt16(PFillType, 0) >= 2) ? (curveType & 0x80) != 0 ? ctx.Color(c) ?? "#000000" : ctx.Color(c.UInt16(PBackColor, -1)) ?? ((curveType & 0x100) != 0 ? "#D9D9D9" : ctx.Color(c) ?? "#000000") : null,
         };
     }
 
@@ -1126,7 +1256,7 @@ public static class CdxCompat
         // A tabela começa com o branco (fundo, índice 2) e o preto (traço, índice 3), como os outros editores esperam: sem
         // isso, o que não tem cor própria sai na primeira cor da tabela.
         var colors = new List<string> { "#FFFFFF", "#000000" };
-        foreach (var c in mol.Atoms.Select(a => a.Color).Concat(mol.Bonds.Select(b => b.Color)).Concat(mol.Shapes.Select(s => s.Color)).Concat(mol.Shapes.Select(s => s.Fill)).Concat(mol.Arrows.Select(r => r.Color)).Concat(mol.RingFills.Select(f => f.Color)))
+        foreach (var c in mol.Atoms.Select(a => a.Color).Concat(mol.Atoms.Select(a => a.Highlight)).Concat(mol.Bonds.Select(b => b.Color)).Concat(mol.Shapes.Select(s => s.Color)).Concat(mol.Shapes.Select(s => s.Fill)).Concat(mol.Arrows.Select(r => r.Color)).Concat(mol.RingFills.Select(f => f.Color)).Select(Opaque))
             if (c is { Length: 7 } && !colors.Contains(c, StringComparer.OrdinalIgnoreCase)) colors.Add(c);
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
@@ -1222,6 +1352,11 @@ public static class CdxCompat
         (ushort Font, ushort Size) AtomStyle(Atom a) => (a.Font is null ? labelStyle.Font : FontId(doc, a.Font, add: true), a.FontSize is { } own ? (ushort)Math.Round(own * scale * 20) : labelStyle.Size);
         var (linePt, boldPt) = (style.LineWidth / Drawing.DrawingStyle.Pt * scale, style.BoldWidth / Drawing.DrawingStyle.Pt * scale);
 
+        var glows = Glows(doc, ppb);   // antes de mexer nos átomos: o círculo é achado pelo lugar do nó
+        var outlines = Outlines(doc);
+        var shapesBehind = new List<CdxObject>();   // objetos novos que ficam atrás das moléculas, de trás para a frente
+        var glowsBehind = new List<CdxObject>();
+
         CdxObject Keep(CdxObject o) { kept.Add(o.Id); return o; }
         // Objeto refeito no mesmo lugar (mesma ordem de desenho e mesmo id).
         void Replace(CdxObject old, CdxObject fresh)
@@ -1267,6 +1402,8 @@ public static class CdxCompat
         }
         // ---- ligações existentes
         var freshBonds = new List<Bond>();
+        // Anel com círculo: no arquivo as ligações são aromáticas, que os outros editores desenham simples quando há o círculo.
+        var circles = RingCircles.Shown(mol);
         foreach (var b in mol.Bonds)
         {
             if (b.Stereo == BondStereo.Hidden) continue;
@@ -1274,9 +1411,10 @@ public static class CdxCompat
             var (order, stereo, dashes, reversed) = BondLook(bond);
             var begin = bond.UInt32(PBegin);
             var sameEnds = reversed ? begin == nb.Id : begin == na.Id;
-            if (order != b.Order || stereo != b.Stereo || dashes != b.Dashes || !sameEnds) UpdateBond(bond, b, na, nb);
+            var round = circles.Bonds.Contains(b);
+            if (order != (round ? 2 : b.Order) || stereo != b.Stereo || dashes != (round ? 2 : NativeDashes(b)) || !sameEnds) UpdateBond(bond, b, na, nb, mol, round);
             if (!Same(ctx.Color(bond), b.Color)) SetColor(bond, b.Color, doc);
-            if (b.Order == 2 && b.Side is { } side)
+            if (b.Order == 2 && !round && (b.Side ?? (b.FlipSide || b.Dashes is 1 or 2 ? Drawing.MoleculeRenderer.SideOf(mol, b) : null)) is { } side)
             {
                 var stored = bond.UInt16(PDoublePos, -1);
                 var want = reversed && side != 0 ? 3 - side : side;
@@ -1309,7 +1447,7 @@ public static class CdxCompat
             if (!nodeOf.TryGetValue(b.A, out var na) || !nodeOf.TryGetValue(b.B, out var nb)) continue;
             var fa = Merge(na.Parent!, nb.Parent!);
             var bond = new CdxObject { Tag = ObjBond, Id = nextId++ };
-            UpdateBond(bond, b, na, nb);
+            UpdateBond(bond, b, na, nb, mol, circles.Bonds.Contains(b));
             if (b.Color is not null) SetColor(bond, b.Color, doc);
             SetWidth(bond, 0x0807, b.Width, linePt);
             SetWidth(bond, 0x0806, b.Bold, boldPt);
@@ -1342,7 +1480,7 @@ public static class CdxCompat
             var frag = Merge(ring[0].Parent!, metal.Parent!);
             var node = new CdxObject { Tag = ObjNode, Id = nextId++ };
             node.Set(PPos, P2Bytes(center));
-            node.Set(PNodeType, BitConverter.GetBytes((short)NodeMultiAttachment));
+            node.Set(PNodeType, BitConverter.GetBytes((short)(h.Variable ? NodeVariableAttachment : NodeMultiAttachment)));
             node.Set(PAttachments, attach);
             frag.Add(node);
             var link = new CdxObject { Tag = ObjBond, Id = nextId++ };
@@ -1354,27 +1492,66 @@ public static class CdxCompat
             {
                 // Círculo dentro do anel (Cp, areno): um círculo comum, como os outros editores desenham.
                 // Anel em perspectiva (Cp do ferroceno): elipse pelos eixos principais dos átomos, como na tela.
-                double sxx = 0, syy = 0, sxy = 0;
-                foreach (var x in h.Atoms) { var dx = x.X - h.Center.X; var dy = x.Y - h.Center.Y; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
-                sxx /= h.Atoms.Count; syy /= h.Atoms.Count; sxy /= h.Atoms.Count;
-                var tr = (sxx + syy) / 2;
-                var disc = Math.Sqrt(Math.Max(0, (sxx - syy) * (sxx - syy) / 4 + sxy * sxy));
-                var angle = Math.Abs(sxy) < 1e-9 ? (sxx >= syy ? 0 : Math.PI / 2) : Math.Atan2(tr + disc - sxx, sxy);
-                var k = h.Atoms.Count == 5 ? 0.56 : 0.6;
-                var rx = Math.Sqrt(2 * (tr + disc)) * k * ppb;
-                var ry = Math.Sqrt(2 * Math.Max(0, tr - disc)) * k * ppb;
-                var ax = new Vector(Math.Cos(angle), Math.Sin(angle)) * rx;
-                var ay = new Vector(-Math.Sin(angle), Math.Cos(angle)) * ry;
-                var ext = new Vector(Math.Sqrt(ax.X * ax.X + ay.X * ay.X), Math.Sqrt(ax.Y * ax.Y + ay.Y * ay.Y));
-                var oval = new CdxObject { Tag = ObjGraphic, Id = nextId++ };
-                oval.Set(PBox, BoxBytes(center - ext, center + ext));
-                oval.Set(PGraphicType, BitConverter.GetBytes((ushort)4));
-                if (Math.Abs(rx - ry) < 0.5) oval.Set(POvalType, BitConverter.GetBytes((ushort)1));
-                oval.Set(PCenter, P3Bytes(center));
-                oval.Set(PMajor, P3Bytes(center + ax));
-                oval.Set(PMinor, P3Bytes(center + ay));
+                var oval = NewOval(h.Atoms, h.Atoms.Count == 5 ? 0.56 : 0.6, ppb, nextId++);
                 page.Add(oval);
             }
+        }
+
+        // ---- tracejado da tripla e da linha principal da dupla: o formato não tem. A ligação vai inteira, com a ordem certa,
+        // e cada vão do tracejado é um pedaço branco por cima.
+        foreach (var (b, gaps) in MoleculeRenderer.CoveredGaps(mol, style))
+        {
+            if (b.CdxId is not { } bid || !nodeOf.TryGetValue(b.A, out var home)) continue;
+            var had = (b.CdxCovers ?? []).Select(id => byId.GetValueOrDefault((ObjArrow, id)) ?? byId.GetValueOrDefault((ObjGraphic, id))).ToList();
+            bool At(CdxObject? o, (Point A, Point B) g)
+            {
+                if (o is null) return false;
+                var (h, e) = ArrowEnds(ctx, o);
+                return ((h - g.A).Length < 0.04 && (e - g.B).Length < 0.04) || ((h - g.B).Length < 0.04 && (e - g.A).Length < 0.04);
+            }
+            if (had.Count == gaps.Count && gaps.All(g => had.Any(o => At(o, g))))
+            {
+                foreach (var o in had)
+                {
+                    keptObjects.Add(o!);
+                    Keep(o!);
+                    if (o!.Tag == ObjArrow && byId.Values.FirstOrDefault(g => g.Tag == ObjGraphic && g.UInt32(PSupersededBy) == o.Id) is { } twin) { kept.Add(twin.Id); keptObjects.Add(twin); }
+                }
+                continue;
+            }
+            b.CdxCovers = [];
+            foreach (var (from, to) in gaps)
+            {
+                var cover = NewShape(new Shape { Kind = ShapeKind.Line, X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Color = "#FFFFFF" }, ppb, labelStyle, style, scale, doc, ref nextId)!;
+                if (MoleculeRenderer.WideCover(style)) cover.Set(PLineType, BitConverter.GetBytes((ushort)2));
+                home.Parent!.Add(cover);
+                b.CdxCovers.Add(cover.Id);
+            }
+        }
+
+        // ---- círculo dos anéis aromáticos
+        foreach (var c in circles.Circles)
+        {
+            if (!c.Atoms.All(nodeOf.ContainsKey)) continue;
+            var middle = new Point(c.Atoms.Average(a => a.X), c.Atoms.Average(a => a.Y));
+            if ((Own(c.CdxId, ObjGraphic) ?? Own(c.CdxId, ObjArrow)) is { } round)
+            {
+                // Em alguns arquivos o círculo é um arco fechado, que guarda também o gráfico antigo no lugar dele.
+                var twin = round.Tag == ObjArrow ? byId.Values.FirstOrDefault(g => g.Tag == ObjGraphic && g.UInt32(PSupersededBy) == round.Id) : null;
+                if (twin is not null) { kept.Add(twin.Id); keptObjects.Add(twin); }
+                var box = round.Tag == ObjArrow ? AxesBox(round) : Box(round.Get(PBox));
+                if ((Pos3(round.Get(PCenter)) ?? (box is { } bx ? new Point(bx.X + bx.Width / 2, bx.Y + bx.Height / 2) : null)) is { } was)
+                {
+                    var d = middle - ctx.Model(was);
+                    if (d.Length > 0.04) { Shift(round, d.X * ppb, d.Y * ppb); if (twin is not null) Shift(twin, d.X * ppb, d.Y * ppb); }
+                }
+                continue;
+            }
+            var drawn = NewOval(c.Atoms, c.Size, ppb, nextId++);
+            var paint = RingCircles.BondsOf(mol, c.Atoms).Select(b => b.Color).Distinct().ToList();
+            if (paint is [{ } only]) SetColor(drawn, only, doc);
+            page.Add(drawn);
+            c.CdxId = drawn.Id;
         }
 
         // ---- anéis coloridos: área colorida com os átomos do anel e a cor de fundo
@@ -1411,6 +1588,60 @@ public static class CdxCompat
             created.Set(PBasis, basis);
             ring[0].Parent!.Add(created);
             f.CdxId = created.Id;
+        }
+
+        // ---- ligação de posição variável (a que cruza a do anel): o outro editor não tem o apoio invisível do
+        // HexaDraw, mas tem o ponto de ligação variável entre os dois átomos da ligação cruzada. O ponto fica no lugar do
+        // apoio, para a linha entrar no anel igual à daqui.
+        foreach (var b in mol.Bonds.Where(b => b.Stereo == BondStereo.Variable))
+        {
+            var anchor = b.A.Element == MoleculeRenderer.Anchor ? b.A : b.B.Element == MoleculeRenderer.Anchor ? b.B : null;
+            if (anchor is null || Drawing.Coordination.Crossed(mol, b) is not { } crossed) continue;
+            var tip = b.Other(anchor);
+            if (!nodeOf.TryGetValue(tip, out var nt) || !nodeOf.TryGetValue(crossed.A, out var ca) || !nodeOf.TryGetValue(crossed.B, out var cb)) continue;
+            var at = new Point(anchor.X * ppb, anchor.Y * ppb);
+            byte[] attach = [.. BitConverter.GetBytes((ushort)2), .. BitConverter.GetBytes(ca.Id), .. BitConverter.GetBytes(cb.Id)];
+            var spot = Own(anchor.CdxId, ObjNode);
+            if (spot is null)
+            {
+                spot = new CdxObject { Tag = ObjNode, Id = nextId++ };
+                Merge(ca.Parent!, nt.Parent!).Add(spot);
+                anchor.CdxId = spot.Id;
+            }
+            if (Pos2(spot.Get(PPos)) is not { } was || (was - at).Length > 1e-3) spot.Set(PPos, P2Bytes(at));
+            spot.Set(PNodeType, BitConverter.GetBytes((short)NodeVariableAttachment));
+            if (!Ids(spot.Get(PAttachments)).ToHashSet().SetEquals([ca.Id, cb.Id])) spot.Set(PAttachments, attach);
+            var link = Own(b.CdxId, ObjBond);
+            if (link is null)
+            {
+                link = new CdxObject { Tag = ObjBond, Id = nextId++ };
+                spot.Parent!.Add(link);
+                b.CdxId = link.Id;
+            }
+            if (!(link.UInt32(PBegin) == nt.Id && link.UInt32(PEnd) == spot.Id))
+            {
+                link.Set(PBegin, BitConverter.GetBytes(spot.Id));
+                link.Set(PEnd, BitConverter.GetBytes(nt.Id));
+            }
+            if (!Same(ctx.Color(link), b.Color)) SetColor(link, b.Color, doc);
+        }
+
+        // ---- destaque dos átomos: o CDX não tem a esfera atrás, mas tem as formas do outro editor. Cada destaque sai
+        // como um círculo cheio da mesma cor, atrás das ligações e do rótulo.
+        foreach (var a in mol.Atoms)
+        {
+            if (Opaque(a.Highlight) is not { } tint || !nodeOf.TryGetValue(a, out var node)) continue;
+            var center = new Point(a.X * ppb, a.Y * ppb);
+            if (glows.TryGetValue(node.Id, out var disc) && keptObjects.Add(disc))
+            {
+                Keep(disc);
+                if (!Same(GlowColor(ctx, disc), tint)) { disc.Set(PColor, BitConverter.GetBytes(ColorIndex(doc, tint))); disc.Remove(PBackColor); }
+                if ((AxesBox(disc) ?? Box(disc.Get(PBox))) is { } r && (new Point(r.X + r.Width / 2, r.Y + r.Height / 2) - center) is { Length: > 1e-3 } off) Shift(disc, -off.X, -off.Y);
+                continue;
+            }
+            var glow = NewGlow(center, GlowRadius * ppb, ColorIndex(doc, tint), nextId++);
+            node.Parent!.Add(glow);
+            glowsBehind.Add(glow);
         }
 
         // ---- setas, textos e formas
@@ -1477,6 +1708,44 @@ public static class CdxCompat
             // Orbitais viram várias formas com o mesmo id: o objeto do arquivo é um só e acompanha a primeira.
             if (s.CdxId is { } sid && !shapeDone.Add(sid) && byId.Keys.Any(k => k.Item2 == sid && k.Item1 is ObjGraphic)) continue;
             var o = s.Kind == ShapeKind.Text ? Own(s.CdxId, ObjText) ?? Own(s.CdxId, ObjGraphic) : Own(s.CdxId, ObjGraphic) ?? Own(s.CdxId, ObjCurve) ?? Own(s.CdxId, ObjArrow);
+            // Texto com fundo: o formato não tem, então vai um retângulo cheio atrás do texto.
+            if (s.Kind == ShapeKind.Text && Opaque(s.Fill) is { } paper && !string.IsNullOrWhiteSpace(s.Text))
+            {
+                var (at, size) = Drawing.MoleculeRenderer.TextBlock(s, style);
+                var k = style.BondLength;
+                var board = new Shape { Kind = ShapeKind.RoundedRectangle, X1 = (at.X - 3) / k, Y1 = (at.Y - 2) / k, X2 = (at.X + size.Width + 3) / k, Y2 = (at.Y + size.Height + 2) / k, Filled = true, Fill = paper, Color = paper };
+                if (NewShape(board, ppb, labelStyle, style, scale, doc, ref nextId) is { } back) { page.Add(back); shapesBehind.Add(back); }
+            }
+            // Fundo de uma cor e contorno de outra: duas formas no mesmo lugar (ver Outlines).
+            var twin = o is null ? null : outlines.GetValueOrDefault(o);
+            var parts = Split(s);
+            if (parts is not null || twin is not null)
+            {
+                if (o is not null && twin is not null && StyleBefore(ctx, o) is { } whole)
+                {
+                    TakeOutline(ctx, whole, twin);
+                    if (!StyleDiffers(s, whole) && Math.Abs(s.X1 - whole.X1) + Math.Abs(s.Y1 - whole.Y1) + Math.Abs(s.X2 - whole.X2) + Math.Abs(s.Y2 - whole.Y2) < 1e-3)
+                    {
+                        foreach (var x in twin) { keptObjects.Add(x); Keep(x); }
+                        continue;
+                    }
+                }
+                if (NewShape(parts?.Full ?? s, ppb, labelStyle, style, scale, doc, ref nextId) is not { } full) continue;
+                if (o is null) { page.Add(full); s.CdxId = full.Id; } else Replace(o, full);
+                // O contorno e a sombra antigos não são guardados: saem na limpeza do fim.
+                if (parts?.Shade is { } dark && NewShape(dark, ppb, labelStyle, style, scale, doc, ref nextId) is { } under)
+                {
+                    full.Parent!.Insert(full.Parent.Children.IndexOf(full), under);
+                    shapesBehind.Add(under);
+                }
+                if (s.Filled) shapesBehind.Add(full);
+                if (parts is { } some && NewShape(some.Line, ppb, labelStyle, style, scale, doc, ref nextId) is { } edge)
+                {
+                    full.Parent!.Insert(full.Parent.Children.IndexOf(full) + 1, edge);
+                    shapesBehind.Add(edge);
+                }
+                continue;
+            }
             if (o is not null && s.Kind != ShapeKind.Text && !(o.Tag == ObjGraphic && o.UInt16(PGraphicType, 0) == 5) && StyleBefore(ctx, o) is { } styled && StyleDiffers(s, styled))
             {
                 if (o.Tag == ObjArrow && byId.Values.FirstOrDefault(g => g.Tag == ObjGraphic && g.UInt32(PSupersededBy) == o.Id) is { } oldTwin) oldTwin.Parent?.RemoveChild(oldTwin);
@@ -1485,7 +1754,12 @@ public static class CdxCompat
             }
             if (o is null)
             {
-                if (NewShape(s, ppb, labelStyle, style, scale, doc, ref nextId) is { } created) { page.Add(created); s.CdxId = created.Id; }
+                if (NewShape(s, ppb, labelStyle, style, scale, doc, ref nextId) is { } created)
+                {
+                    page.Add(created);
+                    s.CdxId = created.Id;
+                    if (s.Filled && s.Fill is not null && s.Kind != ShapeKind.Text) shapesBehind.Add(created);
+                }
                 continue;
             }
             if (o.Tag == ObjArrow && s.Kind == ShapeKind.Curve)
@@ -1549,6 +1823,10 @@ public static class CdxCompat
             if (d.Length > 1e-4) Shift(o, d.X * ppb, d.Y * ppb);
         }
 
+        // Um CDX pode ter círculos cheios nossos ou do outro editor; os novos vão para trás das ligações.
+        if (shapesBehind.Count + glowsBehind.Count > 0)
+            SendBehind(doc, [.. shapesBehind, .. doc.Descendants().Where(o => o.Tag == ObjColoredArea), .. glowsBehind]);
+
         // ---- o que foi apagado no HexaDraw sai do arquivo (só os tipos que o HexaDraw mostra)
         var removed = new HashSet<uint>();
         var superseded = new HashSet<uint>(doc.Descendants().Where(o => o.Tag == ObjGraphic && o.UInt32(PSupersededBy) is not null).Select(o => o.Id));
@@ -1593,6 +1871,60 @@ public static class CdxCompat
     }
 
     /// <summary>Gráficos que viram objetos no HexaDraw (os outros ficam guardados intactos).</summary>
+    /// <summary>
+    /// Ordem de desenho: o outro editor desenha as formas por cima das moléculas, a não ser que cada nó, ligação e forma
+    /// tenha o seu número de ordem. Os objetos da lista ficam atrás; os outros mantêm a ordem que tinham.
+    /// </summary>
+    private static void SendBehind(CdxObject doc, List<CdxObject> behind)
+    {
+        var first = behind.ToHashSet();
+        var rest = doc.Descendants().Where(o => o.Tag is ObjNode or ObjBond or ObjText or ObjGraphic or ObjArrow or ObjCurve or ObjColoredArea && !InsideNode(o)
+            && o.Parent?.Tag != ObjNode && !first.Contains(o)).ToList();
+        if (behind.Count + rest.Count > short.MaxValue - 1) return;
+        var order = (short)1;
+        foreach (var o in behind.Concat(rest.OrderBy(o => o.Int16(PZOrder, int.MaxValue)))) o.Set(PZOrder, BitConverter.GetBytes(order++));
+    }
+
+    /// <summary>Círculo de um anel: a elipse que acompanha os átomos, pelos eixos principais deles (redonda num anel regular).</summary>
+    private static CdxObject NewOval(List<Atom> atoms, double k, double ppb, uint id)
+    {
+        double mx = atoms.Average(a => a.X), my = atoms.Average(a => a.Y), sxx = 0, syy = 0, sxy = 0;
+        var center = new Point(mx * ppb, my * ppb);
+        foreach (var x in atoms) { var dx = x.X - mx; var dy = x.Y - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+        sxx /= atoms.Count; syy /= atoms.Count; sxy /= atoms.Count;
+        var tr = (sxx + syy) / 2;
+        var disc = Math.Sqrt(Math.Max(0, (sxx - syy) * (sxx - syy) / 4 + sxy * sxy));
+        var angle = Math.Abs(sxy) < 1e-9 ? (sxx >= syy ? 0 : Math.PI / 2) : Math.Atan2(tr + disc - sxx, sxy);
+        var rx = Math.Sqrt(2 * (tr + disc)) * k * ppb;
+        var ry = Math.Sqrt(2 * Math.Max(0, tr - disc)) * k * ppb;
+        var ax = new Vector(Math.Cos(angle), Math.Sin(angle)) * rx;
+        var ay = new Vector(-Math.Sin(angle), Math.Cos(angle)) * ry;
+        var ext = new Vector(Math.Sqrt(ax.X * ax.X + ay.X * ay.X), Math.Sqrt(ax.Y * ax.Y + ay.Y * ay.Y));
+        var oval = new CdxObject { Tag = ObjGraphic, Id = id };
+        oval.Set(PBox, BoxBytes(center - ext, center + ext));
+        oval.Set(PGraphicType, BitConverter.GetBytes((ushort)4));
+        if (Math.Abs(rx - ry) < 0.5) oval.Set(POvalType, BitConverter.GetBytes((ushort)1));
+        oval.Set(PCenter, P3Bytes(center));
+        oval.Set(PMajor, P3Bytes(center + ax));
+        oval.Set(PMinor, P3Bytes(center + ay));
+        return oval;
+    }
+
+    private static CdxObject NewGlow(Point center, double radius, ushort color, uint id)
+    {
+        var disc = new CdxObject { Tag = ObjGraphic, Id = id };
+        var r = new Vector(radius, radius);
+        disc.Set(PBox, BoxBytes(center - r, center + r));
+        // O fundo cheio usa a cor do traço: o círculo sai de uma cor só.
+        disc.Set(PColor, BitConverter.GetBytes(color));
+        disc.Set(PGraphicType, BitConverter.GetBytes((ushort)4));
+        disc.Set(POvalType, BitConverter.GetBytes((ushort)(OvalCircle | OvalFilled)));
+        disc.Set(PCenter, P3Bytes(center));
+        disc.Set(PMajor, P3Bytes(center + new Vector(radius, 0)));
+        disc.Set(PMinor, P3Bytes(center + new Vector(0, radius)));
+        return disc;
+    }
+
     private static bool Imports(CdxObject g) => g.UInt16(PGraphicType, 0) is 1 or 2 or 3 or 4 or 5 or 6 or 7 && !RadicalDot(g);
 
     /// <summary>
@@ -1759,16 +2091,29 @@ public static class CdxCompat
         return (3, 200);
     }
 
-    private static void UpdateBond(CdxObject bond, Bond b, CdxObject na, CdxObject nb)
+    /// <summary>
+    /// Lado da segunda linha que vai escrito no arquivo: o escolhido e, na ligação dividida por dois anéis, o que a página
+    /// mostra (cada editor escolheria um dos anéis do seu jeito). Nas outras os dois já concordam.
+    /// </summary>
+    private static int? SideToWrite(Molecule mol, Bond b) =>
+        b.Side ?? (b.FlipSide || b.Dashes is 1 or 2 || mol.DrawnDegree(b.A) > 2 && mol.DrawnDegree(b.B) > 2 && mol.SmallestRing(b) is not null ? Drawing.MoleculeRenderer.SideOf(mol, b) : null);
+
+    /// <summary>Tracejado que o formato sabe fazer: o da segunda linha da dupla e o das duas. O resto vai coberto de branco.</summary>
+    private static int NativeDashes(Bond b) => b.Order == 2 && b.Dashes is 2 or 3 ? b.Dashes : 0;
+
+    private static void UpdateBond(CdxObject bond, Bond b, CdxObject na, CdxObject nb, Molecule mol, bool circled)
     {
         bond.Set(PBegin, BitConverter.GetBytes(na.Id));
         bond.Set(PEnd, BitConverter.GetBytes(nb.Id));
-        var order = b.Stereo == BondStereo.Dative ? OrderDative : b.Order switch { 2 => b.Dashes == 2 ? OrderAromatic : OrderDouble, 3 => OrderTriple, _ => OrderSingle };
+        var order = circled ? OrderAromatic : b.Stereo == BondStereo.Dative ? OrderDative : b.Order switch { 2 => OrderDouble, 3 => OrderTriple, _ => OrderSingle };
         if (order == OrderSingle) bond.Remove(POrder); else bond.Set(POrder, BitConverter.GetBytes((ushort)order));
         var display = b.Stereo switch { BondStereo.Dashed => 1, BondStereo.Hash => 3, BondStereo.Bold => 5, BondStereo.Wedge => 6, BondStereo.Wavy => 8, _ => 0 };
+        var dashed = circled ? 0 : NativeDashes(b);
+        if (dashed == 3) display = 1;
+        if (dashed == 0) bond.Remove(PDisplay2); else bond.Set(PDisplay2, BitConverter.GetBytes((ushort)1));
         if (display == 0) bond.Remove(PDisplay); else bond.Set(PDisplay, BitConverter.GetBytes((ushort)display));
-        if (b.Order != 2) bond.Remove(PDoublePos);
-        else if (b.Side is { } side) bond.Set(PDoublePos, BitConverter.GetBytes((ushort)(side | 0x100)));
+        if (b.Order != 2 || circled) bond.Remove(PDoublePos);
+        else if (SideToWrite(mol, b) is { } side) bond.Set(PDoublePos, BitConverter.GetBytes((ushort)(side | 0x100)));
     }
 
     private static CdxObject NewNode(Atom a, Molecule mol, double ppb, (ushort Font, ushort Size) style, ref uint nextId)
@@ -2030,6 +2375,15 @@ public static class CdxCompat
             t.Set(PInterpret, [0]);
             return t;
         }
+        if (s.Kind == ShapeKind.Triangle)
+        {
+            // O formato não tem triângulo: vai como contorno fechado de três lados retos, com o mesmo traço e fundo.
+            s = new Shape
+            {
+                Kind = ShapeKind.Curve, X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Text = "0.5,0;0.5,0;1,1;1,1;1,1;0,1;0,1;0,1;0.5,0;0.5,0",
+                Align = MoleculeRenderer.CurveClosed, Filled = s.Filled, Fill = s.Fill, Color = s.Color, Width = s.Width, Dashed = s.Dashed,
+            };
+        }
         if (s.Kind == ShapeKind.Curve)
         {
             // Curva livre: Bézier com um controle repetido antes do começo e depois do fim, como no formato.
@@ -2051,15 +2405,15 @@ public static class CdxCompat
             var half = (s.Align & MoleculeRenderer.CurveHalf) != 0;
             if ((s.Align & MoleculeRenderer.CurveHeadEnd) != 0) curve.Set(PHeadStyle, BitConverter.GetBytes((short)(half ? 3 : 2)));
             if ((s.Align & MoleculeRenderer.CurveHeadStart) != 0) curve.Set(PTailOwn, BitConverter.GetBytes((short)(half ? 3 : 2)));
-            var curveType = ((s.Align & MoleculeRenderer.CurveClosed) != 0 ? 1 : 0) | (s.Dashed ? 2 : 0) | ((s.Width ?? 1) >= 1.5 ? 4 : 0)
+            var curveType = ((s.Align & MoleculeRenderer.CurveClosed) != 0 ? 1 : 0) | (s.Dashed ? 2 : 0) | (s.CdxId is not null && (s.Width ?? 1) >= 1.5 ? 4 : 0)
                 | ((s.Align & MoleculeRenderer.CurveHeadEnd) != 0 ? (half ? 0x20 : 8) : 0) | ((s.Align & MoleculeRenderer.CurveHeadStart) != 0 ? (half ? 0x40 : 0x10) : 0)
                 | (s.Filled && (s.Align & MoleculeRenderer.CurveClosed) != 0 ? 0x80 : 0);
             if (curveType != 0) curve.Set(PCurveType, BitConverter.GetBytes((ushort)curveType));
+            if ((curveType & 4) == 0) SetWidth(curve, 0x0807, s.Width, style.LineWidth / Drawing.DrawingStyle.Pt * scale);
             if ((s.Align & MoleculeRenderer.CurveClosed) != 0) curve.Set(PClosed, []);
             if (s.Filled && s.Fill is not null && (s.Align & MoleculeRenderer.CurveClosed) != 0)
             {
                 curve.Set(PFillType, BitConverter.GetBytes((short)2));
-                curve.Set(PBackColor, BitConverter.GetBytes(ColorIndex(doc, s.Fill)));
             }
             var raw = new List<byte>(BitConverter.GetBytes((ushort)cp.Count));
             foreach (var p in cp) { raw.AddRange(BitConverter.GetBytes(Fixed(p.Y))); raw.AddRange(BitConverter.GetBytes(Fixed(p.X))); }
@@ -2094,9 +2448,12 @@ public static class CdxCompat
         var a = new Point(s.X1 * ppb, s.Y1 * ppb);
         var b = new Point(s.X2 * ppb, s.Y2 * ppb);
         g.Set(PBox, kind == 1 ? RawBox(a, b) : BoxBytes(new Point(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y)), new Point(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y))));
+        // A sombra cai para o lado do segundo ponto da caixa: do canto de cima para o de baixo ela ia para a esquerda.
+        if (s.Shadow && kind is 3 or 4) g.Set(PBox, RawBox(new Point(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)), new Point(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y))));
         g.Set(PGraphicType, BitConverter.GetBytes((ushort)kind));
         // Contorno em negrito (2 vezes) tem marca própria no formato; outra grossura vai como medida do objeto.
-        var bold = Math.Abs((s.Width ?? 1) - 2) < 0.02;
+        // A marca do outro editor é mais grossa que o dobro: o contorno feito aqui vai com a medida certa.
+        var bold = s.CdxId is not null && Math.Abs((s.Width ?? 1) - 2) < 0.02;
         if (!bold) SetWidth(g, 0x0807, s.Width, style.LineWidth / Drawing.DrawingStyle.Pt * scale);
         var filled = s.Filled && s.Fill is not null;
         if (kind == 3)
@@ -2119,7 +2476,6 @@ public static class CdxCompat
             var line = (s.Dashed ? 1 : 0) | (bold ? 2 : 0) | (s.Wavy ? 4 : 0);
             if (line != 0) g.Set(PLineType, BitConverter.GetBytes((ushort)line));
         }
-        if (filled) g.Set(PBackColor, BitConverter.GetBytes(ColorIndex(doc, s.Fill)));
         return g;
     }
 
@@ -2248,8 +2604,26 @@ public static class CdxCompat
         return null;
     }
 
+    /// <summary>
+    /// Cor sem transparência. O CDX não tem canal alfa: a cor translúcida (do fundo de um anel ou do preenchimento de
+    /// uma forma) é misturada com o branco da página, que é como ela aparece aqui na tela — assim o outro editor
+    /// mostra a mesma cor.
+    /// </summary>
+    internal static string? Opaque(string? color)
+    {
+        if (color is not { Length: 9 } || color[0] != '#') return color;
+        try
+        {
+            var a = Convert.ToInt32(color.Substring(1, 2), 16) / 255.0;
+            string Mix(int at) => ((int)Math.Round(Convert.ToInt32(color.Substring(at, 2), 16) * a + 255 * (1 - a))).ToString("X2");
+            return "#" + Mix(3) + Mix(5) + Mix(7);
+        }
+        catch { return color; }
+    }
+
     private static ushort ColorIndex(CdxObject doc, string? color)
     {
+        color = Opaque(color);
         if (color is null) return 0;
         var ctx = new Context(doc, HexaPointsPerBond);
         var i = ctx.Colors.FindIndex(c => c.Equals(color, StringComparison.OrdinalIgnoreCase));

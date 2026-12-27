@@ -69,6 +69,14 @@ public sealed class CdxObject
         Touch();
     }
 
+    /// <summary>Põe o filho num lugar certo da ordem de desenho (o que vem antes fica atrás no outro editor).</summary>
+    public void Insert(int index, CdxObject child)
+    {
+        child.Parent = this;
+        Children.Insert(Math.Clamp(index, 0, Children.Count), child);
+        Touch();
+    }
+
     public bool RemoveChild(CdxObject child)
     {
         if (!Children.Remove(child)) return false;
