@@ -169,6 +169,8 @@ public sealed partial class MoleculeCanvas : Canvas
 
     /// <summary>Forma desenhada pela ferramenta de formas, e se leva sombra e preenchimento.</summary>
     public ShapeKind ShapeKind { get; set; } = ShapeKind.Rectangle;
+    /// <summary>Proporção travada das formas novas (largura e altura); null = livre.</summary>
+    public (double W, double H)? ShapeProportion { get; set; }
     public bool ShapeShadow { get; set; }
     public bool ShapeFilled { get; set; }
     public string? ShapeBelow { get; set; }
@@ -1575,7 +1577,8 @@ public sealed partial class MoleculeCanvas : Canvas
                     var h = Math.Abs(shape.Y2 - shape.Y1) * cm;
                     var size = ShapeKind == ShapeKind.Line
                         ? string.Format(CultureInfo.CurrentCulture, "{0:0.0} cm", Math.Sqrt(w * w + h * h))
-                        : string.Format(CultureInfo.CurrentCulture, "{0:0.0} × {1:0.0} cm", w, h);
+                        : string.Format(CultureInfo.CurrentCulture, "{0:0.0} × {1:0.0} cm", w, h)
+                            + (ShapeProportion is { } locked && ShapeRatio.Applies(ShapeKind) && (Keyboard.Modifiers & ModifierKeys.Shift) == 0 ? $" ({ShapeRatio.Text(locked)})" : "");
                     DrawAngleLabel(dc, size, S(_current), accent, ppd);
                     break;
                 }
@@ -1700,14 +1703,18 @@ public sealed partial class MoleculeCanvas : Canvas
         dc.Pop();
     }
 
-    /// <summary>Forma nova do clique até <paramref name="end"/>; com Shift, quadrado ou círculo.</summary>
+    /// <summary>Forma nova do clique até <paramref name="end"/>; na proporção escolhida (com Shift, 1:1).</summary>
     private Shape NewShape(Point end)
     {
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && ShapeKind != ShapeKind.Line)
+        // A chave tem a largura presa à altura, como no formato CDX: arrastar dá o tamanho e o lado.
+        if (ShapeKind == ShapeKind.Brace)
+            end = new Point(_down.X + (end.X < _down.X ? -1 : 1) * MoleculeRenderer.BraceWidth(Math.Abs(end.Y - _down.Y)), end.Y);
+        else if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && ShapeKind != ShapeKind.Line)
         {
             var side = Math.Max(Math.Abs(end.X - _down.X), Math.Abs(end.Y - _down.Y));
             end = new Point(_down.X + Math.Sign(end.X - _down.X + 1e-9) * side, _down.Y + Math.Sign(end.Y - _down.Y + 1e-9) * side);
         }
+        else if (ShapeProportion is { } p && ShapeRatio.Applies(ShapeKind)) end = ShapeRatio.Fit(_down, end, p.W / p.H);
         var open = ShapeKind is ShapeKind.Brackets or ShapeKind.Parens or ShapeKind.Brace;
         return new Shape { Kind = ShapeKind, X1 = _down.X, Y1 = _down.Y, X2 = end.X, Y2 = end.Y, Shadow = ShapeShadow && !open, Filled = ShapeFilled && !open, Below = open ? ShapeBelow : null, Above = open ? ShapeAbove : null };
     }

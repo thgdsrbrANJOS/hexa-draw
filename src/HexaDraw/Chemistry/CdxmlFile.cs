@@ -49,6 +49,9 @@ public static class CdxmlFile
             return new XAttribute("color", (palette.IndexOf(c) + 2).ToString(CultureInfo.InvariantCulture));
         }
 
+        // Grossura própria da forma, quando não é a do estilo.
+        XAttribute? OwnWidth(Shape s) => s.Width is { } w && Math.Abs(w - 1) > 0.02 ? new XAttribute("LineWidth", N(Pt(style.LineWidth * w))) : null;
+
         var page = new XElement("page", new XAttribute("id", (++id).ToString()));
         var ids = new Dictionary<Atom, uint>();
         using (mol.Indexed())
@@ -147,7 +150,8 @@ public static class CdxmlFile
                     new XAttribute("BoundingBox", $"{N(from.X * ppb)} {N(from.Y * ppb)} {N(to.X * ppb)} {N(to.Y * ppb)}"), Color("#FFFFFF"),
                     new XAttribute("GraphicType", "Line"), Drawing.MoleculeRenderer.WideCover(style) ? new XAttribute("LineType", "Bold") : null));
 
-        foreach (var s in mol.Shapes)
+        // O texto dos colchetes (n, ‡) vai como legenda ao lado, como no CDX.
+        foreach (var s in mol.Shapes.SelectMany(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens ? [s, .. MoleculeRenderer.EnclosureTexts(s, style)] : new[] { s }))
         {
             if (s.Kind == ShapeKind.Text && !string.IsNullOrEmpty(s.Text))
             {
@@ -169,16 +173,41 @@ public static class CdxmlFile
                 }
                 page.Add(t);
             }
+            else if (s.Kind is ShapeKind.Brackets or ShapeKind.Parens or ShapeKind.Brace)
+            {
+                // Par: a caixa toda. Avulso e chave: só a espinha, girada com a forma.
+                var alone = s.Kind == ShapeKind.Brace || s.Half;
+                var r = s.Rect;
+                var turn = (s.Rotation + 90) * Math.PI / 180;
+                Point mid = new(r.X + r.Width / 2, r.Y + r.Height / 2), from = r.TopLeft, to = r.BottomRight;
+                if (alone) { var axis = new Vector(Math.Cos(turn), Math.Sin(turn)) * (r.Height / 2); (from, to) = (mid - axis, mid + axis); }
+                page.Add(new XElement("graphic", new XAttribute("id", (++id).ToString()),
+                    new XAttribute("BoundingBox", $"{N(from.X * ppb)} {N(from.Y * ppb)} {N(to.X * ppb)} {N(to.Y * ppb)}"), Color(s.Color), OwnWidth(s),
+                    new XAttribute("GraphicType", "Bracket"),
+                    new XAttribute("BracketType", (s.Kind == ShapeKind.Brace ? "Curly" : s.Kind == ShapeKind.Parens ? "Round" : "Square") + (alone ? "" : "Pair"))));
+            }
+            else if (s.Kind == ShapeKind.Line && !s.Wavy && OwnWidth(s) is { } thick)
+            {
+                // Linha com grossura própria: objeto de seta sem ponta, que guarda a medida. O tracejado conta a partir da ponta.
+                var (from, to) = s.Dashed ? (new Point(s.X2, s.Y2), new Point(s.X1, s.Y1)) : (new Point(s.X1, s.Y1), new Point(s.X2, s.Y2));
+                page.Add(new XElement("arrow", new XAttribute("id", (++id).ToString()), Color(s.Color), thick,
+                    new XAttribute("FillType", "None"), new XAttribute("ArrowheadType", "Solid"), s.Dashed ? new XAttribute("LineType", "Dashed") : null,
+                    new XAttribute("Head3D", $"{N(to.X * ppb)} {N(to.Y * ppb)} 0"), new XAttribute("Tail3D", $"{N(from.X * ppb)} {N(from.Y * ppb)} 0")));
+            }
             else if (s.Kind is ShapeKind.Line or ShapeKind.Rectangle or ShapeKind.RoundedRectangle or ShapeKind.Ellipse && Math.Abs(s.Rotation) < 0.01)
             {
                 var look = new List<string>();
                 if (s.Kind == ShapeKind.RoundedRectangle) look.Add("RoundEdge");
+                var oval = s.Kind == ShapeKind.Ellipse;
+                double cx = (s.X1 + s.X2) / 2 * ppb, cy = (s.Y1 + s.Y2) / 2 * ppb, rx = Math.Abs(s.X2 - s.X1) / 2 * ppb, ry = Math.Abs(s.Y2 - s.Y1) / 2 * ppb;
+                if (oval && Math.Abs(rx - ry) < 0.25) look.Add("Circle");
                 if (s.Dashed) look.Add("Dashed");
-                if (s.Width >= 2) look.Add("Bold");
+                if (s.Wavy) look.Add("Wavy");
                 page.Add(new XElement("graphic", new XAttribute("id", (++id).ToString()),
-                    new XAttribute("BoundingBox", $"{N(s.X1 * ppb)} {N(s.Y1 * ppb)} {N(s.X2 * ppb)} {N(s.Y2 * ppb)}"), Color(s.Color),
+                    new XAttribute("BoundingBox", $"{N(s.X1 * ppb)} {N(s.Y1 * ppb)} {N(s.X2 * ppb)} {N(s.Y2 * ppb)}"), Color(s.Color), OwnWidth(s),
                     new XAttribute("GraphicType", s.Kind switch { ShapeKind.Line => "Line", ShapeKind.Ellipse => "Oval", _ => "Rectangle" }),
-                    look.Count == 0 ? null : new XAttribute(s.Kind switch { ShapeKind.Line => "LineType", ShapeKind.Ellipse => "OvalType", _ => "RectangleType" }, string.Join(' ', look))));
+                    look.Count == 0 ? null : new XAttribute(s.Kind switch { ShapeKind.Line => "LineType", ShapeKind.Ellipse => "OvalType", _ => "RectangleType" }, string.Join(' ', look)),
+                    oval ? new XAttribute("Center3D", $"{N(cx)} {N(cy)} 0") : null, oval ? new XAttribute("MajorAxisEnd3D", $"{N(cx + rx)} {N(cy)} 0") : null, oval ? new XAttribute("MinorAxisEnd3D", $"{N(cx)} {N(cy + ry)} 0") : null));
             }
         }
 
@@ -345,6 +374,14 @@ public static class CdxmlFile
             return $"#{Part("r"):X2}{Part("g"):X2}{Part("b"):X2}";
         }).ToList();
         // 0 é preto e 1 é branco; a tabela começa no 2. Preto é a cor de costume da página: fica sem cor escolhida.
+        double Measure(XElement e, string name, double usual) => double.TryParse((string?)e.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : usual;
+        var line = Measure(root, "LineWidth", 0.6);
+        // Grossura do objeto em vezes a linha do documento: em negrito ou com medida própria.
+        double? WidthOf(XElement e, bool bold)
+        {
+            var own = bold ? Measure(e, "BoldWidth", Measure(root, "BoldWidth", 2)) : Measure(e, "LineWidth", line);
+            return Math.Abs(own / line - 1) > 0.02 ? own / line : null;
+        }
         string? ColorOf(XElement e) => int.TryParse((string?)e.Attribute("color"), out var c) && c >= 2 && c - 2 < colors.Count && colors[c - 2] != "#000000" ? colors[c - 2] : null;
 
         var byId = new Dictionary<string, Atom>();
@@ -471,10 +508,26 @@ public static class CdxmlFile
                 "Line" => ShapeKind.Line,
                 "Rectangle" => look.Contains("RoundEdge") ? ShapeKind.RoundedRectangle : ShapeKind.Rectangle,
                 "Oval" => ShapeKind.Ellipse,
-                "Bracket" => (string?)g.Attribute("BracketType") is "SquarePair" ? ShapeKind.Brackets : (string?)g.Attribute("BracketType") is "RoundPair" ? ShapeKind.Parens : (ShapeKind?)null,
+                "Bracket" => (string?)g.Attribute("BracketType") is "SquarePair" ? ShapeKind.Brackets : (string?)g.Attribute("BracketType") is "RoundPair" ? ShapeKind.Parens : (string?)g.Attribute("BracketType") is "Square" or "Round" or "Curly" or "CurlyPair" ? ShapeKind.Brace : (ShapeKind?)null,
                 _ => null,
             };
             if (shape is not { } kind) continue;
+            if (kind == ShapeKind.Brace)
+            {
+                // Chave, colchete e parêntese avulsos: a caixa é a espinha. O par de chaves vira duas formas.
+                var type = (string?)g.Attribute("BracketType");
+                var ends = type == "CurlyPair"
+                    ? new[] { (new Point(Math.Min(x1, x2), Math.Max(y1, y2)), new Point(Math.Min(x1, x2), Math.Min(y1, y2))), (new Point(Math.Max(x1, x2), Math.Min(y1, y2)), new Point(Math.Max(x1, x2), Math.Max(y1, y2))) }
+                    : [(new Point(x1, y1), new Point(x2, y2))];
+                foreach (var (from, to) in ends)
+                {
+                    var one = CdxCompat.BracketShape(from, to, type switch { "Square" => 3, "Round" => 5, _ => 4 }, ColorOf(g), 0);
+                    one.CdxId = null;
+                    one.Width = WidthOf(g, bold: false);
+                    mol.Shapes.Add(one);
+                }
+                continue;
+            }
             if (kind == ShapeKind.Line && (string?)g.Attribute("ArrowType") is { } arrowType and not "NoHead")
             {
                 // A caixa da linha com ponta guarda primeiro a ponta e depois a cauda.
@@ -489,11 +542,23 @@ public static class CdxmlFile
             mol.Shapes.Add(new Shape
             {
                 Kind = kind, X1 = frame.Item1, Y1 = frame.Item2, X2 = frame.Item3, Y2 = frame.Item4, Color = ColorOf(g),
-                Dashed = look.Contains("Dashed"), Width = look.Contains("Bold") ? 2 : null,
+                Dashed = look.Contains("Dashed"), Wavy = kind == ShapeKind.Line && look.Contains("Wavy"), Width = WidthOf(g, look.Contains("Bold")),
             });
         }
         Drawing.MoleculeRenderer.AbsorbCovers(mol, DrawingStyle.Acs1996, withId: false);
-        foreach (var e in root.Descendants("arrow")) if (ReadArrow(e, ppb, ColorOf(e)) is { } arrow) mol.Arrows.Add(arrow);
+        foreach (var e in root.Descendants("arrow"))
+        {
+            // Sem ponta nenhuma e reta: é uma linha.
+            if ((string?)e.Attribute("ArrowheadHead") is null or "None" or "Unspecified" && (string?)e.Attribute("ArrowheadTail") is null or "None" or "Unspecified" && e.Attribute("AngularSize") is null
+                && Numbers((string?)e.Attribute("Head3D")) is { Length: >= 2 } h && Numbers((string?)e.Attribute("Tail3D")) is { Length: >= 2 } t)
+            {
+                var look = ((string?)e.Attribute("LineType") ?? "").Split(' ');
+                var (from, to) = look.Contains("Dashed") ? (h, t) : (t, h);
+                mol.Shapes.Add(new Shape { Kind = ShapeKind.Line, X1 = from[0] / ppb, Y1 = from[1] / ppb, X2 = to[0] / ppb, Y2 = to[1] / ppb, Color = ColorOf(e), Dashed = look.Contains("Dashed"), Width = WidthOf(e, look.Contains("Bold")) });
+                continue;
+            }
+            if (ReadArrow(e, ppb, ColorOf(e)) is { } arrow) mol.Arrows.Add(arrow);
+        }
         return mol;
     }
 

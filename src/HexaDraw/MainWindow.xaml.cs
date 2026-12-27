@@ -842,6 +842,7 @@ public partial class MainWindow : Window
     private void SyncCanvasOptions(MoleculeCanvas c)
     {
         c.ShapeKind = _shapePicker.Kind;
+        c.ShapeProportion = _shapePicker.Proportion;
         c.ShapeShadow = _shapePicker.Shadow;
         c.ShapeFilled = _shapePicker.Filled;
         c.ShapeBelow = _shapePicker.Below;

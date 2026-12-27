@@ -268,6 +268,9 @@ public partial class App : Application
     /// Tela de abertura no estilo do Veenna Core: cartão com o logo, o nome, uma barra fina de progresso e a etapa
     /// atual. A barra mostra quanto do pré-carregamento já foi feito.
     /// </summary>
+    /// <summary>A tela de abertura, que também é a janela que aparece na barra de tarefas enquanto o programa volta de uma atualização.</summary>
+    internal Window SplashForTest() => CreateSplash(out _, out _);
+
     private Window CreateSplash(out Action<string> setStatus, out Action<double> setProgress)
     {
         var accent = (Brush)FindResource("B.Accent");
@@ -322,7 +325,7 @@ public partial class App : Application
             Width = 492, Height = 272, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterScreen, ShowInTaskbar = true, Topmost = true,
             AllowsTransparency = true, Background = Brushes.Transparent, Title = "HexaDraw",
-            Icon = new BitmapImage(new Uri("pack://application:,,,/Assets/hexadraw.ico")),
+            Icon = WindowFit.AppIcon,
             Content = new Border
             {
                 CornerRadius = new CornerRadius(14), Background = (Brush)FindResource("B.Window"),

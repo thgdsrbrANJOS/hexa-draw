@@ -70,6 +70,7 @@ public sealed class SetupWindow : Window
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = true;
+        Icon = WindowFit.AppIcon;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         UseLayoutRounding = true;
         SetResourceReference(BackgroundProperty, "B.Window");

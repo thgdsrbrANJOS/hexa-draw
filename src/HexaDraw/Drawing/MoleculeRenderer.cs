@@ -1067,26 +1067,27 @@ public static partial class MoleculeRenderer
         // Tracejado (linhas, contornos e curvas tracejados do CDX).
         // Medidas do formato CDX: traço e vão do tamanho do espaçamento do tracejado do estilo; na linha, com pontas redondas.
         var contour = s.Kind is ShapeKind.Rectangle or ShapeKind.RoundedRectangle or ShapeKind.Ellipse;
-        if (s.Dashed && contour)
-        {
-            stroke.DashStyle = new DashStyle([style.HashSpacing / stroke.Thickness, style.HashSpacing / stroke.Thickness], 0);
-            stroke.DashCap = stroke.StartLineCap = stroke.EndLineCap = PenLineCap.Flat;
-        }
+        if (s.Dashed && contour) stroke.StartLineCap = stroke.EndLineCap = PenLineCap.Flat;
         else if (s.Dashed)
         {
             var dash = Math.Max(0.05, style.HashSpacing / stroke.Thickness - 1);
             stroke.DashStyle = new DashStyle([dash, 2 * style.HashSpacing / stroke.Thickness - dash], 0);
             stroke.DashCap = PenLineCap.Round;
         }
-        // O canto cresce com a linha própria da forma, mas não com o contorno em negrito (o dobro da linha do estilo).
-        var corner = s.Width is { } own && Math.Abs(own - 2) < 0.01 ? style.LineWidth : stroke.Thickness;
-        Geometry geometry = s.Kind switch
+        // O canto cresce com a linha própria da forma, mas não com o contorno em negrito do arquivo.
+        var corner = s.CdxId is not null && s.Width is { } own && Math.Abs(own - style.BoldWidth / style.LineWidth) < 0.02 ? style.LineWidth : stroke.Thickness;
+        // Molduras tracejadas: os pontos do contorno, a partir de onde o primeiro traço começa.
+        var ring = !s.Dashed ? null : s.Kind switch
         {
-            ShapeKind.Line when s.Wavy => WavyLine(new Point(s.X1 * k, s.Y1 * k), new Point(s.X2 * k, s.Y2 * k), k),
-            ShapeKind.Ellipse when s.Dashed => DashedOval(r, style.HashSpacing),
+            ShapeKind.Ellipse => DashedOval(r),
+            ShapeKind.Rectangle => [r.TopLeft, r.BottomLeft, r.BottomRight, r.TopRight],
+            ShapeKind.RoundedRectangle => DashedRounded(r, Corner(r, corner)),
+            _ => (List<Point>?)null,
+        };
+        Geometry geometry = ring is not null ? Outline(ring) : s.Kind switch
+        {
+            ShapeKind.Line when s.Wavy => WavyLine(new Point(s.X1 * k, s.Y1 * k), new Point(s.X2 * k, s.Y2 * k), style.BoldWidth / 2),
             ShapeKind.Ellipse => new EllipseGeometry(r),
-            ShapeKind.Rectangle when s.Dashed => DashedFrame(r),
-            ShapeKind.RoundedRectangle when s.Dashed => DashedRounded(r, Corner(r, corner), style.HashSpacing),
             ShapeKind.RoundedRectangle => new RectangleGeometry(r, Corner(r, corner), Corner(r, corner)),
             ShapeKind.Line => new LineGeometry(new Point(s.X1 * k, s.Y1 * k), new Point(s.X2 * k, s.Y2 * k)),
             ShapeKind.Triangle => Triangle(r),
@@ -1116,7 +1117,7 @@ public static partial class MoleculeRenderer
             // Tracejado vira contorno preenchido: com a caneta tracejada o WPF conta a origem nos limites do desenho
             // (a moldura do objeto crescia até o canto da página).
             if (!open && fill is not null) dc.DrawGeometry(fill, null, geometry);
-            dc.DrawGeometry(stroke.Brush, null, geometry.GetWidenedPathGeometry(stroke));
+            dc.DrawGeometry(stroke.Brush, null, (ring is null ? geometry : Dashes(ring, style.HashSpacing)).GetWidenedPathGeometry(stroke));
         }
         else dc.DrawGeometry(open ? null : fill, stroke, geometry);
         if (s.Shadow && s.ShadowStyle == ShadowStyle.Inner) DrawShadow(dc, s, geometry, stroke.Thickness, k);
@@ -1186,7 +1187,11 @@ public static partial class MoleculeRenderer
     public const int CurveHeadEnd = 1, CurveHeadStart = 2, CurveHalf = 4, CurveClosed = 8;
 
     /// <summary>Linha ondulada (ligação ou linha "wavy" do CDX): meia-ondas ao longo do segmento.</summary>
-    private static Geometry WavyLine(Point a, Point b, double k)
+    /// <summary>
+    /// Linha ondulada como o formato CDX a desenha: quartos de círculo com raio de metade da largura do negrito, em número
+    /// inteiro; a primeira onda desce numa linha da esquerda para a direita.
+    /// </summary>
+    private static Geometry WavyLine(Point a, Point b, double radius)
     {
         var d = b - a;
         var len = d.Length;
@@ -1194,17 +1199,17 @@ public static partial class MoleculeRenderer
         if (len < 1e-6) { g.Freeze(); return g; }
         var u = d / len;
         var n = new Vector(-u.Y, u.X);
-        var waves = Math.Max(2, (int)Math.Round(len / (k * 0.16)));
-        var step = len / waves;
-        var amp = k * 0.07;
+        var quarters = Math.Max(1, (int)Math.Round(len / radius));
+        var step = len / Math.Max(2, 2 * (int)Math.Round(len / radius / 2, MidpointRounding.AwayFromZero));
+        Point At(double along, double side) => a + u * (along * step) + n * (side * radius);
         using (var c = g.Open())
         {
             c.BeginFigure(a, false, false);
-            for (var i = 0; i < waves; i++)
+            for (var i = 0; i < quarters; i++)
             {
-                var p0 = a + u * (i * step);
-                var side = i % 2 == 0 ? 1 : -1;
-                c.BezierTo(p0 + u * (step * 0.3) + n * (amp * side * 1.3), p0 + u * (step * 0.7) + n * (amp * side * 1.3), p0 + u * step, true, true);
+                var side = i % 4 < 2 ? 1 : -1;
+                if (i % 2 == 0) c.BezierTo(At(i, side * Kappa), At(i + 1 - Kappa, side), At(i + 1, side), true, true);
+                else c.BezierTo(At(i + Kappa, side), At(i + 1, side * Kappa), At(i + 1, 0), true, true);
             }
         }
         g.Freeze();
@@ -1359,17 +1364,56 @@ public static partial class MoleculeRenderer
     // no desenho feito aqui e no que veio de um arquivo.
     private static double Corner(Rect r, double stroke) => Math.Min(6 * stroke, Math.Min(r.Width, r.Height) / 2);
 
-    // Nas molduras curvas o primeiro traço começa um pouco antes do ponto de partida (0,578 do espaçamento do tracejado).
-    private const double DashLead = 0.578;
+    private const double Kappa = 0.5522847498;   // quarto de círculo em curva de Bézier
 
-    /// <summary>Retângulo tracejado como o formato CDX o percorre: do canto de cima à esquerda para baixo.</summary>
-    private static Geometry DashedFrame(Rect r) => Outline([r.TopLeft, r.BottomLeft, r.BottomRight, r.TopRight]);
+    /// <summary>
+    /// Nas molduras curvas o primeiro traço começa um passo antes do lado esquerdo. O passo vem da divisão do quarto de
+    /// círculo em 2, 4, 8… cordas, até cada uma se afastar menos de 0,048 pt do arco; só depende do raio.
+    /// </summary>
+    private static double DashLead(double radius)
+    {
+        var n = 2;
+        while (n < 1024 && radius / DrawingStyle.Pt * Math.Pow(Math.PI / 2 / n, 2) / 8 > 0.048) n *= 2;
+        double t = 1.0 / n, u = 1 - t;
+        return Math.Atan2(3 * u * u * t * Kappa + 3 * u * t * t + t * t * t, u * u * u + 3 * u * u * t + 3 * u * t * t * Kappa);
+    }
+
+    /// <summary>
+    /// Os traços de um contorno fechado, um a um: traço e vão com a medida exata, e o último cortado onde a volta acaba. O
+    /// tracejado do WPF estica o padrão para caber um número inteiro de traços, e a posição não bateria com a do formato CDX.
+    /// </summary>
+    private static StreamGeometry Dashes(List<Point> ring, double size)
+    {
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            var on = true;
+            var left = size;
+            var at = ring[0];
+            if (size > 1e-6) c.BeginFigure(at, false, false);
+            for (var i = 1; i <= ring.Count && size > 1e-6; i++)
+            {
+                var to = ring[i % ring.Count];
+                while ((to - at).Length is var rest && rest > left)
+                {
+                    at += (to - at) * (left / rest);
+                    if (on) c.LineTo(at, true, true); else c.BeginFigure(at, false, false);
+                    (on, left) = (!on, size);
+                }
+                left -= (to - at).Length;
+                at = to;
+                if (on) c.LineTo(at, true, true);
+            }
+        }
+        g.Freeze();
+        return g;
+    }
 
     /// <summary>Retângulo arredondado tracejado: do fim do canto de baixo à esquerda para cima, no sentido horário.</summary>
-    private static Geometry DashedRounded(Rect r, double radius, double spacing)
+    private static List<Point> DashedRounded(Rect r, double radius)
     {
-        if (radius < 1e-6) return DashedFrame(r);
-        var lead = Math.Min(DashLead * spacing / radius, Math.PI / 2);
+        if (radius < 1e-6) return [r.TopLeft, r.BottomLeft, r.BottomRight, r.TopRight];
+        var lead = DashLead(radius);
         var pts = new List<Point>();
         void Arc(Point c, double from, double to)
         {
@@ -1382,15 +1426,15 @@ public static partial class MoleculeRenderer
         Arc(new Point(r.Right - radius, r.Top + radius), 3 * q, 4 * q);
         Arc(new Point(r.Right - radius, r.Bottom - radius), 0, q);
         Arc(corner, q, 2 * q - lead);
-        return Outline(pts);
+        return pts;
     }
 
     /// <summary>Elipse tracejada: do lado esquerdo para baixo.</summary>
-    private static Geometry DashedOval(Rect r, double spacing)
+    private static List<Point> DashedOval(Rect r)
     {
         double a = r.Width / 2, b = r.Height / 2;
-        var start = Math.PI + (b > 1e-6 ? DashLead * spacing / b : 0);
-        return Outline([.. Enumerable.Range(0, 240).Select(i => start - 2 * Math.PI * i / 240).Select(t => new Point(r.X + a + a * Math.Cos(t), r.Y + b + b * Math.Sin(t)))]);
+        var start = Math.PI + DashLead(Math.Max(a, b));
+        return [.. Enumerable.Range(0, 240).Select(i => start - 2 * Math.PI * i / 240).Select(t => new Point(r.X + a + a * Math.Cos(t), r.Y + b + b * Math.Sin(t)))];
     }
 
     private static StreamGeometry Outline(IReadOnlyList<Point> pts)
@@ -1407,24 +1451,36 @@ public static partial class MoleculeRenderer
 
     private static bool IsOpenShape(Shape s) => s.Kind is ShapeKind.Line or ShapeKind.Brackets or ShapeKind.Parens or ShapeKind.Brace;
 
-    /// <summary>Chave "}" na caixa da forma: as pontas à esquerda e o bico no meio da direita; arrastar muda altura e largura.</summary>
+    /// <summary>Largura da chave de costume para a altura dela, a mesma do formato CDX, que não guarda outra.</summary>
+    public static double BraceWidth(double height) => 0.1445 * height;
+
+    /// <summary>
+    /// Pontos de Bézier da chave "}" na caixa da forma: as pontas à esquerda, a espinha no meio e o bico à direita, com
+    /// quartos de círculo (de elipse, numa chave mais larga que a de costume).
+    /// </summary>
+    internal static List<Point> BracePoints(Rect r)
+    {
+        double x0 = r.Left, x1 = r.Left + r.Width / 2, x2 = r.Right, cy = r.Top + r.Height / 2;
+        double w = r.Width / 2, h = Math.Min(w, r.Height / 4);
+        var p = new List<Point> { new(x0, r.Top) };
+        void Line(double toY) { var a = p[^1]; var b = new Point(x1, toY); p.AddRange([a + (b - a) / 3, a + (b - a) * 2 / 3, b]); }
+        p.AddRange([new(x0 + w * Kappa, r.Top), new(x1, r.Top + h * (1 - Kappa)), new(x1, r.Top + h)]);
+        Line(cy - h);
+        p.AddRange([new(x1, cy - h * (1 - Kappa)), new(x2 - w * Kappa, cy), new(x2, cy)]);
+        p.AddRange([new(x2 - w * Kappa, cy), new(x1, cy + h * (1 - Kappa)), new(x1, cy + h)]);
+        Line(r.Bottom - h);
+        p.AddRange([new(x1, r.Bottom - h * (1 - Kappa)), new(x0 + w * Kappa, r.Bottom), new(x0, r.Bottom)]);
+        return p;
+    }
+
     private static Geometry Brace(Rect r)
     {
         var g = new StreamGeometry();
-        var x0 = r.Left;
-        var x1 = r.Left + r.Width / 2;
-        var x2 = r.Right;
-        var cy = r.Top + r.Height / 2;
-        var a = Math.Min(r.Width * 0.6, r.Height * 0.12);
+        var p = BracePoints(r);
         using (var c = g.Open())
         {
-            c.BeginFigure(new Point(x0, r.Top), false, false);
-            c.BezierTo(new Point(x1, r.Top), new Point(x1, r.Top), new Point(x1, r.Top + a), true, true);
-            c.LineTo(new Point(x1, cy - a), true, true);
-            c.BezierTo(new Point(x1, cy), new Point(x1, cy), new Point(x2, cy), true, true);
-            c.BezierTo(new Point(x1, cy), new Point(x1, cy), new Point(x1, cy + a), true, true);
-            c.LineTo(new Point(x1, r.Bottom - a), true, true);
-            c.BezierTo(new Point(x1, r.Bottom), new Point(x1, r.Bottom), new Point(x0, r.Bottom), true, true);
+            c.BeginFigure(p[0], false, false);
+            c.PolyBezierTo(p.Skip(1).ToList(), true, true);
         }
         g.Freeze();
         return g;

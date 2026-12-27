@@ -31,6 +31,7 @@ public sealed class UpdateWindow : Window
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
+        Icon = WindowFit.AppIcon;
         Topmost = false;
         Width = 460;
         SizeToContent = SizeToContent.Height;

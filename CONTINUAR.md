@@ -14,8 +14,8 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 | Item | Estado |
 |---|---|
-| Versão no código | 1.12.4 |
-| Versão publicada | 1.12.4 (Latest). A 1.12.3 continua disponível; 1.12.2 e 1.12.0 estão como rascunho |
+| Versão no código | 1.12.5 |
+| Versão publicada | 1.12.5 (Latest). A 1.12.4 e a 1.12.3 continuam disponíveis; 1.12.2 e 1.12.0 estão como rascunho |
 | Repositório | https://github.com/thgdsrbrANJOS/hexa-draw (branch `main`) |
 | Página | https://thgdsrbranjos.github.io/hexa-draw/ e `/en/` (GitHub Pages, servindo a pasta `docs/`) |
 | Download | o botão da página usa `releases/latest/download/HexaDraw-win-Setup.exe`: entrega sempre a versão Latest |
@@ -23,6 +23,9 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 O que entrou por último:
 
+- **1.12.5:** proporção das formas (lista e digitada; 1:1 dá o quadrado e o círculo), ciclo catalítico em qualquer forma
+  fechada, todas as formas conferidas no CDX (chaves, linha ondulada, linha grossa, tracejados) e ícone certo na barra
+  de tarefas durante a atualização.
 - **1.12.4:** os painéis das ferramentas abrem num clique e fecham no seguinte, como o botão das três listras; a
   ferramenta de dupla alterna a segunda linha entre dentro, fora e meio.
 - **1.12.3:** triângulo nos sete botões que abrem opções; cargas + e − lado a lado, com a tabela periódica embaixo.
@@ -34,7 +37,7 @@ O que entrou por último:
 
 - Conversa sempre em **português (pt-BR)**, inclusive avisos curtos e listas de tarefas.
 - **Nada vai para o GitHub sem ele pedir** (commit, push, release, página). Publicar uma versão não autoriza a próxima.
-- Cada entrega sobe o número da versão. Só três números (1.12.4): o empacotador recusa quatro.
+- Cada entrega sobe o número da versão. Só três números (1.12.5): o empacotador recusa quatro.
 - Ao publicar, **a versão anterior continua disponível**: não apagar nem passar para rascunho.
 - Só o instalador com atualização automática é distribuído: nada de .zip nem versão portátil.
 - Perguntas, avisos e erros usam `Views/Dialog.cs`, nunca `MessageBox`. Menus com a cara do Windows 11.
@@ -81,7 +84,7 @@ e 198n) um por vez. Para um modo só, `tools\Testar.ps1 -Modos 1122`
 (vários, sempre entre aspas: `-Modos '17,198n'`); para pular os pesados, `-Rapidos`. Relatório e
 prints de cada modo ficam em `tests\p\b<modo>`.
 
-Contagem de testes certos na 1.12.4, com zero falhas:
+Contagem de testes certos na 1.12.5, com zero falhas (e o modo 1125, com 5):
 
 | Modo | Certos | | Modo | Certos | | Modo | Certos |
 |---|---|---|---|---|---|---|---|
@@ -139,6 +142,11 @@ Precisa do SDK do .NET 10, do `gh` com login feito e do `vpk` 1.2.161 (`dotnet t
   rascunhos e já usou uma versão antiga como base.
 - **Atualização dentro do programa:** lê `releases/latest/download/`, não a API do GitHub, que limita as consultas sem
   login. Para testar com uma pasta local, use a variável `HEXADRAW_UPDATE_SOURCE`.
+- **Ícone de janela feita em código:** usar `WindowFit.AppIcon`. Um `BitmapImage` do `.ico` guarda só o quadro de 16
+  pixels, e o ícone fica pequeno na barra de tarefas.
+- **Medidas das formas no CDX:** foram tiradas do desenho do outro editor. A chave tem largura presa à altura
+  (`BraceWidth`); a onda da linha tem raio de metade do negrito; linha com grossura própria vai como seta sem ponta; o
+  tracejado das curvas começa um passo antes do lado esquerdo (`DashLead`).
 - **Arquivos CDX** podem guardar o caminho local de onde foram salvos: não publicar CDX de terceiros nem os regravados
   pelo outro editor.
 - **Endereço de apoio (PayPal):** está em `DonateWindow.Url`, na seção "Apoie o projeto" das duas páginas e no código QR
@@ -151,7 +159,8 @@ Precisa do SDK do .NET 10, do `gh` com login feito e do `vpk` 1.2.161 (`dotnet t
 
 Para conferir:
 
-- Clique de verdade, no computador do Thiago, nos painéis das ferramentas e na dupla da 1.12.4: até aqui, só o
+- Clique de verdade, no computador do Thiago, nos painéis das ferramentas, na dupla da 1.12.4 e na
+  proporção das formas da 1.12.5: até aqui, só o
   autoteste, que imita os eventos do mouse.
 - Atualização automática de ponta a ponta numa instalação real.
 - Copiar e colar (Ctrl+C e Ctrl+V) direto entre o HexaDraw e o outro editor.
@@ -169,5 +178,6 @@ Limites conhecidos do CDX:
 - Não existe tripla tracejada nem dupla só com a σ tracejada: os vãos vão como pedaços brancos por cima da ligação e
   aparecem sobre fundo colorido.
 - Vidraria e mangueiras não existem no formato.
-- O CDXML ainda não leva destaques, fundo de anel nem o círculo aromático.
+- O CDXML ainda não leva destaques, fundo de anel, círculo aromático, triângulo nem o preenchimento das formas.
+- Triângulo, e chave mais larga que a de costume (só em desenhos antigos), vão para o CDX como curva.
 - Um nanotubo girado ou redimensionado depois de colocado não é mais reconhecido para continuar crescendo.

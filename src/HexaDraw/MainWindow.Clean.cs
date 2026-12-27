@@ -93,6 +93,8 @@ public partial class MainWindow
             Chemistry.Layout2D.Clean(mol, mol.Atoms, 50);
             var circle = new Chemistry.Shape { Kind = Chemistry.ShapeKind.Ellipse, X1 = 0, Y1 = 0, X2 = 6, Y2 = 6 };
             _ = Drawing.CatalyticCycle.Arrows(mol, circle, 4);
+            // O ciclo nas outras formas segue o contorno por outro caminho.
+            _ = Drawing.CatalyticCycle.Arrows(mol, new Chemistry.Shape { Kind = Chemistry.ShapeKind.Triangle, X1 = 0, Y1 = 0, X2 = 6, Y2 = 6 }, 0);
             _ = Chemistry.CdxFile.EmbeddedDocument(Chemistry.CdxFile.Write(mol, null, Chemistry.DocumentFile.Serialize(mol, Drawing.DrawingStyle.Acs1996)));
             var box = new Views.TextEditorBox("CH<sub>2</sub>Cl<sub>2</sub>", "Arial", 12, 0, null, 1);
             box.Measure(new Size(400, 200));

@@ -226,6 +226,79 @@ public sealed class ShapePicker : ToolFlyout
     public bool Filled { get; private set; }
     public string? Below { get; private set; }
     public string? Above { get; private set; }
+    /// <summary>Proporção travada (largura e altura); null = livre.</summary>
+    public (double W, double H)? Proportion { get; private set; }
+
+    private readonly List<RadioButton> _ratios = [];
+    private readonly TextBox _custom = new() { Width = 96, VerticalContentAlignment = VerticalAlignment.Center };
+    private StackPanel? _ratioArea;
+    private bool _syncing;
+
+    /// <summary>Trava a proporção (null solta) e mostra a escolha no painel.</summary>
+    internal void SetProportion((double W, double H)? r)
+    {
+        Proportion = r;
+        _syncing = true;
+        foreach (var b in _ratios) b.IsChecked = b.Tag is (double w, double h) ? r is { } p && Math.Abs(p.W / p.H - w / h) < 1e-9 : r is null;
+        _custom.Text = r is { } t ? ShapeRatio.Text(t) : "";
+        _custom.ClearValue(Control.BorderBrushProperty);
+        _syncing = false;
+        Changed?.Invoke();
+    }
+
+    /// <summary>O que foi digitado no campo: vale assim que dá para entender; o vermelho na borda diz que ainda não dá.</summary>
+    internal void TypeRatio(string text)
+    {
+        if (_custom.Text != text) { _custom.Text = text; return; }
+        var r = ShapeRatio.Parse(text);
+        if (r is null && text.Trim().Length > 0) { _custom.BorderBrush = Brushes.IndianRed; return; }
+        _custom.ClearValue(Control.BorderBrushProperty);
+        Proportion = r;
+        foreach (var b in _ratios) b.IsChecked = b.Tag is (double w, double h) ? r is { } p && Math.Abs(p.W / p.H - w / h) < 1e-9 : r is null;
+        Changed?.Invoke();
+    }
+
+    private StackPanel RatioArea()
+    {
+        var area = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        area.Children.Add(Heading("Proporção (largura : altura)", "Aspect ratio (width : height)"));
+        var row = new WrapPanel();
+        void AddRatio((double W, double H)? r)
+        {
+            var b = new RadioButton { Tag = r is { } v ? v : null, Margin = new Thickness(0, 0, 4, 4), IsChecked = r is null };
+            b.SetResourceReference(FrameworkElement.StyleProperty, "PillButton");
+            if (r is { } t)
+            {
+                b.Content = ShapeRatio.Text(t);
+                if (t.W == t.H) b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText("Quadrado, círculo", "Square, circle") });
+            }
+            else b.SetBinding(ContentControl.ContentProperty, new Binding(nameof(LocText.Value)) { Source = new LocText("Livre", "Free") });
+            b.Click += (_, _) => SetProportion(r);
+            _ratios.Add(b);
+            row.Children.Add(b);
+        }
+        AddRatio(null);
+        foreach (var r in ShapeRatio.Presets) AddRatio(r);
+        area.Children.Add(row);
+
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 8, 0) };
+        label.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value)) { Source = new LocText("Outra:", "Other:") });
+        _custom.SetResourceReference(FrameworkElement.StyleProperty, "FluentTextBox");
+        _custom.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText("Digite a sua, como 5:2 ou 1,5:1", "Type your own, such as 5:2 or 1.5:1") });
+        _custom.TextChanged += (_, _) => { if (!_syncing) TypeRatio(_custom.Text); };
+        _custom.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { Popup.IsOpen = false; e.Handled = true; } };
+        var swap = new Button { Content = new TextBlock { Text = "\uE8AB", FontSize = 13 }, Width = 34, Margin = new Thickness(6, 0, 0, 0) };
+        ((TextBlock)swap.Content).SetResourceReference(TextBlock.FontFamilyProperty, "F.Icons");
+        swap.SetResourceReference(FrameworkElement.StyleProperty, "ToolAction");
+        swap.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText("Trocar largura e altura", "Swap width and height") });
+        swap.Click += (_, _) => { if (Proportion is { } p) SetProportion((p.H, p.W)); };
+        line.Children.Add(label);
+        line.Children.Add(_custom);
+        line.Children.Add(swap);
+        area.Children.Add(line);
+        return area;
+    }
 
     public ShapePicker()
     {
@@ -239,13 +312,13 @@ public sealed class ShapePicker : ToolFlyout
             var b = new RadioButton { Content = shape, GroupName = "ShapeKind", Tag = kind, Margin = new Thickness(1) };
             b.SetResourceReference(FrameworkElement.StyleProperty, "ToolButton");
             b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en) });
-            b.Checked += (_, _) => { Kind = kind; Below = below; Above = above; Changed?.Invoke(); };
+            b.Checked += (_, _) => { Kind = kind; Below = below; Above = above; if (_ratioArea is not null) _ratioArea.IsEnabled = ShapeRatio.Applies(kind); Changed?.Invoke(); };
             if (below is null && above is null) _kinds[kind] = b;
             row.Children.Add(b);
         }
-        AddKind(ShapeKind.Rectangle, "Retângulo (Shift: quadrado)", "Rectangle (Shift: square)", "M3,5 L19,5 L19,17 L3,17 Z");
-        AddKind(ShapeKind.RoundedRectangle, "Retângulo arredondado", "Rounded rectangle", "M6,5 L16,5 A3,3 0 0 1 19,8 L19,14 A3,3 0 0 1 16,17 L6,17 A3,3 0 0 1 3,14 L3,8 A3,3 0 0 1 6,5 Z");
-        AddKind(ShapeKind.Ellipse, "Elipse (Shift: círculo)", "Ellipse (Shift: circle)", "M3,11 A8,6 0 1 1 19,11 A8,6 0 1 1 3,11 Z");
+        AddKind(ShapeKind.Rectangle, "Retângulo (proporção 1:1 ou Shift: quadrado)", "Rectangle (1:1 ratio or Shift: square)", "M3,5 L19,5 L19,17 L3,17 Z");
+        AddKind(ShapeKind.RoundedRectangle, "Retângulo arredondado (proporção 1:1 ou Shift: quadrado)", "Rounded rectangle (1:1 ratio or Shift: square)", "M6,5 L16,5 A3,3 0 0 1 19,8 L19,14 A3,3 0 0 1 16,17 L6,17 A3,3 0 0 1 3,14 L3,8 A3,3 0 0 1 6,5 Z");
+        AddKind(ShapeKind.Ellipse, "Elipse (proporção 1:1 ou Shift: círculo)", "Ellipse (1:1 ratio or Shift: circle)", "M3,11 A8,6 0 1 1 19,11 A8,6 0 1 1 3,11 Z");
         AddKind(ShapeKind.Triangle, "Triângulo", "Triangle", "M11,4 L19,18 L3,18 Z");
         AddKind(ShapeKind.Line, "Linha", "Line", "M3,18 L19,4");
         AddKind(ShapeKind.Brace, "Chave } (arraste para dar o tamanho)", "Brace } (drag to size it)", "M7,3 C11,3 11,3 11,6 L11,9 C11,11 11,11 15,11 C11,11 11,11 11,13 L11,16 C11,19 11,19 7,19");
@@ -255,6 +328,7 @@ public sealed class ShapePicker : ToolFlyout
         AddKind(ShapeKind.Parens, "Parênteses de repetição ( )n: (CH2)n, com n número ou letra", "Repeat parentheses ( )n: (CH2)n, n a number or a letter", "M7,4 C4,7 4,13 7,16 M13,4 C16,7 16,13 13,16 M17.5,15 L17.5,20 M17.5,17 Q20,15 20.5,17 L20.5,20", below: "n");
         AddKind(ShapeKind.Brackets, "Colchetes de intermediário (‡ em cima)", "Intermediate brackets (‡ above)", "M6,6 L4,6 L4,19 L6,19 M14,6 L16,6 L16,19 L14,19 M19,1 L19,7 M17,2.5 L21,2.5 M17,5 L21,5", above: "‡");
         root.Children.Add(row);
+        root.Children.Add(_ratioArea = RatioArea());
 
         root.Children.Add(Switch("Sombra", "Shadow", v => Shadow = v));
         root.Children.Add(Switch("Preenchimento da cor da página", "Fill with the page color", v => Filled = v));

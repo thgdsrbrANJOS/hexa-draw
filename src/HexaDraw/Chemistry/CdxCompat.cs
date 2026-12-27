@@ -147,7 +147,8 @@ public static class CdxCompat
         foreach (var s in mol.Shapes)
             if (s.CdxId is { } id && s.Kind is not ShapeKind.Text
                 && (objects.GetValueOrDefault((ObjGraphic, id)) ?? objects.GetValueOrDefault((ObjCurve, id)) ?? objects.GetValueOrDefault((ObjArrow, id))) is { } o)
-                s.Width = Ratio(o, 0x0807, line) is { } w ? w * (s.Width ?? 1) : s.Width;
+                // O traço em negrito (já com grossura) segue a medida do negrito, não a da linha.
+                s.Width = s.Width is { } marked ? Coord(o, 0x0806) is > 0.01 and var own ? own / line : marked : Ratio(o, 0x0807, line);
     }
 
     /// <summary>
@@ -212,6 +213,8 @@ public static class CdxCompat
         public readonly double Ppb;
         public readonly double FontScale;
         public readonly CdxObject Doc;
+        /// <summary>Traço em negrito do documento, em vezes a grossura da linha.</summary>
+        public readonly double Bold;
         public readonly Dictionary<int, string> Fonts = [];
         public readonly List<string> Colors = ["#000000", "#FFFFFF"];
 
@@ -219,6 +222,8 @@ public static class CdxCompat
         {
             Doc = doc;
             Ppb = ppb;
+            double Size(ushort tag, double usual) => doc.Get(tag) is { Length: >= 4 } v && BitConverter.ToInt32(v, 0) / 65536.0 is > 0.01 and var x ? x : usual;
+            Bold = Size(0x0806, 2) / Size(0x0807, 0.6);
             FontScale = HexaPointsPerBond / ppb;
             if (doc.Get(PFontTable) is { Length: >= 4 } ft)
             {
@@ -877,7 +882,7 @@ public static class CdxCompat
                     var tail = ctx.Model(new Point(Fx(v, 3), Fx(v, 2)));
                     var arrowType = g.UInt16(PArrowType, 0);
                     var line = g.UInt16(PLineType, 0);
-                    double? width = (line & 2) != 0 ? 2 : null;
+                    double? width = (line & 2) != 0 ? ctx.Bold : null;
                     if (arrowType == 0)
                         mol.Shapes.Add(new Shape { Kind = ShapeKind.Line, X1 = head.X, Y1 = head.Y, X2 = tail.X, Y2 = tail.Y, Color = color, CdxId = g.Id, Dashed = (line & 1) != 0, Wavy = (line & 4) != 0, Width = width });
                     else
@@ -907,7 +912,7 @@ public static class CdxCompat
                     arc.Align = (arrowType & 2) != 0 ? MoleculeRenderer.CurveHeadEnd : (arrowType & 1) != 0 ? MoleculeRenderer.CurveHeadEnd | MoleculeRenderer.CurveHalf : 0;
                     var line = g.UInt16(PLineType, 0);
                     arc.Dashed = (line & 1) != 0;
-                    if ((line & 2) != 0) arc.Width = 2;
+                    if ((line & 2) != 0) arc.Width = ctx.Bold;
                     mol.Shapes.Add(arc);
                     break;
                 }
@@ -927,7 +932,7 @@ public static class CdxCompat
                         X1 = m.Left, Y1 = m.Top, X2 = m.Right, Y2 = m.Bottom, Shadow = shadow, ShadowStyle = ShadowStyle.Hard, Filled = shadow || filled,
                         // Fundo cheio: o outro editor pinta com a cor do traço, seja qual for a cor de fundo gravada.
                         Fill = (rectType & 8) != 0 ? color ?? "#000000" : filled ? back ?? "#D9D9D9" : null,
-                        Dashed = (rectType & 16) != 0, Width = (rectType & 32) != 0 ? 2 : null, Color = color, CdxId = g.Id,
+                        Dashed = (rectType & 16) != 0, Width = (rectType & 32) != 0 ? ctx.Bold : null, Color = color, CdxId = g.Id,
                     });
                     break;
                 }
@@ -941,7 +946,7 @@ public static class CdxCompat
                     {
                         Kind = ShapeKind.Ellipse, X1 = m.Left, Y1 = m.Top, X2 = m.Right, Y2 = m.Bottom, Color = color, CdxId = g.Id,
                         Filled = filled, Fill = (ovalType & 4) != 0 ? color ?? "#000000" : filled ? back ?? "#D9D9D9" : null,
-                        Dashed = (ovalType & 8) != 0, Width = (ovalType & 16) != 0 ? 2 : null, Shadow = (ovalType & 32) != 0, ShadowStyle = ShadowStyle.Hard,
+                        Dashed = (ovalType & 8) != 0, Width = (ovalType & 16) != 0 ? ctx.Bold : null, Shadow = (ovalType & 32) != 0, ShadowStyle = ShadowStyle.Hard,
                     });
                     break;
                 }
@@ -956,7 +961,16 @@ public static class CdxCompat
                     var bracket = g.UInt16(PBracketType, 0);
                     // Aba do colchete avulso (0x0A22): em milésimos do comprimento da espinha.
                     var lip = g.Int16(0x0A22, 0);
-                    mol.Shapes.Add(BracketShape(a, b, bracket, color, g.Id, lip > 0 ? lip / 1000.0 : null));
+                    if (bracket == 2)
+                    {
+                        // Par de chaves: uma de cada lado da caixa. São duas formas, então o objeto do arquivo não fica ligado a nenhuma.
+                        var pair = new Rect(a, b);
+                        mol.Shapes.Add(BracketShape(pair.BottomLeft, pair.TopLeft, 4, color, g.Id));
+                        mol.Shapes.Add(BracketShape(pair.TopRight, pair.BottomRight, 4, color, g.Id));
+                        mol.Shapes[^1].CdxId = mol.Shapes[^2].CdxId = null;
+                        break;
+                    }
+                    mol.Shapes.Add(BracketShape(a, b, bracket, color, g.Id, lip > 0 && bracket != 4 ? lip / 1000.0 : null));
                     // Rótulo do colchete (o "n" da unidade repetida), guardado numa etiqueta do gráfico.
                     foreach (var tag in g.Children.Where(c => c.Tag == 0x8011 && c.Get(0x0008) is { } nm && Latin.GetString(nm) == "parameterizedBracketLabel"))
                         foreach (var t in tag.Children.Where(c => c.Tag == ObjText))
@@ -1080,23 +1094,23 @@ public static class CdxCompat
         return new Rect(c.X - ra, c.Y - rb, 2 * ra, 2 * rb);
     }
 
-    private static Shape BracketShape(Point a, Point b, int type, string? color, uint id, double? lip = null)
+    internal static Shape BracketShape(Point a, Point b, int type, string? color, uint id, double? lip = null)
     {
         if (type is 0 or 1)
         {
             var box = new Rect(a, b);
             return new Shape { Kind = type == 0 ? ShapeKind.Parens : ShapeKind.Brackets, X1 = box.Left, Y1 = box.Top, X2 = box.Right, Y2 = box.Bottom, Color = color, CdxId = id };
         }
-        // Chave sozinha (tipo 4) ou par de chaves: forma de chave, virada para o lado de dentro.
+        // Chave sozinha (tipo 4) ou colchete avulso: a caixa do arquivo é só a espinha.
         var v = b - a;
         var length = v.Length;
-        var depth = lip is { } l ? length * l : Math.Max(0.18, length * 0.08);
+        var depth = type == 4 ? MoleculeRenderer.BraceWidth(length) : lip is { } l ? length * l : Math.Max(0.18, length * 0.08);
         // A espinha é a linha do arquivo e as abas vão para dentro (à esquerda de quem anda do começo ao fim, na tela):
         // a caixa da forma fica toda do lado das abas, com a borda de fora na espinha.
         var inward = length > 1e-9 ? new Vector(-v.Y, v.X) / length : new Vector();
         var center = a + v / 2 + (lip is not null ? inward * depth / 2 : new Vector());
         var angle = Math.Atan2(v.Y, v.X) * 180 / Math.PI - 90;
-        var kind = type switch { 2 or 4 => ShapeKind.Brace, 5 => ShapeKind.Parens, _ => ShapeKind.Brackets };
+        var kind = type switch { 4 => ShapeKind.Brace, 5 => ShapeKind.Parens, _ => ShapeKind.Brackets };
         return new Shape
         {
             Kind = kind, Half = kind != ShapeKind.Brace, X1 = center.X - depth / 2, Y1 = center.Y - length / 2, X2 = center.X + depth / 2, Y2 = center.Y + length / 2,
@@ -1122,7 +1136,14 @@ public static class CdxCompat
         }
         if (a.UInt16(PHeadStyle, 0) <= 1 && a.UInt16(PTailOwn, 0) <= 1 && Math.Abs(a.Int16(PArcSize, 0)) < 10)
         {
-            mol?.Shapes.Add(new Shape { Kind = ShapeKind.Line, X1 = tail.X, Y1 = tail.Y, X2 = head.X, Y2 = head.Y, Color = ctx.Color(a), CdxId = a.Id });
+            var look = a.UInt16(PLineType, 0);
+            // O tracejado conta a partir da ponta: a linha tracejada começa nela.
+            var (from, to) = (look & 1) != 0 ? (head, tail) : (tail, head);
+            mol?.Shapes.Add(new Shape
+            {
+                Kind = ShapeKind.Line, X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Color = ctx.Color(a), CdxId = a.Id,
+                Dashed = (look & 1) != 0, Width = (look & 2) != 0 ? ctx.Bold : null,
+            });
             return null;
         }
         int headStyle = a.UInt16(PHeadStyle, 0), tailStyle = a.UInt16(PTailOwn, 0);
@@ -1180,7 +1201,7 @@ public static class CdxCompat
             mol?.Shapes.Add(new Shape
             {
                 Kind = ShapeKind.Curve, X1 = x0, Y1 = y0, X2 = x0 + w, Y2 = y0 + hh, Color = arrow.Color, CdxId = a.Id,
-                Dashed = (a.UInt16(PLineType, 0) & 1) != 0, Width = (a.UInt16(PLineType, 0) & 2) != 0 ? 2 : null,
+                Dashed = (a.UInt16(PLineType, 0) & 1) != 0, Width = (a.UInt16(PLineType, 0) & 2) != 0 ? ctx.Bold : null,
                 Text = string.Join(";", bez.Select(p => $"{((p.X - x0) / w).ToString("0.######", inv)},{((p.Y - y0) / hh).ToString("0.######", inv)}")),
             });
             return null;
@@ -1213,7 +1234,7 @@ public static class CdxCompat
             Kind = ShapeKind.Curve, X1 = x0, Y1 = y0, X2 = x0 + w, Y2 = y0 + h,
             Text = string.Join(";", pts.Select(p => $"{((p.X - x0) / w).ToString("0.######", inv)},{((p.Y - y0) / h).ToString("0.######", inv)}")),
             Align = CurveFlags(c, closed), Color = ctx.Color(c), CdxId = c.Id,
-            Dashed = (curveType & 2) != 0, Width = (curveType & 4) != 0 ? 2 : null,
+            Dashed = (curveType & 2) != 0, Width = (curveType & 4) != 0 ? ctx.Bold : null,
             Filled = closed && ((curveType & (0x80 | 0x100)) != 0 || c.UInt16(PFillType, 0) >= 2),
             Fill = closed && ((curveType & (0x80 | 0x100)) != 0 || c.UInt16(PFillType, 0) >= 2) ? (curveType & 0x80) != 0 ? ctx.Color(c) ?? "#000000" : ctx.Color(c.UInt16(PBackColor, -1)) ?? ((curveType & 0x100) != 0 ? "#D9D9D9" : ctx.Color(c) ?? "#000000") : null,
         };
@@ -1784,12 +1805,12 @@ public static class CdxCompat
             }
             if (o.Tag == ObjArrow)
             {
-                var line = new Arrow { X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2 };
+                var line = s.Dashed ? new Arrow { X1 = s.X2, Y1 = s.Y2, X2 = s.X1, Y2 = s.Y1 } : new Arrow { X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2 };
                 var (lh, lt) = ArrowEnds(ctx, o);
                 var lineTwin = byId.Values.FirstOrDefault(g => g.Tag == ObjGraphic && g.UInt32(PSupersededBy) == o.Id);
                 if (lineTwin is not null) { kept.Add(lineTwin.Id); keptObjects.Add(lineTwin); }
-                var dHead = new Vector(s.X2 - lh.X, s.Y2 - lh.Y);
-                var dTail = new Vector(s.X1 - lt.X, s.Y1 - lt.Y);
+                var dHead = new Vector(line.X2 - lh.X, line.Y2 - lh.Y);
+                var dTail = new Vector(line.X1 - lt.X, line.Y1 - lt.Y);
                 if (dHead.Length < 1e-4 && dTail.Length < 1e-4) continue;
                 if ((dHead - dTail).Length < 1e-4) { Shift(o, dHead.X * ppb, dHead.Y * ppb); if (lineTwin is not null) Shift(lineTwin, dHead.X * ppb, dHead.Y * ppb); }
                 else { SetArrowEnds(o, line, ppb); if (lineTwin is not null) SetArrowEnds(lineTwin, line, ppb); }
@@ -2375,6 +2396,18 @@ public static class CdxCompat
             t.Set(PInterpret, [0]);
             return t;
         }
+        if (s.Kind == ShapeKind.Brace && Math.Abs(s.Rect.Width - MoleculeRenderer.BraceWidth(s.Rect.Height)) > 0.02 * s.Rect.Height)
+        {
+            // Chave mais larga ou mais estreita que a de costume (de um desenho antigo): vai como curva, com a mesma aparência.
+            var turn = new System.Windows.Media.RotateTransform(s.Rotation, s.Rect.X + s.Rect.Width / 2, s.Rect.Y + s.Rect.Height / 2);
+            var pts = MoleculeRenderer.BracePoints(s.Rect).Select(p => turn.Transform(p)).ToList();
+            double px = pts.Min(p => p.X), py = pts.Min(p => p.Y), pw = pts.Max(p => p.X) - px, ph = pts.Max(p => p.Y) - py;
+            s = new Shape
+            {
+                Kind = ShapeKind.Curve, X1 = px, Y1 = py, X2 = px + pw, Y2 = py + ph, Color = s.Color, Width = s.Width, Dashed = s.Dashed,
+                Text = string.Join(";", pts.Select(p => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(p.X - px) / pw:0.######},{(p.Y - py) / ph:0.######}"))),
+            };
+        }
         if (s.Kind == ShapeKind.Triangle)
         {
             // O formato não tem triângulo: vai como contorno fechado de três lados retos, com o mesmo traço e fundo.
@@ -2405,7 +2438,7 @@ public static class CdxCompat
             var half = (s.Align & MoleculeRenderer.CurveHalf) != 0;
             if ((s.Align & MoleculeRenderer.CurveHeadEnd) != 0) curve.Set(PHeadStyle, BitConverter.GetBytes((short)(half ? 3 : 2)));
             if ((s.Align & MoleculeRenderer.CurveHeadStart) != 0) curve.Set(PTailOwn, BitConverter.GetBytes((short)(half ? 3 : 2)));
-            var curveType = ((s.Align & MoleculeRenderer.CurveClosed) != 0 ? 1 : 0) | (s.Dashed ? 2 : 0) | (s.CdxId is not null && (s.Width ?? 1) >= 1.5 ? 4 : 0)
+            var curveType = ((s.Align & MoleculeRenderer.CurveClosed) != 0 ? 1 : 0) | (s.Dashed ? 2 : 0) | (s.CdxId is not null && Math.Abs((s.Width ?? 1) - style.BoldWidth / style.LineWidth) < 0.02 ? 4 : 0)
                 | ((s.Align & MoleculeRenderer.CurveHeadEnd) != 0 ? (half ? 0x20 : 8) : 0) | ((s.Align & MoleculeRenderer.CurveHeadStart) != 0 ? (half ? 0x40 : 0x10) : 0)
                 | (s.Filled && (s.Align & MoleculeRenderer.CurveClosed) != 0 ? 0x80 : 0);
             if (curveType != 0) curve.Set(PCurveType, BitConverter.GetBytes((ushort)curveType));
@@ -2443,6 +2476,17 @@ public static class CdxCompat
         }
         var kind = s.Kind switch { ShapeKind.Line => 1, ShapeKind.Rectangle or ShapeKind.RoundedRectangle => 3, ShapeKind.Ellipse => 4, _ => 0 };
         if (kind == 0) return null;
+        if (kind == 1 && !s.Wavy && Math.Abs((s.Width ?? 1) - 1) > 0.02 && !(s.CdxId is not null && Math.Abs(s.Width!.Value - style.BoldWidth / style.LineWidth) < 0.02))
+        {
+            // Linha com grossura própria: o gráfico simples não a guarda; o objeto de seta sem ponta, sim. O tracejado dele conta a partir da ponta.
+            var straight = s.Dashed ? new Arrow { X1 = s.X2, Y1 = s.Y2, X2 = s.X1, Y2 = s.Y1, Color = s.Color } : new Arrow { X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2, Color = s.Color };
+            var bare = StraightArrow(straight, ppb, doc, ref nextId);
+            bare.Set(PHeadStyle, BitConverter.GetBytes((short)1));
+            bare.Set(PTailOwn, BitConverter.GetBytes((short)1));
+            if (s.Dashed) bare.Set(PLineType, BitConverter.GetBytes((ushort)1));
+            SetWidth(bare, 0x0807, s.Width, style.LineWidth / Drawing.DrawingStyle.Pt * scale);
+            return bare;
+        }
         var g = new CdxObject { Tag = ObjGraphic, Id = nextId++ };
         if (s.Color is not null) g.Set(PColor, BitConverter.GetBytes(ColorIndex(doc, s.Color)));
         var a = new Point(s.X1 * ppb, s.Y1 * ppb);
@@ -2451,9 +2495,8 @@ public static class CdxCompat
         // A sombra cai para o lado do segundo ponto da caixa: do canto de cima para o de baixo ela ia para a esquerda.
         if (s.Shadow && kind is 3 or 4) g.Set(PBox, RawBox(new Point(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)), new Point(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y))));
         g.Set(PGraphicType, BitConverter.GetBytes((ushort)kind));
-        // Contorno em negrito (2 vezes) tem marca própria no formato; outra grossura vai como medida do objeto.
-        // A marca do outro editor é mais grossa que o dobro: o contorno feito aqui vai com a medida certa.
-        var bold = s.CdxId is not null && Math.Abs((s.Width ?? 1) - 2) < 0.02;
+        // Contorno em negrito tem marca própria no formato; outra grossura vai como medida do objeto.
+        var bold = s.CdxId is not null && Math.Abs((s.Width ?? 1) - style.BoldWidth / style.LineWidth) < 0.02;
         if (!bold) SetWidth(g, 0x0807, s.Width, style.LineWidth / Drawing.DrawingStyle.Pt * scale);
         var filled = s.Filled && s.Fill is not null;
         if (kind == 3)

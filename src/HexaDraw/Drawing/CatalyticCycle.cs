@@ -8,11 +8,13 @@ namespace HexaDraw.Drawing;
 /// (horário). Com moléculas sobre a linha, cada seta vai de uma molécula à seguinte, com folga para não encostar; sem
 /// moléculas, o círculo vira <c>n</c> setas iguais. Cada seta continua independente (tipo, ponta e curva mudam uma a uma).
 /// </summary>
-public static class CatalyticCycle
+public static partial class CatalyticCycle
 {
     public static List<Arrow> Arrows(Molecule mol, Shape circle, int count)
     {
         var r = circle.Rect;
+        // Fora do círculo perfeito, as setas seguem o contorno da própria forma.
+        if (circle.Kind != ShapeKind.Ellipse || Math.Abs(r.Width - r.Height) > 0.02 * Math.Max(r.Width, r.Height)) return Follow(mol, circle, count);
         var c = new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
         var radius = (r.Width + r.Height) / 4;
         var result = new List<Arrow>();

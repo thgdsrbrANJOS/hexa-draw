@@ -14,7 +14,7 @@ namespace HexaDraw;
 /// </summary>
 public partial class MainWindow
 {
-    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem, _stereoItem, _isotopeMenu, _coordinateItem, _aromaticMenu, _hydrogenMenu;
+    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _ratioMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem, _stereoItem, _isotopeMenu, _coordinateItem, _aromaticMenu, _hydrogenMenu;
 
     private void BuildSelectionMenus(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
     {
@@ -89,12 +89,27 @@ public partial class MainWindow
         })
             kindsMenu.Items.Add(item(pt, en, "", (_, _) => ShapeEdit(s => { if (s.Kind != ShapeKind.Line) s.Kind = kind; }, $"Forma: {pt}.", $"Shape: {en}."), ""));
         _shapeMenu.Items.Add(kindsMenu);
+        // Proporção (largura : altura): 1:1 faz o quadrado e o círculo.
+        _ratioMenu = item("Proporção", "Aspect ratio", "", (_, _) => { }, "");
+        foreach (var r in ShapeRatio.Presets)
+        {
+            var name = ShapeRatio.Text(r);
+            _ratioMenu.Items.Add(item(r.W == r.H ? $"{name} (quadrado, círculo)" : name, r.W == r.H ? $"{name} (square, circle)" : name, "", (_, _) => RatioEdit(_ => r.W / r.H, name), ""));
+        }
+        _ratioMenu.Items.Add(new Separator());
+        _ratioMenu.Items.Add(item("Trocar largura e altura", "Swap width and height", "", (_, _) => RatioEdit(s => s.Rect.Height / s.Rect.Width, null), ""));
+        _ratioMenu.Items.Add(item("Personalizada…", "Custom…", "", (_, _) => AskRatio(), ""));
+        _shapeMenu.Items.Add(_ratioMenu);
 
-        // Ciclo catalítico: o círculo vira setas curvas que seguem o próprio círculo, deixando espaço para as moléculas.
+        // Ciclo catalítico: a forma vira setas que seguem o contorno dela, deixando espaço para as moléculas.
         _cycleMenu = item("Converter em ciclo catalítico", "Convert to catalytic cycle", "", (_, _) => { }, "\uE895");
-        _cycleMenu.Items.Add(item("Setas entre as moléculas sobre o círculo", "Arrows between the molecules on the circle", "", (_, _) => MakeCycle(0), ""));
+        _cycleMenu.Items.Add(item("Setas entre as moléculas sobre a linha", "Arrows between the molecules on the outline", "", (_, _) => MakeCycle(0), ""));
         foreach (var n in new[] { 3, 4, 5, 6, 8 })
-            _cycleMenu.Items.Add(item($"{n} setas iguais", $"{n} equal arrows", "", (_, _) => MakeCycle(n), ""));
+        {
+            var equal = item($"{n} setas iguais", $"{n} equal arrows", "", (_, _) => MakeCycle(n), "");
+            equal.Tag = n;
+            _cycleMenu.Items.Add(equal);
+        }
 
         // Colchetes e parênteses: texto embaixo (polímero) e em cima (intermediário, carga).
         _bracketMenu = item("Colchetes e parênteses", "Brackets and parentheses", "", (_, _) => { }, "\uE943");
@@ -306,7 +321,21 @@ public partial class MainWindow
         StatusText.Text = made > 0
             ? L.T($"Ciclo catalítico com {made} setas. Clique numa seta para trocar o tipo, a ponta ou a curva; arraste as pontas para ajustar.",
                   $"Catalytic cycle with {made} arrows. Click an arrow to change its type, head or curve; drag the ends to adjust.")
-            : L.T("Selecione um círculo (elipse) para converter.", "Select a circle (ellipse) to convert.");
+            : L.T("Selecione um círculo, elipse, triângulo, quadrado ou retângulo maior para converter.", "Select a larger circle, ellipse, triangle, square or rectangle to convert.");
+    }
+
+    private void RatioEdit(Func<Shape, double> ratio, string? name)
+    {
+        if (Canvas.SetShapeRatio(ratio) == 0) return;
+        StatusText.Text = name is null ? L.T("Largura e altura trocadas.", "Width and height swapped.") : L.T($"Proporção {name}.", $"Aspect ratio {name}.");
+    }
+
+    private void AskRatio()
+    {
+        var text = Dialog.Prompt(this, L.T("Proporção personalizada", "Custom aspect ratio"), L.T("Largura e altura, como 5:2 ou 1,5:1:", "Width and height, such as 5:2 or 1.5:1:"), "5:2");
+        if (text is null) return;
+        if (ShapeRatio.Parse(text) is { } r) RatioEdit(_ => r.W / r.H, ShapeRatio.Text(r));
+        else Dialog.Warn(this, L.T("Proporção não reconhecida", "Aspect ratio not recognized"), L.T("Escreva dois números maiores que zero separados por dois-pontos, como 5:2.", "Type two numbers greater than zero separated by a colon, such as 5:2."));
     }
 
     /// <summary>Tipo da ligação pelo menu. As perpendiculares e os apoios delas ficam como estão: não são duplas nem cunhas.</summary>
@@ -343,7 +372,11 @@ public partial class MainWindow
         _arrowMenu!.Visibility = V(c.SelectedArrows.Count > 0);
         _shapeMenu!.Visibility = V(plainShapes);
         _bracketMenu!.Visibility = V(c.SelectedShapes.Any(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens));
-        _cycleMenu!.Visibility = V(c.SelectedShapes.Count == 1 && c.SelectedShapes.First().Kind == ShapeKind.Ellipse);
+        var cycle = c.SelectedShapes.Count == 1 && CatalyticCycle.Converts(c.SelectedShapes.First()) ? c.SelectedShapes.First() : null;
+        _cycleMenu!.Visibility = V(cycle is not null);
+        // Menos setas do que lados cortaria os cantos.
+        foreach (var m in _cycleMenu.Items.OfType<MenuItem>().Where(m => m.Tag is int)) m.Visibility = V(cycle is not null && (int)m.Tag >= CatalyticCycle.MinArrows(cycle));
+        _ratioMenu!.Visibility = V(c.SelectedShapes.Any(s => ShapeRatio.Applies(s.Kind)));
         _highlightMenu!.Visibility = V(c.SelectedAtoms.Count > 0);
         // Personalizar peça: só com vidraria ou mangueira selecionada.
         glass.Visibility = V(glassware);

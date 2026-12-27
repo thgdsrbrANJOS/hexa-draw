@@ -5,10 +5,10 @@ namespace HexaDraw.Drawing;
 
 public sealed partial class MoleculeCanvas
 {
-    /// <summary>Troca o círculo selecionado por setas de ciclo catalítico (0 = entre as moléculas sobre a linha). Devolve quantas setas.</summary>
+    /// <summary>Troca a forma selecionada (círculo, elipse, triângulo, quadrado, retângulo) por setas de ciclo catalítico (0 = entre as moléculas sobre a linha). Devolve quantas setas.</summary>
     public int ConvertToCycle(int count)
     {
-        var circle = _selectedShapes.FirstOrDefault(s => s.Kind == ShapeKind.Ellipse);
+        var circle = _selectedShapes.FirstOrDefault(CatalyticCycle.Converts);
         if (circle is null) return 0;
         var arrows = CatalyticCycle.Arrows(Molecule, circle, count);
         if (arrows.Count == 0) return 0;
@@ -20,6 +20,14 @@ public sealed partial class MoleculeCanvas
         _document.RaiseChanged();
         SelectionChanged?.Invoke();
         return arrows.Count;
+    }
+
+    /// <summary>Põe as formas selecionadas na proporção (largura / altura). Devolve quantas mudaram.</summary>
+    public int SetShapeRatio(Func<Shape, double> ratio)
+    {
+        var shapes = _selectedShapes.Where(s => ShapeRatio.Applies(s.Kind)).ToList();
+        if (shapes.Count > 0) Edit(() => { foreach (var s in shapes) ShapeRatio.Set(s, ratio(s)); return true; });
+        return shapes.Count;
     }
 }
 

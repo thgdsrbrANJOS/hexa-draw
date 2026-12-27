@@ -37,7 +37,7 @@ public sealed class UninstallWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         UseLayoutRounding = true;
         Title = L.T("Desinstalar o HexaDraw", "Uninstall HexaDraw");
-        Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/logo-64.png"));
+        Icon = WindowFit.AppIcon;
         SetResourceReference(BackgroundProperty, "B.Window");
         SetResourceReference(ForegroundProperty, "B.Text");
         SetResourceReference(FontFamilyProperty, "F.Text");
@@ -48,7 +48,7 @@ public sealed class UninstallWindow : Window
         });
 
         // Faixa verde com o logo, como o assistente da instalação.
-        var logo = new Image { Source = Icon, Width = 22, Height = 22, Margin = new Thickness(18, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        var logo = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/logo-64.png")), Width = 22, Height = 22, Margin = new Thickness(18, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         var heading = new TextBlock { Text = Title, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.White };
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Height = 48 };
         bar.Children.Add(logo);

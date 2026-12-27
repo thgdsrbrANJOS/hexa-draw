@@ -27,9 +27,20 @@ foreach ($f in Get-ChildItem "$in\*.cdx") {
 if ($meus.Count) { try { $app.Quit() } catch {} }   # só fecha se fui eu que abri
 [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app)
 
-$p = Start-Process "$root\artifacts\dev5\HexaDraw.exe" -ArgumentList '--native-compare', "`"$in`"", "`"$volta`"", "`"$cmp`"" -PassThru
-if (-not $p.WaitForExit(100000)) { $p.Kill(); throw "a comparação passou do tempo" }
-$linhas = @(Import-Csv "$cmp\comparacao.tsv" -Delimiter "`t")
+# Em até 3 partes ao mesmo tempo, cada uma com os seus .hexa.
+$todos = @(Get-ChildItem "$in\*.hexa"); $partes = [Math]::Min(3, [Math]::Max(1, [int][Math]::Ceiling($todos.Count / 15)))
+$procs = foreach ($i in 0..($partes - 1)) {
+    $dir = "$fora\parte$i"; New-Item -ItemType Directory -Force "$dir\in" | Out-Null
+    for ($j = $i; $j -lt $todos.Count; $j += $partes) { Copy-Item $todos[$j].FullName "$dir\in" }
+    Start-Process "$root\artifacts\dev5\HexaDraw.exe" -ArgumentList '--native-compare', "`"$dir\in`"", "`"$volta`"", "`"$dir`"" -PassThru
+}
+$fim = (Get-Date).AddSeconds(170)
+foreach ($p in $procs) {
+    if (-not $p.WaitForExit([Math]::Max(1, [int]($fim - (Get-Date)).TotalMilliseconds))) { $procs | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }; throw "a comparação passou do tempo" }
+}
+$linhas = @(0..($partes - 1) | ForEach-Object { Import-Csv "$fora\parte$_\comparacao.tsv" -Delimiter "`t" } | Sort-Object arquivo)
+$linhas | Export-Csv "$cmp\comparacao.tsv" -Delimiter "`t" -UseQuotes AsNeeded
+0..($partes - 1) | ForEach-Object { Move-Item "$fora\parte$_\*.*" $cmp -Exclude comparacao.tsv -Force }
 $valor = { param($l) $x = 0.0; [void][double]::TryParse("$($l.'semelhança')".Replace(',', '.'), 'Float', [cultureinfo]::InvariantCulture, [ref]$x); $x }
 $baixas = @($linhas | Where-Object { (& $valor $_) -lt $Limite })
 "$($linhas.Count) comparados, $($baixas.Count) abaixo de $Limite"

@@ -12,6 +12,12 @@ namespace HexaDraw.Infrastructure;
 public static partial class WindowFit
 {
     /// <summary>
+    /// Ícone das janelas na barra de tarefas, com todos os tamanhos do arquivo. Um BitmapImage guardaria só o primeiro, de 16
+    /// pixels, e o Windows o mostraria pequeno no meio do botão.
+    /// </summary>
+    public static System.Windows.Media.ImageSource AppIcon { get; } = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/hexadraw.ico"));
+
+    /// <summary>
     /// Maximizar sem passar da tela. Duas peças, conferidas pelo autoteste (<c>--selftest</c>):
     /// <list type="number">
     /// <item>WM_GETMINMAXINFO pede ao Windows exatamente a área útil do monitor (sem a barra de tarefas), em qualquer
