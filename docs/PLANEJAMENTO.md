@@ -1,7 +1,7 @@
 # HexaDraw: planejamento
 
-> Nome escolhido: **HexaDraw** (logo: hexágono com "HD" no centro). Versão atual: 1.0.0.
-> Nada foi publicado no GitHub.
+> Nome escolhido: **HexaDraw** (logo: hexágono com "HD" no centro). Este é o plano inicial, de antes
+> da 1.0, guardado como histórico. A situação atual está no `CONTINUAR.md`, na raiz do repositório.
 
 ## 0. Decisões tomadas (2026-12-19)
 

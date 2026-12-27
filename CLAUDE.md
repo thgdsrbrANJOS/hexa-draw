@@ -1,7 +1,10 @@
 # HexaDraw: instruções do projeto
 
-Editor de estruturas químicas de código aberto, gratuito e livre. Pasta: `C:\Dev\HexaDraw`.
-O planejamento completo está em `docs/PLANEJAMENTO.md`.
+Editor de estruturas químicas de código aberto, gratuito e livre. Pasta: `C:\Dev\chem-editor`.
+
+**Comece pelo [CONTINUAR.md](CONTINUAR.md):** situação atual, combinados, mapa do código, testes, publicação, armadilhas e
+o que falta. Ao terminar uma entrega, atualize as seções 1 e 7 dele no mesmo commit.
+O plano inicial, de antes da 1.0, está em `docs/PLANEJAMENTO.md`.
 
 ## Regras que não mudam
 
@@ -49,7 +52,7 @@ dotnet build src\HexaDraw -c Debug
 dotnet run --project src\HexaDraw
 ```
 
-A compilação deve sair sem avisos.
+A compilação deve sair sem avisos. A bateria de testes é `tools\Testar.ps1` (detalhes no CONTINUAR.md).
 
 ## Idioma
 

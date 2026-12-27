@@ -250,7 +250,9 @@ dotnet run --project src\HexaDraw
 ```
 
 Autoteste (gera prints e um relatório): `HexaDraw.exe --selftest <pasta>`.
-Publicar uma versão: `tools\Publicar-Versao.ps1 -Publicar`.
+Bateria completa: `tools\Testar.ps1`. Publicar uma versão: `tools\Publicar-Versao.ps1 -Publicar`.
+
+Para continuar o desenvolvimento, comece pelo [CONTINUAR.md](CONTINUAR.md).
 
 ## Licenças
 

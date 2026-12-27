@@ -1,0 +1,170 @@
+# HexaDraw: guia para continuar o trabalho
+
+Este arquivo é o ponto de partida de uma conversa nova com o Claude, ou de qualquer pessoa que pegue o projeto. Ele diz
+em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. As regras fixas estão no
+[CLAUDE.md](CLAUDE.md), que o Claude lê sozinho ao abrir a pasta. O histórico do que mudou está em
+[release-notes](release-notes).
+
+**Para começar uma conversa nova:** abra a pasta `C:\Dev\chem-editor` no Claude e escreva, por exemplo:
+"leia o CONTINUAR.md e vamos continuar o HexaDraw". Depois é só dizer o que quer fazer.
+
+**Para quem atualiza o projeto:** ao terminar uma entrega, atualize as seções 1 e 7 deste arquivo no mesmo commit.
+
+## 1. Situação atual (27/12/2026)
+
+| Item | Estado |
+|---|---|
+| Versão no código | 1.12.4 |
+| Versão publicada | 1.12.4 (Latest). A 1.12.3 continua disponível; 1.12.2 e 1.12.0 estão como rascunho |
+| Repositório | https://github.com/thgdsrbrANJOS/hexa-draw (branch `main`) |
+| Página | https://thgdsrbranjos.github.io/hexa-draw/ e `/en/` (GitHub Pages, servindo a pasta `docs/`) |
+| Download | o botão da página usa `releases/latest/download/HexaDraw-win-Setup.exe`: entrega sempre a versão Latest |
+| Google | propriedade verificada no Search Console em 27/12/2026, com o endereço da página |
+
+O que entrou por último:
+
+- **1.12.4:** os painéis das ferramentas abrem num clique e fecham no seguinte, como o botão das três listras; a
+  ferramenta de dupla alterna a segunda linha entre dentro, fora e meio.
+- **1.12.3:** triângulo nos sete botões que abrem opções; cargas + e − lado a lado, com a tabela periódica embaixo.
+- **1.12.2:** formatação completa no CDX, nanomateriais que crescem, tracejadas em duplas e triplas, círculo
+  aromático, hidrogênios pelo botão direito.
+- **1.12.1 e 1.12.0:** conjuntos de documentos, arrastar e soltar, salvamento automático, segundo plano.
+
+## 2. Combinados com o Thiago
+
+- Conversa sempre em **português (pt-BR)**, inclusive avisos curtos e listas de tarefas.
+- **Nada vai para o GitHub sem ele pedir** (commit, push, release, página). Publicar uma versão não autoriza a próxima.
+- Cada entrega sobe o número da versão. Só três números (1.12.4): o empacotador recusa quatro.
+- Ao publicar, **a versão anterior continua disponível**: não apagar nem passar para rascunho.
+- Só o instalador com atualização automática é distribuído: nada de .zip nem versão portátil.
+- Perguntas, avisos e erros usam `Views/Dialog.cs`, nunca `MessageBox`. Menus com a cara do Windows 11.
+- Página de desenho escura em grafite (#3A3F3D), não preta, por causa das cores dos átomos.
+- O desenho tem de abrir igual no outro editor que ele usa, em qualquer escala, espessura e fonte, não só no estilo ACS.
+- Não controlar a tela do computador dele sem ele liberar. Quando liberar, **minimizar antes a janela do Claude**
+  (`tools\Minimizar-Claude.ps1`): ela tapa o programa e não aparece nos prints.
+- Prints, GIFs, documentos de teste e arquivos do repositório não podem ter dados pessoais: nome de usuário em
+  caminhos, conta do Office, lista de recentes, documentos dele. Os commits usam o e-mail noreply do GitHub.
+- O nome do outro editor só aparece em `docs/index.html` e `docs/en/index.html` (pedido dele, para a busca do Google)
+  e em `Services/Ole/CdxInterop.cs`.
+
+## 3. Mapa do código
+
+C# com .NET 10 e WPF, só Windows. Tudo em `src/HexaDraw`:
+
+| Pasta ou arquivo | O que tem |
+|---|---|
+| `App.xaml.cs` | abertura e opções de linha de comando (`--selftest`, `--native-compare`, `--props`, `--update-check`...) |
+| `Preload/` | tela de abertura: `IPreloadable` e `PreloadPipeline`. Função nova entra aqui |
+| `MainWindow*.cs` | janela principal, dividida por assunto: abas, conjuntos, ferramentas, bandeja, atualização, Office |
+| `Chemistry/` | `Molecule`, SMILES, MOL, CDX (`CdxCompat`, `CdxFile`, `CdxTree`), CDXML, nomes IUPAC, propriedades, 3D |
+| `Drawing/` | `MoleculeCanvas*` (mouse e edição), `MoleculeRenderer*` (desenho), modelos, vidraria, ciclos, estilos |
+| `Views/` | janelas e painéis. `ToolFlyouts.cs` tem os painéis das ferramentas |
+| `Services/` | EMF, PDF, impressão, PubChem, atualização (`Updater.cs`). `Services/Ole/` é a integração com o Office |
+| `Infrastructure/` | idioma (`L.T`), tema, configurações, `MenuToggle`, `WindowFit` |
+| `Theme/Styles.xaml` | todos os estilos visuais |
+| `SelfTest*.cs` | autoteste, um arquivo por versão |
+
+Outras pastas: `docs/` é a página pública (o que entra ali vai para o ar), `licenses/` os textos das licenças, `tools/`
+os scripts, `release-notes/` as notas. `tests/`, `artifacts/` e `publish/` são saídas locais e ficam fora do git.
+O `docs/PLANEJAMENTO.md` é o plano inicial, de antes da 1.0: serve de histórico, não de estado atual.
+
+## 4. Testar
+
+Use o PowerShell 7. A compilação tem de sair com **0 avisos**.
+
+```powershell
+tools\Testar.ps1
+```
+
+Compila em `artifacts\dev5` e roda todos os modos com as janelas escondidas: os leves em paralelo e os pesados (19, 198
+e 198n) um por vez. Para um modo só, `tools\Testar.ps1 -Modos 1122`; para pular os pesados, `-Rapidos`. Relatório e
+prints de cada modo ficam em `tests\p\b<modo>`.
+
+Contagem de testes certos na 1.12.4, com zero falhas:
+
+| Modo | Certos | | Modo | Certos | | Modo | Certos |
+|---|---|---|---|---|---|---|---|
+| base1 | 16 | | 195 | 9 | | 1122 | 15 |
+| base2 | 22 | | 196 | 6 | | 19 | 66 |
+| 17 | 12 | | 197 | 3 | | 198 | 32 |
+| 18 | 12 | | 112 | 15 | | 198n | 26 |
+
+Os leves levam uns 2 minutos e meio. O 19 já inclui os modos 195 a 198, que também existem separados para repetir
+rápido. O número pode crescer quando entram testes novos; não pode cair.
+
+Outros modos de `HEXADRAW_SELFTEST`: `site` (prints da página), `perf` (desempenho) e `menu` (menu da bandeja).
+
+Para testar uma função nova, acrescente um `Try(report, "nome", () => ...)` no `SelfTest.V<versão>.cs` mais recente. Para
+um defeito, escreva primeiro o teste que falha. O arquivo `perguntas.txt` na pasta do modo quer dizer que o programa
+abriu uma pergunta que o teste não esperava.
+
+**Comparar o CDX com o outro editor** (ele precisa estar instalado). O autoteste grava pares `.hexa` e `.cdx` com
+`Sample()`:
+
+```powershell
+tools\Comparar-Cdx.ps1 -Pasta tests\p\b1122\dupla-lados
+```
+
+Mostra o que ficou abaixo de 0,999 de semelhança e monta uma folha com os desenhos lado a lado.
+
+## 5. Lançar uma versão
+
+1. Trocar o número em `VERSION.txt`, `Directory.Build.props`, `docs/legal/licencas.html` e `docs/legal/licenses.html`.
+2. Escrever `release-notes/<versão>.pt.md` e `.en.md`, com a seção do que passou a ser pré-carregado.
+3. Dependência nova: seguir a regra 7 do CLAUDE.md (licenças).
+4. Rodar `tools\Testar.ps1` até sair "TUDO CERTO".
+5. Fazer o commit e gerar os pacotes, para conferir em `publish\releases`:
+
+   ```powershell
+   tools\Publicar-Versao.ps1
+   ```
+
+6. **Só com o pedido do Thiago:** enviar o commit e criar o release `v<versão>` com os cinco arquivos (`Setup.exe`,
+   `releases.win.json`, `RELEASES`, `-full.nupkg` e `-delta.nupkg`). O comando
+   `tools\Publicar-Versao.ps1 -Publicar` gera tudo de novo e já cria o release.
+7. Baixar os arquivos por `releases/latest/download/` e comparar com os locais. Conferir a página no ar.
+8. Função visível nova: atualizar a página nos dois idiomas, com prints no claro e no escuro.
+9. Atualizar este arquivo.
+
+Precisa do SDK do .NET 10, do `gh` com login feito e do `vpk` 1.2.161 (`dotnet tool install -g vpk --version 1.2.161`).
+
+## 6. Armadilhas já conhecidas
+
+- **Instalar no computador do Thiago:** as ferramentas Bash e PowerShell do Claude gravam `%LOCALAPPDATA%`, `%APPDATA%` e
+  o registro HKCU numa cópia particular. A conferência parece certa e a instalação real não muda. Instalar e abrir só
+  pelo painel Terminal do app, com `tools\Instalar-Local.ps1`, que se recusa a instalar com o programa aberto.
+- **Botão que abre painel:** ligar com `MenuToggle.Bind`. Abrir no soltar do mouse faz o painel reabrir ao fechar.
+- **Pacote de atualização (delta):** a versão anterior vem do `gh release download`. O `vpk download` também enxerga
+  rascunhos e já usou uma versão antiga como base.
+- **Atualização dentro do programa:** lê `releases/latest/download/`, não a API do GitHub, que limita as consultas sem
+  login. Para testar com uma pasta local, use a variável `HEXADRAW_UPDATE_SOURCE`.
+- **Arquivos CDX** podem guardar o caminho local de onde foram salvos: não publicar CDX de terceiros nem os regravados
+  pelo outro editor.
+- **Search Console:** o arquivo `docs/google63fd4297ef7b7f73.html` e a tag `google-site-verification` em
+  `docs/index.html` precisam continuar na página, senão a verificação cai. O endereço certo é o da página, não o do
+  repositório.
+
+## 7. O que falta
+
+Para conferir:
+
+- Clique de verdade, no computador do Thiago, nos painéis das ferramentas e na dupla da 1.12.4: até aqui, só o
+  autoteste, que imita os eventos do mouse.
+- Atualização automática de ponta a ponta numa instalação real.
+- Copiar e colar (Ctrl+C e Ctrl+V) direto entre o HexaDraw e o outro editor.
+- No Search Console: enviar o `sitemap.xml` e pedir a indexação de `/hexa-draw/` e `/hexa-draw/en/`. Não se sabe se já
+  foi feito. Para ver se entrou, buscar `site:thgdsrbranjos.github.io/hexa-draw`.
+
+Melhorias sugeridas, ainda sem o pedido dele:
+
+- Link para o HexaDraw na página do Catalisa, que o Google já conhece; tópicos no repositório; `lastmod` no sitemap.
+- Prints das janelas e GIF do Office na página: são de versões anteriores e não mostram o triângulo nos botões.
+- Assinatura de código: sem certificado, o Windows pode avisar na primeira instalação.
+
+Limites conhecidos do CDX:
+
+- Não existe tripla tracejada nem dupla só com a σ tracejada: os vãos vão como pedaços brancos por cima da ligação e
+  aparecem sobre fundo colorido.
+- Vidraria e mangueiras não existem no formato.
+- O CDXML ainda não leva destaques, fundo de anel nem o círculo aromático.
+- Um nanotubo girado ou redimensionado depois de colocado não é mais reconhecido para continuar crescendo.
