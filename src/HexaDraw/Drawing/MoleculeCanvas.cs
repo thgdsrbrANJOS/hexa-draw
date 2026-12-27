@@ -1089,6 +1089,7 @@ public sealed partial class MoleculeCanvas : Canvas
             _document.Checkpoint();
             // De novo a mesma dupla tracejada: a segunda linha passa para o outro lado.
             if (DashedLines && order == 2 && bond.Order == 2 && bond.Dashes == dashes && bond.Stereo == BondStereo.None) bond.Side = MoleculeRenderer.SideOf(mol, bond) == 2 ? 1 : 2;
+            var was = bond.Dashes;
             bond.Dashes = dashes;
             if (_tool == Tool.Single && bond.Stereo == BondStereo.None) bond.Order = bond.Order % 3 + 1;   // simples → dupla → tripla
             else if (stereo != BondStereo.None)
@@ -1097,8 +1098,11 @@ public sealed partial class MoleculeCanvas : Canvas
                 bond.Order = 1;
                 bond.Stereo = stereo;
             }
+            else if (_tool == Tool.Double && bond is { Order: 2, Stereo: BondStereo.None } && was == 0) MoleculeRenderer.NextDoubleSide(mol, bond);
             else
             {
+                // Virou dupla agora: começa do lado de costume.
+                if (order == 2 && bond.Order != 2) (bond.Side, bond.FlipSide) = (null, false);
                 bond.Order = order;
                 bond.Stereo = BondStereo.None;
             }

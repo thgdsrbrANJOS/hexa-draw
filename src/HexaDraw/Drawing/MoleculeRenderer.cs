@@ -476,6 +476,20 @@ public static partial class MoleculeRenderer
     internal static int SideOf(Molecule mol, Bond bond) => DoubleSide(mol, bond, a => a.Position) switch { > 0 => 2, < 0 => 1, _ => 0 };
 
     /// <summary>
+    /// Próxima posição da segunda linha da dupla: para dentro (o lado de costume), para fora, no meio, e de volta. Na dupla que já
+    /// nasce no meio (C=O, =CH2) a volta começa pelo meio e passa pelos dois lados.
+    /// </summary>
+    internal static void NextDoubleSide(Molecule mol, Bond bond)
+    {
+        var now = SideOf(mol, bond);
+        (bond.Side, bond.FlipSide) = (null, false);
+        var usual = SideOf(mol, bond);
+        int[] turn = usual == 0 ? [0, 1, 2] : [usual, 3 - usual, 0];
+        var next = turn[(Array.IndexOf(turn, now) + 1) % 3];
+        if (next != usual) bond.Side = next;
+    }
+
+    /// <summary>
     /// Lado da segunda linha da dupla (1 ou -1 na normal da ligação, 0 centrada): dentro do anel; centrada quando a dupla
     /// termina num átomo sem outros vizinhos e o outro lado tem dois (C=O de cetona, =CH2) ou nenhum; nos outros casos, do
     /// lado que tem mais vizinhos.

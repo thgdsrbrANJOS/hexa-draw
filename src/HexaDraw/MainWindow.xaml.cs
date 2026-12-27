@@ -630,6 +630,10 @@ public partial class MainWindow : Window
 
     // ================================================================== ferramentas
 
+    /// <summary>Ferramentas que abrem um painel, com o painel de cada uma (para o autoteste).</summary>
+    internal List<(Tool Tool, System.Windows.Controls.Primitives.Popup Popup)> ToolPanelsForTest() =>
+        [(Tool.Template, _templates.Popup), (Tool.Shape, _shapePicker.Popup), (Tool.Apparatus, _glassware.Popup), (Tool.Arrow, _arrowPicker.Popup), (Tool.ChargeOther, _chargePicker.Popup), (Tool.Dashed, _dashPicker.Popup), (Tool.Text, Views.PeriodicTablePopup.Shared.Popup)];
+
     /// <summary>Botão de uma ferramenta da barra (para o autoteste).</summary>
     internal FrameworkElement ToolButtonForTest(Tool tool) => _toolButtons[tool];
 
@@ -682,7 +686,7 @@ public partial class MainWindow : Window
         Add(Tool.Note, "Texto: caixas de texto formatadas e abreviações nos átomos (Bn, OMe, CO2Et…)", "Text: formatted text boxes and abbreviations on atoms (Bn, OMe, CO2Et…)", text: "T");
         Sep();
         Add(Tool.Single, "Ligação simples (clique de novo: dupla, tripla)", "Single bond (click again: double, triple)", "M4,16 L16,4");
-        Add(Tool.Double, "Ligação dupla", "Double bond", "M3,14 L14,3 M6,17 L17,6");
+        Add(Tool.Double, "Ligação dupla (clique de novo numa dupla: dentro, fora, no meio)", "Double bond (click a double bond again: inside, outside, centered)", "M3,14 L14,3 M6,17 L17,6");
         Add(Tool.Triple, "Ligação tripla", "Triple bond", "M3,13 L13,3 M5,15 L15,5 M7,17 L17,7");
         Add(Tool.Chain, "Cadeia (arraste)", "Chain (drag)", "M2,13 L6,7 L10,13 L14,7 L18,13");
         Add(Tool.Wedge, "Cunha cheia (para frente)", "Solid wedge (toward viewer)", "M4,16 L15,3.5 L17,6 Z", fill: true);
@@ -719,8 +723,7 @@ public partial class MainWindow : Window
             // Dentro da árvore da janela, o painel acompanha a troca de tema e de idioma.
             Toolbox.Children.Add(flyout.Popup);
             var b = _toolButtons[tool];
-            MenuToggle.Watch(b, flyout.Popup);
-            b.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(() => { if (!MenuToggle.JustClosed(b)) flyout.Open(b); });
+            MenuToggle.Bind(b, flyout.Popup, () => flyout.Open(b));
         }
         _templates.Chosen += item =>
         {
@@ -749,10 +752,8 @@ public partial class MainWindow : Window
         _glassware.Chosen += ChooseApparatus;
         // Tabela periódica: o botão abre a tabela ao lado; o elemento escolhido fica valendo para os próximos cliques.
         var tableButton = _toolButtons[Tool.Text];
-        MenuToggle.Watch(tableButton, Views.PeriodicTablePopup.Shared.Popup);
-        tableButton.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(() =>
+        MenuToggle.Bind(tableButton, Views.PeriodicTablePopup.Shared.Popup, () =>
         {
-            if (MenuToggle.JustClosed(tableButton)) return;
             Views.PeriodicTablePopup.Shared.Open(tableButton, Canvas.PendingElement, symbol =>
             {
                 foreach (var w in Workspace.Windows) w.Canvas.PendingElement = symbol;
@@ -894,7 +895,9 @@ public partial class MainWindow : Window
     {
         Tool.Select => L.T("Selecionar: clique numa molécula para selecioná-la; arraste para mover ou para fazer um retângulo de seleção.",
                            "Select: click a molecule to select it; drag to move or to draw a selection rectangle."),
-        Tool.Single or Tool.Double or Tool.Triple => L.T("Ligação: clique para desenhar; arraste para escolher a direção; clique numa ligação para mudá-la.",
+        Tool.Double => L.T("Dupla: clique ou arraste para desenhar; clique numa ligação para mudá-la. Numa dupla, cada clique muda a segunda linha: para dentro, para fora e no meio.",
+                           "Double: click or drag to draw; click a bond to change it. On a double bond, each click moves the second line: inside, outside and centered."),
+        Tool.Single or Tool.Triple => L.T("Ligação: clique para desenhar; arraste para escolher a direção; clique numa ligação para mudá-la.",
                            "Bond: click to draw; drag to choose the direction; click a bond to change it."),
         Tool.Wedge or Tool.Hash or Tool.Wavy => L.T("Estereoquímica: a cunha começa no átomo clicado. Clique de novo na mesma ligação para inverter.",
                            "Stereo: the wedge starts at the clicked atom. Click the same bond again to reverse it."),

@@ -12,7 +12,7 @@ namespace HexaDraw.Infrastructure;
 /// Enquanto o menu está aberto o botão não recebe o clique (IsHitTestVisible desligado): o clique nele é um clique
 /// fora do menu, que só o fecha, e nunca o reabre. Nada depende de tempo, então clicar rápido sempre funciona.
 /// O menu aparece com um esmaecer curto feito na opacidade do conteúdo, que não bloqueia o mouse; ao fechar, some na hora.
-/// Uso: <c>MenuToggle.Watch(botao, menuOuPopup)</c> ao criar o menu; <c>MenuToggle.Bind</c> para botões de alternância.
+/// Uso: <c>MenuToggle.Watch(botao, menuOuPopup)</c> ao criar o menu; <c>MenuToggle.Bind</c> para botões de alternância e de ferramenta.
 /// </summary>
 public static class MenuToggle
 {
@@ -82,6 +82,16 @@ public static class MenuToggle
         popup.Opened += (_, _) => { button.IsChecked = true; Lock(button, true); FadeIn(popup); };
         popup.Closed += (_, _) => { button.IsChecked = false; Lock(button, false); };
         button.Click += (_, _) => popup.IsOpen = button.IsChecked == true;
+    }
+
+    /// <summary>
+    /// Botão de ferramenta com painel, na mesma mecânica: só o clique completo conta, apertar e soltar no botão. Quem abria no
+    /// soltar reabria o painel, porque o aperto fecha o painel sem passar pelo botão e o soltar já chega a ele.
+    /// </summary>
+    public static void Bind(ButtonBase button, Popup popup, Action open)
+    {
+        Watch(button, popup);
+        button.Click += (_, _) => { if (popup.IsOpen) popup.IsOpen = false; else open(); };
     }
 
     /// <summary>Aviso de quem abre um painel compartilhado (o seletor de cores): ele acabou de fechar para este botão.</summary>

@@ -28,6 +28,8 @@ public static partial class SelfTest
         Try(report, "Tracejadas da dupla e da tripla: vão e voltam do CDX", () => DashFileTest(folder));
         Try(report, "Tracejadas da dupla e da tripla: painel, clique, arraste e menu", () => DashToolTest(main, folder));
         Try(report, "Botões de ferramenta que abrem opções têm o triângulo no canto", () => OptionsMarkTest(main));
+        Try(report, "Painéis das ferramentas: um clique abre, o seguinte fecha", () => PanelToggleTest(main));
+        Try(report, "Ferramenta de dupla: dentro, fora e no meio", () => DoubleTurnTest(main, folder));
     }
 
     private static Molecule Ring(double x = 14.323, double y = 23.75)
@@ -518,6 +520,86 @@ public static partial class SelfTest
                 check(Masks(xml) == Masks(mol) && xml.Shapes.Count == 0, $"{tag}, CDXML: [{Masks(xml)}] e {xml.Shapes.Count} formas");
             }
     }, "9 estruturas em todas as combinações");
+
+    /// <summary>
+    /// Repete os eventos de cada clique no botão. Com o painel aberto, o aperto não chega ao botão (só fecha o painel), mas o
+    /// soltar chega: ele não pode abrir de novo.
+    /// </summary>
+    private static (bool Ok, string Note) PanelToggleTest(MainWindow main) => Checked(check =>
+    {
+        void Mouse(UIElement b, RoutedEvent e) => b.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = e });
+        var panels = main.ToolPanelsForTest();
+        check(panels.Count == 7, $"{panels.Count} botões com painel");
+        foreach (var (tool, popup) in panels)
+        {
+            var button = (System.Windows.Controls.Primitives.ButtonBase)main.ToolButtonForTest(tool);
+            void Press() => Mouse(button, UIElement.PreviewMouseLeftButtonDownEvent);
+            void Lift() => Mouse(button, UIElement.PreviewMouseLeftButtonUpEvent);
+            void FullClick() { Press(); Lift(); button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump(); }
+            popup.IsOpen = false;
+            Pump();
+            for (var round = 1; round <= 4; round++)
+            {
+                FullClick();
+                check(popup.IsOpen, $"{tool}, volta {round}: o clique não abriu");
+                check(!button.IsHitTestVisible, $"{tool}, volta {round}: o botão aberto ainda recebe o aperto");
+                Thread.Sleep(round % 2 == 0 ? 450 : 20);
+                popup.IsOpen = false;   // o aperto fora do painel fecha
+                Pump();
+                Lift();
+                Pump();
+                check(!popup.IsOpen, $"{tool}, volta {round}: reabriu ao soltar");
+                check(button.IsHitTestVisible, $"{tool}, volta {round}: o botão ficou sem clique");
+            }
+            popup.IsOpen = false;
+            Pump();
+        }
+        main.SelectToolForTest(Tool.Select);
+    }, "sete painéis, quatro voltas em cada");
+
+    private static (bool Ok, string Note) DoubleTurnTest(MainWindow main, string folder) => Checked(check =>
+    {
+        foreach (var (name, smiles) in new[] { ("ciclohexeno", "C1=CCCCC1"), ("buteno", "C/C=C/C"), ("propeno", "CC=C"), ("acetona", "CC(=O)C"), ("naftaleno", "c1ccc2ccccc2c1"), ("eteno", "C=C") })
+        {
+            CloseAll(main);
+            var d = main.Canvas.Document;
+            var start = SmilesReader.Read(smiles);
+            Editing.CenterAt(start, new Point(12, 12));
+            d.Replace(start, null);
+            var formula = MolecularProperties.Of(d.Molecule).Formula;
+            var bond = d.Molecule.Bonds.First(b => b.Order == 2);
+            var usual = MoleculeRenderer.SideOf(d.Molecule, bond);
+            main.Canvas.Tool = Tool.Double;
+            void Click() { main.Canvas.PressAt(Mid(bond)); main.Canvas.Release(); }
+            var seen = new List<int>();
+            for (var i = 0; i < 3; i++)
+            {
+                Click();
+                seen.Add(MoleculeRenderer.SideOf(d.Molecule, bond));
+                check(bond is { Order: 2, Dashes: 0, Stereo: BondStereo.None }, $"{name}: deixou de ser dupla");
+                Sample(folder, $"{name}-{i + 1}", d.Molecule, "dupla-lados");
+                // O lado escolhido vai e volta no CDX.
+                var back = CdxCompat.Read(CdxFile.Write(d.Molecule, style: DrawingStyle.Acs1996)).Molecule;
+                check(string.Join(" ", back.Bonds.Where(b => b.Order == 2).Select(b => MoleculeRenderer.SideOf(back, b))) == string.Join(" ", d.Molecule.Bonds.Where(b => b.Order == 2).Select(b => MoleculeRenderer.SideOf(d.Molecule, b))), $"{name}, clique {i + 1}: o lado mudou no CDX");
+            }
+            var wanted = usual == 0 ? new[] { 1, 2, 0 } : [3 - usual, 0, usual];
+            check(seen.SequenceEqual(wanted) && bond.Side is null, $"{name}: {usual} → {string.Join(", ", seen)}");
+            check(MolecularProperties.Of(d.Molecule).Formula == formula, $"{name}: a fórmula mudou");
+            d.IsDirty = false;
+        }
+        // Numa simples, o primeiro clique só faz a dupla, do lado de costume.
+        var ring = Ring(12, 12);
+        foreach (var b in ring.Bonds) b.Order = 1;
+        ring.Bonds[0].Side = 0;
+        main.Canvas.Document.Replace(ring, null);
+        var one = main.Canvas.Document.Molecule.Bonds[0];
+        main.Canvas.PressAt(Mid(one));
+        main.Canvas.Release();
+        check(one is { Order: 2, Side: null }, $"simples: {one.Order}, lado {one.Side}");
+        main.Canvas.Document.IsDirty = false;
+        main.Canvas.Tool = Tool.Select;
+        CloseAll(main);
+    }, "três posições em seis moléculas, também no CDX");
 
     private static (bool Ok, string Note) OptionsMarkTest(MainWindow main) => Checked(check =>
     {
