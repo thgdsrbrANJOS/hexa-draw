@@ -14,8 +14,8 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 | Item | Estado |
 |---|---|
-| Versão no código | 1.12.8 |
-| Versão publicada | 1.12.8 (Latest). A 1.12.7, a 1.12.6, a 1.12.5, a 1.12.4 e a 1.12.3 continuam disponíveis; 1.12.2 e 1.12.0 estão como rascunho |
+| Versão no código | 1.12.9 |
+| Versão publicada | 1.12.9 (Latest). A 1.12.8, a 1.12.7, a 1.12.6, a 1.12.5, a 1.12.4 e a 1.12.3 continuam disponíveis; 1.12.2 e 1.12.0 estão como rascunho |
 | Repositório | https://github.com/thgdsrbrANJOS/hexa-draw (branch `main`) |
 | Página | https://thgdsrbranjos.github.io/hexa-draw/ e `/en/` (GitHub Pages, servindo a pasta `docs/`) |
 | Download | o botão da página usa `releases/latest/download/HexaDraw-win-Setup.exe`: entrega sempre a versão Latest |
@@ -23,6 +23,12 @@ em que pé está, onde fica cada coisa, como testar e publicar, e o que falta. A
 
 O que entrou por último:
 
+- **1.12.9:** LEDs nos textos (`TextIcons`, `LightKind`): o comprimento de onda fica no texto como número em subscrito
+  depois do símbolo (🚨₄₅₀), e o menu do botão direito troca a cor (`SymbolLightMenu`). O clique em cima das letras de um texto
+  aberto chega em nome de um `Run`, que não é `Visual`: usar sempre `ElementTree.Inside`, nunca `IsAncestorOf`. Avisos do
+  CDX somem com a compatibilidade desligada (`CdxMarks.Watch`). Passos do usuário no relato (`Services/UserSteps.cs`): só
+  nomes fixos do programa, nunca o que foi digitado, posições, elementos ou nomes de arquivo; mudou o que é anotado, mudam
+  também `licenses/PRIVACY.*.txt` e as páginas de privacidade.
 - **1.12.8:** equilíbrio deslocado (`Arrow.Ratio` e `Arrow.Anchor`; a geometria fica em
   `ArrowPath.Equilibrium`, medida no outro editor), 12 modelos no painel e submenu no botão direito; o texto em edição
   continua aberto ao usar a caixa de ferramentas (`InToolbox`, `TextEditorBox.PanelOpen`); bolinha laranja e legenda na
@@ -95,7 +101,7 @@ e 198n) um por vez. Para um modo só, `tools\Testar.ps1 -Modos 1122`
 (vários, sempre entre aspas: `-Modos '17,198n'`); para pular os pesados, `-Rapidos`. Relatório e
 prints de cada modo ficam em `tests\p\b<modo>`.
 
-Contagem de testes certos na 1.12.8, com zero falhas (e o modo 1125, com 9, e o 1127, com 9, que inclui os da 1.12.8):
+Contagem de testes certos na 1.12.9, com zero falhas (e o modo 1125, com 9, e o 1127, com 13, que inclui os da 1.12.8 e da 1.12.9):
 
 | Modo | Certos | | Modo | Certos | | Modo | Certos |
 |---|---|---|---|---|---|---|---|
@@ -186,6 +192,7 @@ Para conferir:
   eventos do mouse.
 - Painel de símbolos com cliques de verdade: escolher com um texto aberto (corrigido na 1.12.8), e colar no Word um desenho com sol
   ou LED (tem de ir como desenho do HexaDraw).
+- Clique duplo de verdade em cima das letras de um texto aberto (o erro do relato de 27/12, corrigido na 1.12.9).
 - As novidades na janela de atualização aparecem ao passar da 1.12.6 para a seguinte: conferir nessa hora.
 - Atualização automática de ponta a ponta numa instalação real.
 - Copiar e colar (Ctrl+C e Ctrl+V) direto entre o HexaDraw e o outro editor.
@@ -195,7 +202,7 @@ Para conferir:
 Melhorias sugeridas, ainda sem o pedido dele:
 
 - Link para o HexaDraw na página do Catalisa, que o Google já conhece; tópicos no repositório; `lastmod` no sitemap.
-- Prints das janelas, galeria de vidraria e GIF do Office na página: são de versões anteriores.
+- Galeria de vidraria e GIF do Office na página: são de versões anteriores (os prints das janelas são da 1.12.9).
 - Assinatura de código: sem certificado, o Windows pode avisar na primeira instalação.
 
 Limites conhecidos do CDX:

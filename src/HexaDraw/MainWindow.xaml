@@ -63,20 +63,20 @@
                         <Button x:Name="TitleSaveButton" Style="{StaticResource TitleButton}" Content="&#xE74E;" Click="OnSave" ToolTip="{l:T 'Salvar (Ctrl+S)', 'Save (Ctrl+S)'}" />
                         <Button x:Name="UndoButton" Style="{StaticResource TitleButton}" Content="&#xE7A7;" Click="OnUndo" ToolTip="{l:T 'Desfazer (Ctrl+Z)', 'Undo (Ctrl+Z)'}" />
                         <Button x:Name="RedoButton" Style="{StaticResource TitleButton}" Content="&#xE7A6;" Click="OnRedo" ToolTip="{l:T 'Refazer (Ctrl+Y)', 'Redo (Ctrl+Y)'}" />
-                        <!-- Selo do modo de compatibilidade: aparece quando ele está ligado; o clique abre a explicação -->
+                        <!-- Selo da compatibilidade CDX, no amarelo dos avisos: aparece quando ela está ligada; o clique abre a explicação -->
                         <Button x:Name="CompatBadge" Click="OnCompatBadge" Margin="16,0,0,0" Height="26" VerticalAlignment="Center" Cursor="Hand" Focusable="False"
-                                ToolTip="{l:T 'Modo de compatibilidade ligado: clique para saber como funciona', 'Compatibility mode on: click to learn how it works'}">
+                                ToolTip="{l:T 'Compatibilidade CDX ligada: clique para saber como funciona', 'CDX compatibility on: click to learn how it works'}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <Border x:Name="Pill" CornerRadius="13" Background="#26FFFFFF" BorderBrush="#66FFFFFF" BorderThickness="1" Padding="12,0,14,0">
+                                    <Border x:Name="Pill" CornerRadius="13" Background="#FFF4C2" BorderBrush="#E8C547" BorderThickness="1" Padding="12,0,14,0">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="&#xE73E;" FontFamily="{StaticResource F.Icons}" FontSize="11" Foreground="{DynamicResource B.TitleText}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                            <TextBlock x:Name="CompatLabel" Text="{l:T 'Modo de compatibilidade CDX', 'CDX compatibility mode'}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource B.TitleText}" VerticalAlignment="Center" />
+                                            <TextBlock Text="&#xE73E;" FontFamily="{StaticResource F.Icons}" FontSize="11" Foreground="#8A6A00" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock x:Name="CompatLabel" Text="{l:T 'Compatibilidade CDX', 'CDX compatibility'}" FontSize="12" FontWeight="SemiBold" Padding="0,0,2,0" Foreground="#3D2E00" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Border>
                                     <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#40FFFFFF" /></Trigger>
-                                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Pill" Property="Background" Value="#55FFFFFF" /></Trigger>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#FFEBA0" /></Trigger>
+                                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Pill" Property="Background" Value="#F7DC7C" /></Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
                             </Button.Template>
@@ -241,7 +241,7 @@
                         </StackPanel>
                         <StackPanel x:Name="SecCompat">
                                 <CheckBox x:Name="CompatModeSwitch" Style="{StaticResource Switch}" Margin="0,4" Click="OnCompatModeChanged"
-                                          Content="{l:T 'Modo de compatibilidade', 'Compatibility mode'}" />
+                                          Content="{l:T 'Compatibilidade CDX', 'CDX compatibility'}" />
                                 <TextBlock x:Name="CompatModeNote" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource B.TextMuted}" Margin="0,2,52,8" />
                                 <Button Style="{StaticResource SecondaryButton}" Margin="0,0,0,8" HorizontalAlignment="Left" Click="OnCompatBadge">
                                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,0,8,0" /><TextBlock Text="{l:T 'Como funciona', 'How it works'}" /></StackPanel>

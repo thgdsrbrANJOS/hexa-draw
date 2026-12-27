@@ -79,10 +79,17 @@ public partial class MainWindow : Window
         // ferramentas e os painéis dela são a exceção: o texto continua aberto, para receber um símbolo, por exemplo.
         PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (Canvas.IsEditingText && !(e.OriginalSource is DependencyObject d && (Canvas.IsAncestorOf(d) || InToolbox(d)))) Canvas.CommitEditors();
+            if (Canvas.IsEditingText && !ElementTree.Inside(e.OriginalSource, Canvas) && !ElementTree.Inside(e.OriginalSource, Toolbox)) Canvas.CommitEditors();
         };
         foreach (var popup in ToolPopups()) popup.Closed += (_, _) => { if (IsActive) Canvas.FocusEditor(); };
         TextEditorBox.PanelOpen = () => ToolPopups().Any(p => p.IsOpen);
+        Diagnostics.State = () => string.Join("; ", new[]
+        {
+            StartTab.IsChecked == true ? L.T("Início", "Home") : WebTab.IsChecked == true ? "PubChem" : L.T("desenho", "drawing"), L.T("ferramenta ", "tool ") + _tool,
+            Canvas.IsEditingText ? L.T("texto em edição", "text being edited") : L.T("sem texto aberto", "no open text"), L.T("documentos abertos: ", "open documents: ") + Workspace.Windows.Count, $"zoom {ZoomSlider.Value:0}",
+            L.T("tamanho do desenho: ", "drawing size: ") + Diagnostics.SizeOf(_document.Molecule),
+            L.T("janela ", "window ") + $"{ActualWidth:0}×{ActualHeight:0}" + (WindowState == WindowState.Maximized ? L.T(" maximizada", " maximized") : "") + $", {VisualTreeHelper.GetDpi(this).DpiScaleX * 100:0}%",
+        });
         Closing += OnClosing;
         L.Changed += OnLanguageChanged;
         // A cor da aba é mais fraca no tema escuro: ao trocar de tema, os pincéis são refeitos.
@@ -846,7 +853,7 @@ public partial class MainWindow : Window
     private readonly GlasswareLibrary _glassware = new();
     internal GlasswareLibrary GlasswareFlyout => _glassware;
     private readonly SymbolPicker _symbols = new();
-    private readonly RadioButton _symbolButton = new() { GroupName = "Symbols", Margin = new Thickness(1) };
+    private readonly RadioButton _symbolButton = new() { Name = "SymbolButton", GroupName = "Symbols", Margin = new Thickness(1) };
     internal SymbolPicker SymbolsFlyout => _symbols;
     internal RadioButton SymbolButtonForTest => _symbolButton;
 
@@ -918,18 +925,13 @@ public partial class MainWindow : Window
     private IEnumerable<System.Windows.Controls.Primitives.Popup> ToolPopups() =>
         [_templates.Popup, _shapePicker.Popup, _glassware.Popup, _arrowPicker.Popup, _chargePicker.Popup, _dashPicker.Popup, _symbols.Popup, PeriodicTablePopup.Shared.Popup];
 
-    /// <summary>Um botão da caixa de ferramentas ou algo dentro de um painel dela (o painel é outra janela, ligada pela árvore lógica).</summary>
-    private bool InToolbox(DependencyObject? d)
-    {
-        for (; d is not null; d = (d is Visual ? VisualTreeHelper.GetParent(d) : null) ?? LogicalTreeHelper.GetParent(d))
-            if (d == Toolbox) return true;
-        return false;
-    }
-
-    /// <summary>As ferramentas só funcionam num desenho: no início, no PubChem e sem documento ficam cinza, e a escolhida é guardada.</summary>
+    /// <summary>
+    /// As ferramentas, imprimir e procurar só funcionam num desenho: no início, no PubChem e sem documento ficam cinza. A
+    /// ferramenta escolhida é guardada.
+    /// </summary>
     private void UpdateToolbox()
     {
-        Toolbox.IsEnabled = OnDocumentTab && Workspace.Active is not null;
+        Toolbox.IsEnabled = PrintButton.IsEnabled = FindButton.IsEnabled = OnDocumentTab;
         if (!Toolbox.IsEnabled) foreach (var popup in ToolPopups()) popup.IsOpen = false;
     }
 
@@ -1344,6 +1346,7 @@ public partial class MainWindow : Window
                 _variableItem!,
                 _coordinateItem!,
                 new Separator(),
+                _symbolLightMenu!,
                 _aromaticMenu!,
                 _hydrogenMenu!,
                 _bondMenu!,
@@ -1822,6 +1825,7 @@ public partial class MainWindow : Window
     /// <summary>Abre o arquivo numa janela nova (ou na ativa, se ela estiver vazia e sem alterações).</summary>
     public void OpenFile(string path)
     {
+        Diagnostics.Action(L.T("abriu um arquivo ", "opened a file ") + Diagnostics.KindOf(path));
         try { path = Path.GetFullPath(path); } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }
         if (FindOpen(path) is { } existing)
         {
@@ -2018,6 +2022,7 @@ public partial class MainWindow : Window
         try
         {
             DocumentFormats.Write(path, _document.Molecule, _document.Style, _document.TabColor);
+            Diagnostics.Action(L.T("salvou em ", "saved as ") + Diagnostics.KindOf(path));
             _document.FilePath = path;
             _document.IsDirty = false;
             RecentDrawings.Save(_document);
@@ -2101,6 +2106,7 @@ public partial class MainWindow : Window
     private void OnUndo(object sender, RoutedEventArgs e)
     {
         Canvas.CommitEditors();
+        Diagnostics.Action(L.T("desfazer", "undo"), repeat: true);
         StatusText.Text = _document.CanUndo ? L.T("Desfeito. Ctrl+Y refaz.", "Undone. Ctrl+Y redoes.") : L.T("Nada para desfazer.", "Nothing to undo.");
         _document.Undo();
     }
@@ -2108,6 +2114,7 @@ public partial class MainWindow : Window
     private void OnRedo(object sender, RoutedEventArgs e)
     {
         Canvas.CommitEditors();
+        Diagnostics.Action(L.T("refazer", "redo"), repeat: true);
         StatusText.Text = _document.CanRedo ? L.T("Refeito.", "Redone.") : L.T("Nada para refazer.", "Nothing to redo.");
         _document.Redo();
     }
@@ -2153,6 +2160,7 @@ public partial class MainWindow : Window
     private async void OnPaste(object sender, RoutedEventArgs e)
     {
         var (mol, text) = ClipboardService.Read();
+        Diagnostics.Action(mol is not null ? L.T("colou um desenho", "pasted a drawing") : text is not null ? L.T("colou um texto", "pasted text") : L.T("nada para colar", "nothing to paste"));
         if (mol is not null)
         {
             ShowDrawingForInsert();

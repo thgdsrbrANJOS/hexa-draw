@@ -60,15 +60,17 @@ public sealed class ReportWindow : Window
             box.SetResourceReference(BorderBrushProperty, "B.Border");
         }
         body.Children.Add(_text);
+        body.Children.Add(Muted(L.T("Os últimos cliques, botões e atalhos já vão no relato: não precisa contar passo a passo. Aqui, diga o que você esperava e o que apareceu.",
+                                    "The latest clicks, buttons and shortcuts already go into the report, so there is no need to list each step. Here, tell what you expected and what happened."), 6));
         body.Children.Add(Heading(L.T("O que vai no relato (clique para ver)", "What goes into the report (click to view)")));
         body.Children.Add(_items);
         body.Children.Add(_preview);
         _drawing.SetResourceReference(StyleProperty, "Switch");
-        _drawing.Content = L.T("Incluir o desenho aberto", "Include the open drawing");
+        _drawing.Content = L.T("Compartilhar o desenho aberto (opcional, ajuda bastante)", "Share the open drawing (optional, helps a lot)");
         _drawing.Click += (_, _) => Refresh();
         body.Children.Add(_drawing);
-        body.Children.Add(Muted(L.T("Desligado, nenhuma molécula vai no relato. Os relatos no GitHub são públicos: não inclua um desenho que ainda não pode ser divulgado.",
-                                    "When off, no molecule goes into the report. Reports on GitHub are public: do not include a drawing that cannot be disclosed yet."), 2));
+        body.Children.Add(Muted(L.T("Se quiser compartilhar, ajuda bastante: com o desenho dá para repetir o problema. Não compartilhe desenhos confidenciais ou ainda não publicados: os relatos no GitHub são públicos. Desligado, nenhuma molécula vai no relato.",
+                                    "Sharing it helps a lot: with the drawing, the problem can be reproduced. Do not share confidential or unpublished drawings: reports on GitHub are public. When off, no molecule goes into the report."), 2));
         _status.SetResourceReference(TextBlock.ForegroundProperty, "B.Accent");
         body.Children.Add(_status);
 

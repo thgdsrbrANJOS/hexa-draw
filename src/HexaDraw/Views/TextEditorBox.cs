@@ -128,6 +128,7 @@ public sealed class TextEditorBox : Border
         _barPopup.Child = BuildBar();
         Loaded += (_, _) =>
         {
+            Services.Diagnostics.Action(L.T("texto aberto para edição", "text opened for editing"));
             _barPopup.IsOpen = true;
             _box.Focus();
             // Vazia, começa só com o cursor: selecionar tudo mostrava um bloco azul.
@@ -139,7 +140,7 @@ public sealed class TextEditorBox : Border
         {
             // Clicar na barra de formatação ou usar um painel da caixa de ferramentas não fecha a caixa.
             if (_menuOpen || PanelOpen()) return;
-            if (e.NewFocus is DependencyObject d && (IsAncestorOf(d) || IsInBar(d))) return;
+            if (ElementTree.Inside(e.NewFocus, this) || IsInBar(e.NewFocus as DependencyObject)) return;
             Dispatcher.BeginInvoke(() => { if (!_menuOpen && !PanelOpen() && !IsKeyboardFocusWithin && !IsInBar(Keyboard.FocusedElement as DependencyObject)) Close(true); });
         };
     }
@@ -152,15 +153,7 @@ public sealed class TextEditorBox : Border
         if (!_closed && !IsKeyboardFocusWithin) _box.Focus();
     }
 
-    private bool IsInBar(DependencyObject? d)
-    {
-        while (d is not null)
-        {
-            if (d == _barPopup.Child) return true;
-            d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) ?? LogicalTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
-        }
-        return false;
-    }
+    private bool IsInBar(DependencyObject? d) => ElementTree.Inside(d, _barPopup.Child);
 
     private void OnKey(object sender, KeyEventArgs e)
     {
@@ -172,6 +165,7 @@ public sealed class TextEditorBox : Border
     {
         if (_closed) return;
         _closed = true;
+        Services.Diagnostics.Action(apply ? L.T("texto confirmado", "text confirmed") : L.T("texto cancelado", "text canceled"));
         _barPopup.IsOpen = false;
         Done?.Invoke(apply ? Toggles.Active && !HandShifts ? ChemText.Interpret(Save()) : Save() : null);
     }

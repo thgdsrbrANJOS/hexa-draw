@@ -35,7 +35,7 @@ public sealed class CompatWindow : Window
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         UseLayoutRounding = true;
-        Title = L.T("Modo de compatibilidade", "Compatibility mode");
+        Title = L.T("Compatibilidade CDX", "CDX compatibility");
         SetResourceReference(BackgroundProperty, "B.Window");
         SetResourceReference(ForegroundProperty, "B.Text");
         SetResourceReference(FontFamilyProperty, "F.Text");
@@ -53,7 +53,7 @@ public sealed class CompatWindow : Window
         header.Children.Add(brand);
 
         _title.SetResourceReference(TextBlock.FontFamilyProperty, "F.Display");
-        _title.Text = L.T("Modo de compatibilidade", "Compatibility mode");
+        _title.Text = L.T("Compatibilidade CDX", "CDX compatibility");
         _stateChip.Child = _state;
         var body = new StackPanel { Margin = new Thickness(26, 12, 26, 22) };
         body.Children.Add(_title);
@@ -155,10 +155,10 @@ public sealed class CompatWindow : Window
     private void Refresh()
     {
         var on = _get();
-        _state.Text = on ? L.T("Ligado", "On") : L.T("Desligado", "Off");
+        _state.Text = on ? L.T("Ligada", "On") : L.T("Desligada", "Off");
         if (on) { _stateChip.SetResourceReference(Border.BackgroundProperty, "B.Accent"); _state.SetResourceReference(TextBlock.ForegroundProperty, "B.AccentText"); }
         else { _stateChip.SetResourceReference(Border.BackgroundProperty, "B.Hover"); _state.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted"); }
-        _toggle.Content = on ? L.T("Desligar o modo de compatibilidade", "Turn off compatibility mode") : L.T("Ligar o modo de compatibilidade", "Turn on compatibility mode");
+        _toggle.Content = on ? L.T("Desligar a compatibilidade CDX", "Turn off CDX compatibility") : L.T("Ligar a compatibilidade CDX", "Turn on CDX compatibility");
         _copied.Text = "";
     }
 

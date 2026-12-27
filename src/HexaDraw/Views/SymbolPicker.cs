@@ -72,16 +72,68 @@ public sealed class SymbolPicker : ToolFlyout
     internal List<Button> Buttons { get; } = [];
 
     /// <summary>Todos os caracteres do painel, na ordem.</summary>
-    public static IEnumerable<string> All => TextIcons.All.Select(i => i.Text).Concat(Sections.SelectMany(s => s.Items).Select(i => i.Text));
+    public static IEnumerable<string> All => Icons.Concat(WaveLeds).Select(i => i.Text).Concat(Sections.SelectMany(s => s.Items).Select(i => i.Text));
+
+    private static IEnumerable<TextIcon> Icons => TextIcons.All.Where(i => i.Text != "🚨");   // o LED sem cor é igual ao vermelho
+    private static IEnumerable<TextIcon> WaveLeds => LightSpec.Common.Select(c => TextIcons.AtWave(LightKind.Led, c.Nm));
+
+    private readonly TextBox _wave = new() { Width = 72, VerticalContentAlignment = VerticalAlignment.Center };
+
+    /// <summary>LED do comprimento de onda digitado; ilegível, a borda fica vermelha.</summary>
+    internal bool PickWave(string text)
+    {
+        if (LightSpec.ParseWave(text) is not { } nm) { _wave.BorderBrush = Brushes.IndianRed; return false; }
+        _wave.ClearValue(Control.BorderBrushProperty);
+        Pick(TextIcons.AtWave(LightKind.Led, nm).Text);
+        return true;
+    }
+
+    private StackPanel WaveRow()
+    {
+        TextBlock Label(string pt, string en, Thickness margin)
+        {
+            var t = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = margin };
+            t.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(pt, en) });
+            return t;
+        }
+        _wave.SetResourceReference(FrameworkElement.StyleProperty, "FluentTextBox");
+        _wave.TextChanged += (_, _) => _wave.ClearValue(Control.BorderBrushProperty);
+        _wave.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { PickWave(_wave.Text); e.Handled = true; } };
+        var add = new Button { Content = Label("Inserir LED", "Insert LED", default), Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(12, 0, 12, 0), Height = 30, Focusable = false };
+        add.SetResourceReference(FrameworkElement.StyleProperty, "SecondaryButton");
+        add.Click += (_, _) => PickWave(_wave.Text);
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Margin = new Thickness(2, 6, 0, 2),
+            Children = { Label("Outro, de 200 a 1100 nm:", "Other, from 200 to 1100 nm:", new Thickness(0, 0, 8, 0)), _wave, add },
+        };
+    }
 
     public SymbolPicker()
     {
         var root = new StackPanel { Width = Columns * Cell + 8 };   // folga: em 125% ou 150% cada botão arredonda para cima
         root.Children.Add(Heading("Sol, lâmpadas e LEDs", "Sun, light bulbs and LEDs"));
-        var icons = new WrapPanel();
-        foreach (var icon in TextIcons.All)
-            icons.Children.Add(Tile(icon.Text, icon.Pt, icon.En, new Image { Source = TextIcons.Image(icon), Width = 24, Height = 24 }));
-        root.Children.Add(icons);
+        // Uma linha para cada tipo: sol e lâmpadas, LEDs, pontos de luz e o resto.
+        foreach (var line in Icons.GroupBy(i => i.Text == "☀" ? LightKind.Bulb : i.Kind))
+        {
+            var icons = new WrapPanel();
+            foreach (var icon in line) icons.Children.Add(Tile(icon.Text, icon.Pt, icon.En, new Image { Source = TextIcons.Image(icon), Width = 24, Height = 24 }));
+            root.Children.Add(icons);
+        }
+        var waveTitle = Heading("LEDs por comprimento de onda (nm)", "LEDs by wavelength (nm)");
+        waveTitle.Margin = new Thickness(2, 10, 0, 4);
+        root.Children.Add(waveTitle);
+        var waves = new WrapPanel();
+        foreach (var (nm, pt, en) in LightSpec.Common)
+        {
+            var icon = TextIcons.AtWave(LightKind.Led, nm);
+            var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            face.Children.Add(new Image { Source = TextIcons.Image(icon), Width = 19, Height = 19 });
+            face.Children.Add(new TextBlock { Text = $"{nm:0}", FontSize = 9, LineHeight = 10, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, HorizontalAlignment = HorizontalAlignment.Center });
+            waves.Children.Add(Tile(icon.Text, $"{icon.Pt} ({pt})", $"{icon.En} ({en})", face));
+        }
+        root.Children.Add(waves);
+        root.Children.Add(WaveRow());
         foreach (var (pt, en, items) in Sections)
         {
             var title = Heading(pt, en);
@@ -95,15 +147,27 @@ public sealed class SymbolPicker : ToolFlyout
         var scroll = new ScrollViewer { Content = root, Width = Columns * Cell + 30, MaxHeight = 520, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 10, 0), Focusable = false };
         _status.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         Hint();
-        Popup.Opened += (_, _) => Hint();
+        Popup.Opened += (_, _) => { Hint(); _wave.ClearValue(Control.BorderBrushProperty); };
+        CdxMarks.Changed += () => { Hint(); foreach (var b in Buttons) Tip(b); };
         Popup.Child = Card(new StackPanel { Children = { scroll, _status } });
     }
 
     private void Hint() => _status.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
     {
-        Source = new LocText("Clique para copiar. Com um texto aberto para edição, o símbolo entra nele. Os que têm um ponto laranja não existem no formato CDX.",
-                             "Click to copy. With a text open for editing, the symbol goes into it. The ones with an orange dot do not exist in the CDX format."),
+        Source = new LocText("Clique para copiar. Com um texto aberto para edição, o símbolo entra nele. Botão direito no texto pronto muda a cor das lâmpadas e dos LEDs." + (CdxMarks.On ? " Os que têm um ponto laranja não existem no formato CDX." : ""),
+                             "Click to copy. With a text open for editing, the symbol goes into it. Right-click the finished text to change the color of bulbs and LEDs." + (CdxMarks.On ? " The ones with an orange dot do not exist in the CDX format." : "")),
     });
+
+    internal string HintForTest => _status.Text;
+
+    private readonly Dictionary<Button, (string Pt, string En, bool Cdx)> _names = [];
+
+    private void Tip(Button b)
+    {
+        var (pt, en, cdx) = _names[b];
+        var warn = !cdx && CdxMarks.On;
+        b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(warn ? pt + "\nNão existe no formato CDX" : pt, warn ? en + "\nNot available in the CDX format" : en) });
+    }
 
     private Button Tile(string text, string pt, string en, FrameworkElement face)
     {
@@ -112,7 +176,8 @@ public sealed class SymbolPicker : ToolFlyout
         if (!cdx) grid.Children.Add(CdxDot());
         var b = new Button { Content = grid, Width = Cell, Height = 36, Tag = text };
         b.SetResourceReference(FrameworkElement.StyleProperty, "TileButton");
-        b.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LocText.Value)) { Source = new LocText(cdx ? pt : pt + "\nNão existe no formato CDX", cdx ? en : en + "\nNot available in the CDX format") });
+        _names[b] = (pt, en, cdx);
+        Tip(b);
         b.Click += (_, _) => Pick(text);
         Buttons.Add(b);
         return b;
@@ -122,6 +187,7 @@ public sealed class SymbolPicker : ToolFlyout
     {
         var copied = Copy(text);
         var inserted = Insert?.Invoke(text) == true;
+        Services.Diagnostics.Action(inserted ? L.T("símbolo inserido no texto", "symbol inserted into the text") : L.T("símbolo copiado", "symbol copied"));
         BindingOperations.ClearBinding(_status, TextBlock.TextProperty);
         _status.Text = Message(text, copied, inserted);
         Picked?.Invoke(text, copied, inserted);

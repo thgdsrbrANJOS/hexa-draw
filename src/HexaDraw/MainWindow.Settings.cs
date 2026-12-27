@@ -127,8 +127,8 @@ public partial class MainWindow
         Settings.Save();
         RefreshCompat();
         StatusText.Text = on
-            ? L.T("Modo de compatibilidade ligado: a cópia para o Word vai em CDX quando o desenho não tem vidraria.", "Compatibility mode on: copies to Word go as CDX when the drawing has no glassware.")
-            : L.T("Modo de compatibilidade desligado: a cópia para o Word vai no formato do HexaDraw.", "Compatibility mode off: copies to Word go in HexaDraw format.");
+            ? L.T("Compatibilidade CDX ligada: a cópia para o Word vai em CDX quando o desenho não tem vidraria.", "CDX compatibility on: copies to Word go as CDX when the drawing has no glassware.")
+            : L.T("Compatibilidade CDX desligada: a cópia para o Word vai no formato do HexaDraw.", "CDX compatibility off: copies to Word go in HexaDraw format.");
     }
 
     private void RefreshCompat()
@@ -136,10 +136,11 @@ public partial class MainWindow
         var on = Settings.Current.CompatibilityMode;
         CompatModeSwitch.IsChecked = on;
         CompatBadge.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        CdxMarks.On = on;
         CompatModeNote.Text = on
-            ? L.T("Ligado. Esquemas sem vidraria vão para o Word em CDX, o formato dos outros editores de estruturas, e os CDX abrem e voltam exatamente como foram feitos. Desenhos com vidraria vão no formato do HexaDraw.",
+            ? L.T("Ligada. Esquemas sem vidraria vão para o Word em CDX, o formato dos outros editores de estruturas, e os CDX abrem e voltam exatamente como foram feitos. Desenhos com vidraria vão no formato do HexaDraw.",
                 "On. Schemes without glassware go to Word as CDX, the format of other structure editors, and CDX files open and go back exactly as they were made. Drawings with glassware go in HexaDraw format.")
-            : L.T("Desligado. Tudo vai para o Word no formato do HexaDraw, com todos os recursos. Quem for editar os seus desenhos vai precisar do HexaDraw.",
+            : L.T("Desligada. Tudo vai para o Word no formato do HexaDraw, com todos os recursos. Quem for editar os seus desenhos vai precisar do HexaDraw.",
                 "Off. Everything goes to Word in HexaDraw format, with every feature. Anyone editing your drawings will need HexaDraw.");
     }
 }

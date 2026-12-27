@@ -118,7 +118,7 @@ public sealed partial class MoleculeCanvas : Canvas
         set
         {
             _tool = value;
-            Services.Diagnostics.Action("tool " + value);
+            Services.Diagnostics.ToolChanged(value.ToString());
             Cursor = ToolCursor;
             InvalidateVisual();
         }
@@ -414,7 +414,7 @@ public sealed partial class MoleculeCanvas : Canvas
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase) return;
+        if (ElementTree.Inside<System.Windows.Controls.Primitives.TextBoxBase>(e.OriginalSource)) return;
         var writing = IsEditingText;
         CommitEditors();
         Focus();
@@ -578,9 +578,25 @@ public sealed partial class MoleculeCanvas : Canvas
     protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseRightButtonDown(e);
-        if (_pressed || e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase) return;
+        if (_pressed || ElementTree.Inside<System.Windows.Controls.Primitives.TextBoxBase>(e.OriginalSource)) return;
         CommitEditors();
         SelectUnder(ToModel(e.GetPosition(this)));
+    }
+
+    /// <summary>O tipo do que está sob o ponto (em pixels da página), para o registro dos passos. Nada do conteúdo.</summary>
+    internal string WhatIsAt(Point at)
+    {
+        var p = ToModel(at);
+        if (Editing.AtomNear(Molecule, p, 0.3) is not null) return L.T("átomo", "atom");
+        if (Editing.BondNear(Molecule, p) is not null) return L.T("ligação", "bond");
+        if (Editing.ArrowNear(Molecule, p) is not null) return L.T("seta", "arrow");
+        return Editing.ShapeNear(Molecule, p) switch
+        {
+            null => L.T("lugar vazio", "empty spot"),
+            { Kind: ShapeKind.Text } => L.T("texto", "text"),
+            { Kind: ShapeKind.Apparatus or ShapeKind.Hose } => L.T("vidraria", "glassware"),
+            _ => L.T("forma", "shape"),
+        };
     }
 
     internal void SelectUnder(Point p)

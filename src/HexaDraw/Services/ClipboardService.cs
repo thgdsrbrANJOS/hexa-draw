@@ -88,6 +88,7 @@ public static class ClipboardService
     /// </summary>
     public static void Copy(Molecule mol, DrawingStyle style)
     {
+        Diagnostics.Action(AsCdxObject(mol) ? Infrastructure.L.T("copiou para o Word em CDX", "copied to Word as CDX") : Infrastructure.L.T("copiou para o Word no formato do HexaDraw", "copied to Word in HexaDraw format"));
         if (mol.IsEmpty) return;
         var data = new Ole.ClipboardDataObject();
         // Primeiro o objeto. Modo de compatibilidade e desenho sem vidraria: objeto CDX, que os outros editores de estruturas

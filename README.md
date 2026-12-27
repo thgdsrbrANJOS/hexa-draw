@@ -131,7 +131,7 @@ suporte universal com garras e argolas, macaco ajustável, líquidos e vidros co
 Lâmpadas, LEDs, laser, sol, fotorreatores, filtros e lentes. O botão direito escolhe o comprimento de onda ou a cor, a
 intensidade, o caminho da luz e o rótulo. Os tubos entram na estante com LEDs, os frascos assentam na base e a lâmpada
 de imersão entra na boca do balão. O botão de símbolos traz letras gregas, matemática, setas, sol, lâmpadas e LEDs
-coloridos para os textos; os que o formato CDX não tem são avisados ao salvar.
+coloridos para os textos, também pela cor do comprimento de onda (200 a 1100 nm); os que o formato CDX não tem são avisados ao salvar.
 
 <p align="center"><img src="docs/img/fotoquimica.png" width="80%" alt="Peças de luz e fotoquímica encaixadas na vidraria"></p>
 

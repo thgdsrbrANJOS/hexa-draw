@@ -22,6 +22,10 @@ public static partial class SelfTest
         Try(report, "Equilíbrio deslocado: desenho, painel, menu, .hxd, CDX e CDXML", () => EquilibriumTest(main, folder));
         Try(report, "Vidraria: bolinha laranja e legenda", () => GlassDotTest(main, folder));
         Try(report, "Ferramentas cinza sem documento", () => GreyToolsTest(main, folder));
+        Try(report, "LEDs nos textos: cor, comprimento de onda e botão direito", () => LedTest(main, folder));
+        Try(report, "Compatibilidade desligada: sem bolinhas nem selo", () => DotsFollowSettingTest(main, folder));
+        Try(report, "Relato: os passos até o erro, sem o conteúdo", () => StepsTest(main, folder));
+        Try(report, "Clique em cima das letras do texto aberto", () => ClickOnLettersTest(main));
         Try(report, "Texto em edição continua aberto ao usar as ferramentas", () => TextStaysOpenTest(main));
     }
 

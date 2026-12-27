@@ -46,12 +46,12 @@ public abstract class ToolFlyout
         return t;
     }
 
-    /// <summary>Bolinha laranja no canto do que não existe no formato CDX.</summary>
-    internal static Shapes.Ellipse CdxDot(double size = 4) => new()
+    /// <summary>Bolinha laranja no canto do que não existe no formato CDX; some com a compatibilidade desligada.</summary>
+    internal static Shapes.Ellipse CdxDot(double size = 4) => CdxMarks.Watch(new Shapes.Ellipse
     {
         Width = size, Height = size, Fill = new SolidColorBrush(Color.FromRgb(0xE8, 0x8A, 0x2E)), IsHitTestVisible = false,
         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-    };
+    });
 
     public void Open(UIElement target)
     {
@@ -399,7 +399,7 @@ public sealed class GlasswareLibrary : ToolFlyout
                                  "Does not go into the CDX format: other structure editors do not show these pieces. To keep the whole drawing, save it as .hxd."),
         });
         meaning.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
-        left.Children.Add(Legend = new DockPanel { Width = 236, Margin = new Thickness(2, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Children = { dot, meaning } });
+        left.Children.Add(Legend = CdxMarks.Watch(new DockPanel { Width = 236, Margin = new Thickness(2, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Children = { dot, meaning } }));
         var scroll = new ScrollViewer { Content = _grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 440, Margin = new Thickness(10, 0, 0, 0) };
         var row = new DockPanel();
         DockPanel.SetDock(left, Dock.Left);

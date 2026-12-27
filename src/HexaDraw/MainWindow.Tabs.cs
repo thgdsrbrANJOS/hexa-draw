@@ -193,7 +193,7 @@ public partial class MainWindow
     /// <summary>O clique caiu numa caixa de texto ou num botão que está dentro da aba?</summary>
     private static bool InsideControl(DependencyObject? from, DependencyObject tab)
     {
-        for (var o = from; o is not null && !ReferenceEquals(o, tab); o = o is Visual ? VisualTreeHelper.GetParent(o) : LogicalTreeHelper.GetParent(o))
+        for (var o = from; o is not null && !ReferenceEquals(o, tab); o = ElementTree.Parent(o))
             if (o is TextBox or Button) return true;
         return false;
     }

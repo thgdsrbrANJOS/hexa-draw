@@ -93,9 +93,8 @@ public partial class App : Application
         // Falhas fora da interface também ficam registradas (a de uma tarefa solta não derruba o programa).
         AppDomain.CurrentDomain.UnhandledException += (_, a) => { if (a.ExceptionObject is Exception ex) LogError(ex); };
         System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, a) => { LogError(a.Exception); a.SetObserved(); };
-        // Botões e itens de menu usados: só o nome do controle, para saber o caminho até o erro.
-        EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase), System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
-            new RoutedEventHandler((s, _) => { if (s is FrameworkElement { Name.Length: > 0 } f) Services.Diagnostics.Action("button " + f.Name); }));
+        // Os passos até o erro: cliques, botões, menus e atalhos, sem nada do conteúdo do desenho.
+        Services.UserSteps.Start();
         Settings.Load();
         L.Init(Settings.Current.Language);
         ThemeManager.Apply(Settings.Current.Theme);

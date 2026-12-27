@@ -235,7 +235,7 @@ public static partial class SelfTest
         CloseAll(main);
         foreach (var w in main.Workspace.Windows.ToList()) { w.Document.IsDirty = false; main.Workspace.Remove(w); }
         Pump();
-        bool Enabled() => main.ToolsForTest().Any(t => main.ToolButtonForTest(t).IsEnabled) || main.SymbolButtonForTest.IsEnabled;
+        bool Enabled() => main.ToolsForTest().Any(t => main.ToolButtonForTest(t).IsEnabled) || main.SymbolButtonForTest.IsEnabled || main.PrintButton.IsEnabled || main.FindButton.IsEnabled;
         check(!Enabled(), "sem documento, há ferramenta ligada");
         var win = main.NewDocument();
         main.Workspace.Activate(win);
@@ -246,7 +246,7 @@ public static partial class SelfTest
             {
                 main.SelectToolForTest(tool);
                 Pump();
-                check(main.ToolsForTest().All(t => main.ToolButtonForTest(t).IsEnabled) && main.SymbolButtonForTest.IsEnabled, $"{tool}: com documento, há ferramenta desligada");
+                check(main.ToolsForTest().All(t => main.ToolButtonForTest(t).IsEnabled) && main.SymbolButtonForTest.IsEnabled && main.PrintButton.IsEnabled && main.FindButton.IsEnabled, $"{tool}: com documento, há ferramenta desligada");
                 if (tool == Tool.Wedge) Snapshot(main, Path.Combine(folder, "ferramentas-documento.png"));
                 main.ShowStartForTest();
                 Pump();
@@ -257,7 +257,7 @@ public static partial class SelfTest
                 check(!Enabled(), $"{tool}: no PubChem, há ferramenta ligada");
                 main.ShowDrawingForTest();
                 Pump();
-                check(main.ToolsForTest().All(t => main.ToolButtonForTest(t).IsEnabled), $"{tool}: de volta ao desenho, as ferramentas continuam desligadas");
+                check(main.ToolsForTest().All(t => main.ToolButtonForTest(t).IsEnabled) && main.PrintButton.IsEnabled && main.FindButton.IsEnabled, $"{tool}: de volta ao desenho, as ferramentas continuam desligadas");
                 check(((RadioButton)main.ToolButtonForTest(tool)).IsChecked == true && win.Canvas.Tool == tool, $"{tool}: não continuou escolhida ({win.Canvas.Tool})");
             }
         }

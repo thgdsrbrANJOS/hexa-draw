@@ -55,6 +55,49 @@ public partial class MainWindow
         return [wave, color, power, path, label];
     }
 
+    // ------------------------------------------------------------------ lâmpadas e LEDs escritos nos textos
+
+    internal MenuItem SymbolLightMenuForTest => _symbolLightMenu!;
+
+    private static bool HasLightSymbol(Shape s) => new[] { s.Text, s.Above, s.Below }.Any(TextIcons.HasLight);
+
+    /// <summary>Lâmpadas, LEDs e pontos de luz dos textos selecionados: comprimento de onda ou cor, como nas peças.</summary>
+    private MenuItem SymbolLightMenu(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
+    {
+        var root = item("Lâmpadas e LEDs do texto", "Light bulbs and LEDs in the text", "", (_, _) => { }, "\uE706");
+        var wave = item("Comprimento de onda", "Wavelength", "", (_, _) => { }, "\uE706");
+        foreach (var (nm, pt, en) in LightSpec.Common)
+        {
+            var entry = item($"{nm:0} nm ({pt})", $"{nm:0} nm ({en})", "", (_, _) => SetSymbolWave(nm), "");
+            entry.Icon = Dot(LightSpec.WaveColor(nm).ToString());
+            wave.Items.Add(entry);
+        }
+        wave.Items.Add(new Separator());
+        wave.Items.Add(item("Outro comprimento de onda…", "Other wavelength…", "", (_, _) => { if (PromptWave(450) is { } nm) SetSymbolWave(nm); }, "\uE70F"));
+        var color = item("Cor da luz", "Light color", "", (_, _) => { }, "\uE790");
+        foreach (var (circle, pt, en, hex) in TextIcons.Hues)
+        {
+            var entry = item(char.ToUpper(pt[0]) + pt[1..], char.ToUpper(en[0]) + en[1..], "", (_, _) => SymbolLightEdit(k => TextIcons.AtHue(k, circle), pt, en), "");
+            entry.Icon = Dot(hex);
+            color.Items.Add(entry);
+        }
+        root.Items.Add(wave);
+        root.Items.Add(color);
+        return root;
+    }
+
+    internal void SetSymbolWave(double nm) => SymbolLightEdit(k => TextIcons.AtWave(k, nm), $"{Math.Round(nm):0} nm", $"{Math.Round(nm):0} nm");
+
+    private void SymbolLightEdit(Func<LightKind, TextIcon> change, string pt, string en)
+    {
+        if (Canvas.ApplyFormat(shape: s =>
+            {
+                if (!HasLightSymbol(s)) return;
+                (s.Text, s.Above, s.Below) = (TextIcons.Recolor(s.Text, change), TextIcons.Recolor(s.Above, change), TextIcons.Recolor(s.Below, change));
+            }))
+            StatusText.Text = L.T($"Luz do texto: {pt}.", $"Light in the text: {en}.");
+    }
+
     internal void SetWave(double nm) => LightEdit(l => l with { Nm = nm, Hex = null });
 
     /// <summary>Muda a luz das peças selecionadas e diz na barra de baixo como ela ficou.</summary>
@@ -70,12 +113,17 @@ public partial class MainWindow
 
     private void AskWave()
     {
-        var now = Canvas.SelectedShapes.FirstOrDefault(Glassware.IsLight) is { } s && Glassware.LightOf(s).Nm is { } nm ? nm : 450;
+        if (PromptWave(Canvas.SelectedShapes.FirstOrDefault(Glassware.IsLight) is { } s && Glassware.LightOf(s).Nm is { } nm ? nm : 450) is { } typed) SetWave(typed);
+    }
+
+    private double? PromptWave(double now)
+    {
         var text = Dialog.Prompt(this, L.T("Comprimento de onda", "Wavelength"), L.T($"Em nanômetros, de {LightSpec.MinNm:0} a {LightSpec.MaxNm:0}:", $"In nanometers, from {LightSpec.MinNm:0} to {LightSpec.MaxNm:0}:"), now.ToString("0.#"));
-        if (text is null) return;
-        if (LightSpec.ParseWave(text) is { } typed) SetWave(typed);
-        else Dialog.Warn(this, L.T("Comprimento de onda não reconhecido", "Wavelength not recognized"),
+        if (text is null) return null;
+        if (LightSpec.ParseWave(text) is { } typed) return typed;
+        Dialog.Warn(this, L.T("Comprimento de onda não reconhecido", "Wavelength not recognized"),
             L.T($"Escreva um número de {LightSpec.MinNm:0} a {LightSpec.MaxNm:0}, como 447 ou 447,5.", $"Type a number from {LightSpec.MinNm:0} to {LightSpec.MaxNm:0}, such as 447 or 447.5."));
+        return null;
     }
 
     private void AskPower()

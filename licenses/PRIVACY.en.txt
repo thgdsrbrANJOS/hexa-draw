@@ -1,5 +1,5 @@
 # HexaDraw privacy policy
-In effect since version 1.9.6, updated in 1.9.8.
+In effect since version 1.9.6, updated in 1.12.9.
 
 ## In short
 - HexaDraw does not collect your data: there is no account, no ads and no telemetry, and nothing is sent on its own.
@@ -11,7 +11,7 @@ When something goes wrong, or when you correct by hand the way the program inter
 
 ## What is kept on your computer
 - Errors: date, program version, Windows version and the technical description of the failure. User name, computer name, e-mail addresses and folder paths are removed.
-- Latest actions: only the name of the tool or button used before the failure, never the content of the drawing.
+- Latest steps: the clicks, buttons, menus and shortcuts used before the failure, only with the names the program gives them and the type of what was clicked (atom, arrow, text). This includes the symbols, models and pieces chosen in the panels. How the program was set is also kept: tab, tool, window size, type of the files opened and saved (.hxd, .cdx) and the rough size of the drawing. What you type, the position on the page, document names and the content of the drawing are never recorded.
 - Text preferences: that the program formatted a text one way and you preferred another. Only the format is kept, with letters and digits replaced (CH3 becomes AA0). The actual text is kept only if you turn on that option in Settings, Privacy and reports.
 - Settings, styles and the 10 most recent drawings (a copy of the drawing, thumbnail, file name and path), so the program opens the way you left it. "Clear recent", on the start screen, deletes these copies.
 Everything is in %APPDATA%\HexaDraw and %LOCALAPPDATA%\HexaDraw. Error and preference records can be deleted with a button in Settings, Privacy and reports.
@@ -20,7 +20,7 @@ Everything is in %APPDATA%\HexaDraw and %LOCALAPPDATA%\HexaDraw. Error and prefe
 - You open Report a problem, see the list of what goes into the report and can open each item before creating the file.
 - The program creates a .zip file on your Desktop. Nothing is sent at that point.
 - If you want, the GitHub reports page opens in your browser with the version, the Windows version, the error type and the description you wrote. You drag the .zip in and decide whether to send it.
-- Reports on GitHub are public. Check the content and do not include a drawing that cannot be disclosed yet.
+- Reports on GitHub are public. Check the content and do not include confidential or unpublished drawings.
 
 ## When the program uses the internet
 - PubChem search, when you ask for it. The privacy policy of NCBI (NIH), the service being queried, applies.

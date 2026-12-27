@@ -14,7 +14,7 @@ namespace HexaDraw;
 /// </summary>
 public partial class MainWindow
 {
-    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _ratioMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem, _stereoItem, _isotopeMenu, _coordinateItem, _shiftMenu, _aromaticMenu, _hydrogenMenu;
+    private MenuItem? _bondMenu, _arrowMenu, _shapeMenu, _ratioMenu, _cycleMenu, _bracketMenu, _highlightMenu, _cleanItem, _nameItem, _expandItem, _convertItem, _variableItem, _stereoItem, _isotopeMenu, _coordinateItem, _shiftMenu, _symbolLightMenu, _aromaticMenu, _hydrogenMenu;
 
     private void BuildSelectionMenus(Func<string, string, string, RoutedEventHandler, string, MenuItem> item)
     {
@@ -22,6 +22,8 @@ public partial class MainWindow
         _aromaticMenu = item("Anel aromático", "Aromatic ring", "", (_, _) => { }, "\uE9A9");
         _aromaticMenu.Items.Add(item("Duplas alternadas", "Alternating double bonds", "", (_, _) => { if (Canvas.SetRingCircles(false) > 0) StatusText.Text = L.T("Anel com as duplas alternadas.", "Ring drawn with alternating double bonds."); }, ""));
         _aromaticMenu.Items.Add(item("Círculo no meio", "Circle in the middle", "", (_, _) => { if (Canvas.SetRingCircles(true) > 0) StatusText.Text = L.T("Anel com o círculo no meio. A fórmula, o nome e o 3D continuam os mesmos.", "Ring drawn with the circle in the middle. Formula, name and 3D stay the same."); }, ""));
+
+        _symbolLightMenu = SymbolLightMenu(item);
 
         // Hidrogênios dos átomos selecionados.
         _hydrogenMenu = item("Hidrogênios", "Hydrogens", "", (_, _) => { }, "\uE8D2");
@@ -411,6 +413,7 @@ public partial class MainWindow
             // Com as duas iguais não há seta menor para mudar de lugar.
             if (m.Tag is int side) (m.IsEnabled, m.IsChecked) = (balances.Any(r => r.Shift != 1), balances.Any(r => r.Shift != 1) && balances.All(r => r.ShortSide == side));
         }
+        _symbolLightMenu!.Visibility = V(c.SelectedShapes.Any(HasLightSymbol));
         _shapeMenu!.Visibility = V(plainShapes);
         _bracketMenu!.Visibility = V(c.SelectedShapes.Any(s => s.Kind is ShapeKind.Brackets or ShapeKind.Parens));
         var cycle = c.SelectedShapes.Count == 1 && CatalyticCycle.Converts(c.SelectedShapes.First()) ? c.SelectedShapes.First() : null;
