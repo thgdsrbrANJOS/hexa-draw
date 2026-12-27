@@ -59,7 +59,7 @@ public partial class MainWindow
         var result = await Updater.CheckAsync();
         CheckUpdatesButton.IsEnabled = true;
         RefreshUpdateStatus();
-        var current = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+        var current = Services.Diagnostics.AppVersion;
         switch (result)
         {
             case Updater.Result.Available:
@@ -218,7 +218,7 @@ public partial class MainWindow
     private void RefreshUpdateStatus()
     {
         RefreshUpdateBadge();
-        var current = typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
+        var current = Services.Diagnostics.AppVersion;
         var ready = Updater.ReadyVersion;
         RestartUpdateButton.Visibility = ready is null ? Visibility.Collapsed : Visibility.Visible;
         if (!Updater.IsInstalled)

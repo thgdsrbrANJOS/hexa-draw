@@ -630,6 +630,9 @@ public partial class MainWindow : Window
 
     // ================================================================== ferramentas
 
+    /// <summary>Botão de uma ferramenta da barra (para o autoteste).</summary>
+    internal FrameworkElement ToolButtonForTest(Tool tool) => _toolButtons[tool];
+
     private void BuildToolbox()
     {
         void Add(Tool tool, string pt, string en, string? path = null, string? glyph = null, bool fill = false, string? text = null, bool thick = false, string? pointer = null)
@@ -637,7 +640,7 @@ public partial class MainWindow : Window
             var button = new RadioButton { Style = (Style)FindResource("ToolButton"), Tag = tool, Margin = new Thickness(1) };
             // Dica com o nome e a explicação de uso (montada ao abrir, no idioma atual); aparece mesmo sem documento aberto.
             var tip = new ToolTip { MaxWidth = 320 };
-            tip.Opened += (_, _) => tip.Content = RichTip(L.T(pt, en), ToolHint(tool));
+            tip.Opened += (_, _) => tip.Content = RichTip(L.T(pt, en), ToolHint(tool) + (MenuToggle.GetHasOptions(button) ? L.T(" O triângulo no canto do botão indica que ele abre opções.", " The triangle in the button's corner means it opens options.") : ""));
             button.ToolTip = tip;
             ToolTipService.SetShowOnDisabled(button, true);
             ToolTipService.SetInitialShowDelay(button, 300);
@@ -702,9 +705,9 @@ public partial class MainWindow : Window
         Add(Tool.Shape, "Formas geométricas, com ou sem sombra", "Geometric shapes, with or without shadow", "M2,3 L11,3 L11,10 L2,10 Z M14.5,7.5 A4.5,4.5 0 1 1 14.49,7.5 M5,18 L9,12 L13,18 Z");
         Add(Tool.Apparatus, "Vidraria e equipamentos: balões, condensadores, funis, colunas, placas… que se encaixam", "Glassware and equipment: flasks, condensers, funnels, columns, hotplates… that snap together", "M8,1.5 L12,1.5 M8.6,1.5 L8.6,7.4 A6,6 0 1 0 11.4,7.4 L11.4,1.5 M4.6,13 L15.4,13");
         Sep();
-        Add(Tool.Text, "Tabela periódica: escolha o elemento do átomo", "Periodic table: choose the atom's element", "M2,3 L5,3 L5,6.5 L2,6.5 Z M15,3 L18,3 L18,6.5 L15,6.5 Z M2,6.5 L18,6.5 L18,14 L2,14 Z M5,6.5 L5,14 M8.5,8.5 L8.5,14 M12,8.5 L12,14 M15,6.5 L15,14 M5,8.5 L15,8.5 M2,10.3 L18,10.3 M4,16.5 L16,16.5 M4,18.5 L16,18.5");
         Add(Tool.ChargePlus, "Carga positiva", "Positive charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M10,7 L10,13 M7,10 L13,10");
         Add(Tool.ChargeMinus, "Carga negativa", "Negative charge", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M7,10 L13,10");
+        Add(Tool.Text, "Tabela periódica: escolha o elemento do átomo", "Periodic table: choose the atom's element", "M2,3 L5,3 L5,6.5 L2,6.5 Z M15,3 L18,3 L18,6.5 L15,6.5 Z M2,6.5 L18,6.5 L18,14 L2,14 Z M5,6.5 L5,14 M8.5,8.5 L8.5,14 M12,8.5 L12,14 M15,6.5 L15,14 M5,8.5 L15,8.5 M2,10.3 L18,10.3 M4,16.5 L16,16.5 M4,18.5 L16,18.5");
         Add(Tool.ChargeOther, "Outras cargas e elétrons: em círculo, cátion e ânion radical, radical e par de elétrons (clique de novo para escolher)", "Other charges and electrons: circled, radical cation and anion, radical and lone pair (click again to choose)", "M10,3.5 A6.5,6.5 0 1 1 9.99,3.5 M7.2,10 A0.9,0.9 0 1 1 7.19,10 M12.8,10 A0.9,0.9 0 1 1 12.79,10", fill: false);
 
         // Selecionar sem nada selecionado já pega o último objeto editado, pronto para arrastar.

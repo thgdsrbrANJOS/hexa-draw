@@ -26,6 +26,11 @@ public static class MenuToggle
     private static readonly ConditionalWeakTable<UIElement, State> States = new();
     private static readonly ConditionalWeakTable<object, object> Hooked = new();
 
+    /// <summary>O botão de ferramenta abre opções: o estilo mostra um triângulo pequeno no canto. <see cref="Watch(UIElement, Popup)"/> liga sozinho.</summary>
+    public static readonly DependencyProperty HasOptionsProperty = DependencyProperty.RegisterAttached("HasOptions", typeof(bool), typeof(MenuToggle), new PropertyMetadata(false));
+    public static bool GetHasOptions(DependencyObject o) => (bool)o.GetValue(HasOptionsProperty);
+    public static void SetHasOptions(DependencyObject o, bool value) => o.SetValue(HasOptionsProperty, value);
+
     private static State Of(UIElement button)
     {
         var s = States.GetOrCreateValue(button);
@@ -53,6 +58,7 @@ public static class MenuToggle
     public static void Watch(UIElement button, Popup popup)
     {
         Of(button);
+        SetHasOptions(button, true);
         if (Hooked.TryGetValue(popup, out var b) && ReferenceEquals(b, button)) return;
         Hooked.AddOrUpdate(popup, button);
         popup.PopupAnimation = PopupAnimation.None;

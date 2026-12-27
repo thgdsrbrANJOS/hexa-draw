@@ -25,7 +25,7 @@ public static class ThirdParty
 {
     public static IReadOnlyList<ThirdPartyComponent> All { get; } =
     [
-        new("HexaDraw", typeof(ThirdParty).Assembly.GetName().Version?.ToString(3) ?? "", "MIT",
+        new("HexaDraw", Services.Diagnostics.AppVersion, "MIT",
             "O próprio programa, código aberto.", "The program itself, open source.", "LICENSE.txt"),
         new("Política de privacidade", "", "—",
             "O que fica no seu computador e o que nunca sai dele.", "What stays on your computer and what never leaves it.", "PRIVACY.pt.txt", "Privacy policy"),

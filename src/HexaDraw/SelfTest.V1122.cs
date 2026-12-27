@@ -27,6 +27,7 @@ public static partial class SelfTest
         Try(report, "Ferramenta de ligação em negrito, na tela e no CDX", () => BoldToolTest(main));
         Try(report, "Tracejadas da dupla e da tripla: vão e voltam do CDX", () => DashFileTest(folder));
         Try(report, "Tracejadas da dupla e da tripla: painel, clique, arraste e menu", () => DashToolTest(main, folder));
+        Try(report, "Botões de ferramenta que abrem opções têm o triângulo no canto", () => OptionsMarkTest(main));
     }
 
     private static Molecule Ring(double x = 14.323, double y = 23.75)
@@ -517,6 +518,21 @@ public static partial class SelfTest
                 check(Masks(xml) == Masks(mol) && xml.Shapes.Count == 0, $"{tag}, CDXML: [{Masks(xml)}] e {xml.Shapes.Count} formas");
             }
     }, "9 estruturas em todas as combinações");
+
+    private static (bool Ok, string Note) OptionsMarkTest(MainWindow main) => Checked(check =>
+    {
+        Tool[] opens = [Tool.Dashed, Tool.Arrow, Tool.Template, Tool.Shape, Tool.Apparatus, Tool.Text, Tool.ChargeOther];
+        foreach (var tool in main.ToolOrderForTest())
+        {
+            var button = (System.Windows.Controls.Control)main.ToolButtonForTest(tool);
+            button.ApplyTemplate();
+            var mark = button.Template.FindName("More", button) as UIElement;
+            check(mark is not null && mark.Visibility == Visibility.Visible == opens.Contains(tool), $"{tool}: triângulo {mark?.Visibility}");
+        }
+        // Positiva e negativa lado a lado; embaixo, a tabela periódica e as outras cargas.
+        var last = main.ToolOrderForTest().TakeLast(4).ToList();
+        check(last.SequenceEqual([Tool.ChargePlus, Tool.ChargeMinus, Tool.Text, Tool.ChargeOther]), "fim da barra: " + string.Join(", ", last));
+    }, "sete botões marcados, os outros não");
 
     private static (bool Ok, string Note) DashToolTest(MainWindow main, string folder) => Checked(check =>
     {

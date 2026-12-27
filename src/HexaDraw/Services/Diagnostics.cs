@@ -25,6 +25,7 @@ public static partial class Diagnostics
     private static string ErrorsPath => Path.Combine(Folder, "erros.log");
     private static string PreferencesPath => Path.Combine(Folder, "preferencias.log");
 
+    /// <summary>Versão como o usuário a vê, em toda a interface.</summary>
     public static string AppVersion => typeof(Diagnostics).Assembly.GetName().Version?.ToString(3) ?? "?";
     public static string WindowsVersion => $"Windows {Environment.OSVersion.Version} ({RuntimeInformation.OSArchitecture})";
 

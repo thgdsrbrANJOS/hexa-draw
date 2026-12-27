@@ -203,7 +203,7 @@ public static class CdxmlFile
         }
 
         var root = new XElement("CDXML",
-            new XAttribute("CreationProgram", "HexaDraw " + (typeof(CdxmlFile).Assembly.GetName().Version?.ToString(3) ?? "")),
+            new XAttribute("CreationProgram", "HexaDraw " + Services.Diagnostics.AppVersion),
             new XAttribute("BondLength", N(PointsPerBond)),
             new XAttribute("LineWidth", N(Pt(style.LineWidth))), new XAttribute("BoldWidth", N(Pt(style.BoldWidth))),
             new XAttribute("MarginWidth", N(Pt(style.MarginWidth))), new XAttribute("HashSpacing", N(Pt(style.HashSpacing))),

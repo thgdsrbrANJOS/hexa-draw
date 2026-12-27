@@ -22,7 +22,7 @@ public partial class MainWindow
     private SettingsWindow BuildSettingsWindow()
     {
         foreach (var s in new FrameworkElement[] { SecGeneral, SecCompat, SecFiles, SecUpdates, SecPrivacy, SecAbout }) SettingsStash.Children.Remove(s);
-        AboutVersion.Text = $"HexaDraw {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+        AboutVersion.Text = $"HexaDraw {Services.Diagnostics.AppVersion}";
         var w = new SettingsWindow(
         [
             new("general", "\uE713", L.T("Geral", "General"), L.T("Idioma, componentes do Windows e o que acontece ao fechar a janela.", "Language, Windows components and what happens when you close the window."), SecGeneral),

@@ -539,8 +539,8 @@ public sealed class ChargePicker : ToolFlyout
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Margin = new Thickness(2, 8, 0, 0) };
         note.SetBinding(TextBlock.TextProperty, new Binding(nameof(LocText.Value))
         {
-            Source = new LocText("Escolha a marca e depois clique no átomo. As cargas + e − ficam nos dois botões ao lado.",
-                                 "Choose the mark, then click the atom. The + and − charges are on the two buttons next to this one."),
+            Source = new LocText("Escolha a marca e depois clique no átomo. As cargas + e − ficam nos dois botões logo acima.",
+                                 "Choose the mark, then click the atom. The + and − charges are on the two buttons just above."),
         });
         note.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         root.Children.Add(note);

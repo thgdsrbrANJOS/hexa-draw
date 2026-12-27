@@ -273,7 +273,6 @@ public partial class App : Application
         var accent = (Brush)FindResource("B.Accent");
         var text = (Brush)FindResource("B.Text");
         var muted = (Brush)FindResource("B.TextMuted");
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
 
         var title = new TextBlock { Text = "HexaDraw", FontSize = 30, FontWeight = FontWeights.SemiBold, Foreground = text, FontFamily = (FontFamily)FindResource("F.Display") };
         var subtitle = new TextBlock
@@ -305,7 +304,7 @@ public partial class App : Application
         };
         var versionText = new TextBlock
         {
-            Text = version is null ? "" : $"v{version.Major}.{version.Minor}.{version.Build}", FontSize = 12, Foreground = muted,
+            Text = $"v{Services.Diagnostics.AppVersion}", FontSize = 12, Foreground = muted,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
         };
         var footer = new DockPanel { Margin = new Thickness(0, 0, 0, 0) };

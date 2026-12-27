@@ -58,7 +58,7 @@ public sealed class SettingsWindow : Window
         var nav = new StackPanel();
         WindowChrome.SetIsHitTestVisibleInChrome(nav, true);
         foreach (var s in sections) nav.Children.Add(NavItem(s));
-        var version = new TextBlock { Text = $"HexaDraw {typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3)}", FontSize = 11.5, Margin = new Thickness(22, 0, 20, 18), VerticalAlignment = VerticalAlignment.Bottom };
+        var version = new TextBlock { Text = $"HexaDraw {Services.Diagnostics.AppVersion}", FontSize = 11.5, Margin = new Thickness(22, 0, 20, 18), VerticalAlignment = VerticalAlignment.Bottom };
         version.SetResourceReference(TextBlock.ForegroundProperty, "B.TextMuted");
         var side = new DockPanel { Width = 236, LastChildFill = true };
         DockPanel.SetDock(brand, Dock.Top);

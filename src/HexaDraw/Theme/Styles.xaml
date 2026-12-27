@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:infra="clr-namespace:HexaDraw.Infrastructure">
 
     <FontFamily x:Key="F.Text">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="F.Display">Segoe UI Variable Display, Segoe UI</FontFamily>
@@ -224,8 +225,14 @@
                         <Border x:Name="Mark" Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="1.5"
                                 Background="{DynamicResource B.Accent}" Visibility="Collapsed" />
                         <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                        <!-- Triângulo no canto: o botão abre um painel de opções -->
+                        <Path x:Name="More" Data="M6,0 L6,6 L0,6 Z" Width="6" Height="6" Margin="0,0,4,4" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                              Fill="{TemplateBinding Foreground}" Opacity="0.65" IsHitTestVisible="False" Visibility="Collapsed" />
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="infra:MenuToggle.HasOptions" Value="True">
+                            <Setter TargetName="More" Property="Visibility" Value="Visible" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource B.Hover}" />
                         </Trigger>

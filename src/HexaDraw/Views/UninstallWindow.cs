@@ -110,7 +110,7 @@ public sealed class UninstallWindow : Window
 
     private void Confirm()
     {
-        var version = typeof(UninstallWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+        var version = Services.Diagnostics.AppVersion;
         State("\uE74D", "B.Danger", L.T("Remover o HexaDraw deste computador?", "Remove HexaDraw from this computer?"),
             L.T($"O HexaDraw {version} sai do menu Iniciar, do Word e do PowerPoint. Os desenhos que você salvou (.hxd, .cdx, .mol…) continuam onde estão.",
                 $"HexaDraw {version} is removed from the Start menu, Word and PowerPoint. The drawings you saved (.hxd, .cdx, .mol…) stay where they are."));

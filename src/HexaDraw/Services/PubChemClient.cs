@@ -32,7 +32,7 @@ public sealed class PubChemClient
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         })
         { Timeout = TimeSpan.FromSeconds(20) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd($"HexaDraw/{typeof(PubChemClient).Assembly.GetName().Version?.ToString(3)}");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"HexaDraw/{Services.Diagnostics.AppVersion}");
         return http;
     }
 

@@ -525,7 +525,7 @@ public sealed class SetupWindow : Window
 
     // ------------------------------------------------------------------ auxiliares
 
-    private static string Version => typeof(SetupWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+    private static string Version => Services.Diagnostics.AppVersion;
 
     private static string ReadLicense()
     {

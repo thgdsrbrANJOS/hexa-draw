@@ -82,7 +82,7 @@ public static class InstallTasks
         var root = Root;
         if (root is null) return false;
         using var k = Registry.CurrentUser.CreateSubKey(UninstallKey);
-        var version = typeof(InstallTasks).Assembly.GetName().Version?.ToString(3) ?? "";
+        var version = Services.Diagnostics.AppVersion;
         k.SetValue("DisplayName", "HexaDraw");
         k.SetValue("DisplayVersion", version);
         k.SetValue("Publisher", "Thiago Anjos");
